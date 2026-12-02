@@ -212,9 +212,12 @@ consulte dans l'administration du load balancer.
 - **`imagemindimension`** — dimension minimale (px) pour retenir une image (filtre les
   pictos/icônes ; défaut 200).
 
-### Binaires externes (poppler-utils)
-- **`pdftotextpath`**, **`pdftoppmpath`**, **`pdfimagespath`** — chemins des exécutables.
+### Binaires externes (Poppler et Tesseract)
+- **`pdftotextpath`**, **`pdftoppmpath`**, **`pdfimagespath`**, **`pdfinfopath`** — exécutables de `poppler-utils`.
   Laisser vide pour autodétection (`command -v`).
+- **`tesseractpath`** — chemin de Tesseract OCR, détecté automatiquement par défaut.
+  Sur Debian ou Ubuntu, installer `poppler-utils tesseract-ocr tesseract-ocr-fra tesseract-ocr-eng`
+  sur le serveur qui exécute le cron Moodle.
 
 ### Quiz / questions
 - **`max_attempts_to_grade`** — nombre maximal de tentatives notées par l'IA pour une
@@ -230,6 +233,14 @@ consulte dans l'administration du load balancer.
 1. L'étudiant remet son devoir → l'événement `assessable_submitted` est capté.
 2. Un job est mis en file ; une tâche ad-hoc extrait le texte en ligne, les PDF et (si
    activé) les images, puis soumet la demande au load balancer.
+   Pour un PDF sans couche texte, elle tente un OCR local en français et en anglais sur
+   au plus 20 pages par soumission. Vision prend le relais pour les pages insuffisamment
+   reconnues, dans le budget d’images configuré. Si une page reste illisible, le devoir
+   signale le fichier et suspend la correction automatique.
+   La grille enseignant affiche les générateurs reconnus dans les métadonnées, dont
+   ReportLab. Une copie signalée reçoit au maximum « Maîtrise fragile » (49/100) dans
+   la correction IA. Les résultats déjà dans la bande « Maîtrise fragile » ou
+   « Maîtrise insuffisante » conservent leur score.
 3. Le load balancer génère le feedback quand un serveur IA est libre et le renvoie par
    callback.
 4. Le feedback structuré est enregistré et **publié automatiquement** à l'étudiant ;

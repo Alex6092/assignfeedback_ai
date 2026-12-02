@@ -147,6 +147,10 @@ $string['imagemaxdimension_help']       = 'Images sent to the LLM (attachments, 
 // Binaries
 $string['binaries_heading']    = 'External binaries (poppler-utils)';
 $string['pdftotextpath']       = 'Path to pdftotext binary';
+$string['pdfinfopath'] = 'Path to pdfinfo binary';
+$string['pdfinfopath_help'] = 'Absolute path to pdfinfo (poppler-utils), used to read submitted PDF metadata. Leave empty for automatic detection.';
+$string['tesseractpath'] = 'Path to the Tesseract binary';
+$string['tesseractpath_help'] = 'Absolute path to Tesseract OCR. Install the French and English language data (fra, eng). Leave empty for automatic detection.';
 $string['pdftotextpath_help']  = 'Absolute path to the pdftotext executable (poppler-utils). Leave empty for auto-detection.';
 $string['pdftoppmpath']        = 'Path to pdftoppm binary';
 $string['pdftoppmpath_help']   = 'Absolute path to the pdftoppm executable (poppler-utils), used to rasterise PDF pages to images. Leave empty for auto-detection.';

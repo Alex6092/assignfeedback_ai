@@ -76,6 +76,11 @@ $string['showscore_help']        = 'Si désactivé (défaut), les étudiants ne 
 $string['flag']                  = 'Signalement';
 
 $string['nosubmissiontext']      = '(Aucun texte de soumission trouvé)';
+$string['imagesubmission'] = '(Réponse fournie dans les images jointes)';
+$string['pdfgeneratorbadge'] = 'Outil de génération détecté';
+$string['pdfgeneratornotice'] = 'Outil de génération indiqué dans les métadonnées du PDF : {$a}. La note proposée par la correction IA est plafonnée à « Maîtrise fragile ».';
+$string['pdfgradecapped'] = 'La note proposée par la correction IA a été plafonnée à « Maîtrise fragile » en raison de l’outil de génération indiqué dans les métadonnées du PDF.';
+$string['unreadablepdf'] = 'Lecture PDF incomplète. La correction automatique est suspendue. Fichier(s) : {$a}.';
 $string['noconfiguration']       = 'La Correction IA n\'est pas configurée pour ce devoir.';
 $string['generationerror']       = 'Erreur lors de l\'appel à l\'IA. Vérifiez la connexion au service (URL, clé, modèle).';
 $string['apicalldetail']         = 'Échec de l\'appel à l\'IA : {$a}';

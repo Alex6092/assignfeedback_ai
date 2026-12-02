@@ -35,6 +35,7 @@
         <FIELD NAME="grade"         TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="userid"        TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="aifeedback"    TYPE="text"               NOTNULL="false"/>
+        <FIELD NAME="pdfgenerators" TYPE="text"               NOTNULL="false" COMMENT="Recognized PDF generators for teacher review"/>
         <FIELD NAME="status"        TYPE="char" LENGTH="20"  NOTNULL="true" DEFAULT="pending"/>
         <FIELD NAME="attempts"      TYPE="int"  LENGTH="4"   NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="error_message" TYPE="text"               NOTNULL="false"/>

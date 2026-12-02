@@ -162,6 +162,17 @@ if ($hassiteconfig) {
         PARAM_RAW
     ));
 
+    foreach (array('pdfinfo', 'tesseract') as $binary) {
+        $setting = $binary . 'path';
+        $settings->add(new admin_setting_configtext(
+            'local_aifeedback/' . $setting,
+            new lang_string($setting, 'local_aifeedback'),
+            new lang_string($setting . '_help', 'local_aifeedback'),
+            '',
+            PARAM_RAW
+        ));
+    }
+
     // === Quiz / questions IA (consommé par qtype_aiessay & co dans une phase ultérieure) ===
     $settings->add(new admin_setting_heading(
         'local_aifeedback/quiz_heading',

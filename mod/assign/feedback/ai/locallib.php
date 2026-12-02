@@ -322,7 +322,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             }
             return html_writer::div(
                 html_writer::span(get_string('generationfailed', 'assignfeedback_ai'),
-                    'badge badge-danger mr-1') . $managelink,
+                    'badge badge-danger mr-1') . $this->pdf_generator_badge($fb) . $managelink,
                 'assignfeedback-ai-summary'
             );
         }
@@ -369,6 +369,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             html_writer::span($score, 'font-weight-bold mr-1') .
             html_writer::span(s($niveau), 'badge badge-' . $badge) .
             $flagbadge .
+            $this->pdf_generator_badge($fb) .
             $manualbadge .
             $managelink,
             'assignfeedback-ai-summary'
@@ -409,7 +410,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             if (!empty($fb->error_message)) {
                 $msg .= ' — ' . s($fb->error_message);
             }
-            return html_writer::div($msg, 'alert alert-danger');
+            return html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb);
         }
 
         $result = json_decode($fb->aifeedback, true);
@@ -421,7 +422,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($isteacher) {
             return $this->render_card($result, $fb->status, true, true, true,
-                $this->teacher_notice($result));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result));
         }
         $verdict = $this->current_autograde();
         return $this->render_card($result, $fb->status,
@@ -515,7 +516,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 $msg .= ' — ' . s($fb->error_message);
             }
             $mform->addElement('static', 'assignfeedback_ai_view', '',
-                html_writer::div($msg, 'alert alert-danger'));
+                html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb));
             return true;
         }
 
@@ -528,7 +529,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         $mform->addElement('static', 'assignfeedback_ai_view', '',
             $this->render_card($result, $fb->status, true, true, true,
-                $this->teacher_notice($result)));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result)));
         return true;
     }
 
@@ -542,7 +543,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * est ensuite confiée au load balancer (ou à l'API externe du devoir).
      *
      * @param int $rowid id de la ligne dans TABLE_GRADE
-     * @return \local_aifeedback\request
+     * @return \local_aifeedback\request|null
      * @throws moodle_exception
      */
     public function build_feedback_request($rowid) {
@@ -557,6 +558,27 @@ class assign_feedback_ai extends assign_feedback_plugin {
         }
 
         $extracted = $this->extract_submission((int)$fb->userid, $cfg);
+        $current = $DB->get_record(self::TABLE_GRADE, array('id' => $rowid));
+        if (!$current || $current->status !== self::STATUS_PENDING || $current->timemodified != $fb->timemodified) {
+            return null;
+        }
+        $generators = $extracted['pdfchecks']['generators'] ?? array();
+        $conditions = array('id' => $rowid, 'status' => self::STATUS_PENDING, 'timemodified' => $fb->timemodified);
+        $generators = $generators ? implode(', ', $generators) : null;
+        if (!empty($extracted['pdfchecks']['unreadable'])) {
+            $DB->execute('UPDATE {assignfeedback_ai_grade}
+                            SET pdfgenerators = :generators, error_message = :error, status = :failed, timemodified = :now
+                          WHERE id = :id AND status = :status AND timemodified = :timemodified',
+                $conditions + array(
+                    'generators' => $generators,
+                    'error' => get_string('unreadablepdf', 'assignfeedback_ai',
+                        implode(', ', $extracted['pdfchecks']['unreadable'])),
+                    'failed' => self::STATUS_FAILED,
+                    'now' => time(),
+                ));
+            return null;
+        }
+        $DB->set_field(self::TABLE_GRADE, 'pdfgenerators', $generators, $conditions);
         $messages  = $this->build_messages($extracted, $cfg);
         return $this->build_request($messages, $cfg, (int)$fb->userid);
     }
@@ -597,10 +619,18 @@ class assign_feedback_ai extends assign_feedback_plugin {
             unset($result['notebook']);
         }
         $normalized = $this->normalize($result);
+        unset($normalized['pdfgradecapped']);
         if (isset($result['notebook'])) {
             // The combined server score is fractional and authoritative, unlike an LLM score.
             $normalized['score'] = $result['score'];
             $normalized['niveau'] = $result['niveau'];
+        } else if (!empty($fb->pdfgenerators)) {
+            $ceiling = \local_aifeedback\scoring::BANDS['Maîtrise fragile'][1];
+            if ($normalized['score'] > $ceiling) {
+                $normalized['score'] = $ceiling;
+                $normalized['niveau'] = \local_aifeedback\scoring::niveau_for_score($ceiling);
+                $normalized['pdfgradecapped'] = true;
+            }
         }
         return $this->store_result($fb, $normalized, $cfg);
     }
@@ -777,6 +807,24 @@ class assign_feedback_ai extends assign_feedback_plugin {
         return html_writer::div($text, 'alert alert-info mb-3');
     }
 
+    /** Show the PDF metadata signal in the teacher's grading table. */
+    private function pdf_generator_badge($fb) {
+        if (empty($fb->pdfgenerators)) {
+            return '';
+        }
+        return ' ' . html_writer::span(get_string('pdfgeneratorbadge', 'assignfeedback_ai'),
+            'badge badge-warning', array('title' => get_string('pdfgeneratornotice', 'assignfeedback_ai', $fb->pdfgenerators)));
+    }
+
+    /** Explain the PDF metadata signal in the teacher's detailed view. */
+    private function pdf_generator_notice($fb) {
+        if (empty($fb->pdfgenerators)) {
+            return '';
+        }
+        return html_writer::div(s(get_string('pdfgeneratornotice', 'assignfeedback_ai', $fb->pdfgenerators)),
+            'alert alert-warning mb-3');
+    }
+
     /**
      * Crée (ou réinitialise) la ligne assignfeedback_ai_grade et enqueue une tâche
      * de génération. Utilisé par l'observer (soumission étudiante) ET par les
@@ -807,6 +855,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $existing->attempts      = 0;
             $existing->error_message = null;
             $existing->aifeedback    = null;
+            $existing->pdfgenerators = null;
             $existing->timemodified  = $now;
             $DB->update_record(self::TABLE_GRADE, $existing);
             $rowid = (int)$existing->id;
@@ -852,7 +901,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
      *
      * @param int      $userid
      * @param stdClass $cfg config du plugin pour ce devoir (pour vision_enabled).
-     * @return array {text: string, images: array<{source,data_url}>}
+     * @return array {text: string, images: array<{source,data_url}>, pdfchecks?: array}
      */
     private function extract_submission($userid, $cfg = null) {
         global $DB;
@@ -861,6 +910,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
         $maximages = $this->vision_image_budget($cfg);
         $images    = array();
         $parts     = array();
+        $pdfchecks = array();
 
         $submission = $this->assignment->get_user_submission($userid, false);
         if (!$submission) {
@@ -893,23 +943,17 @@ class assign_feedback_ai extends assign_feedback_plugin {
         );
 
         foreach ($files as $file) {
-            $txt = \local_aifeedback\content_extractor::read_file($file, $images, $maximages);
+            $txt = \local_aifeedback\content_extractor::read_file($file, $images, $maximages, $pdfchecks);
             if ($txt !== '') {
                 $parts[] = '=== ' . $file->get_filename() . " ===\n" . $txt;
             }
         }
 
-        if (empty($parts) && empty($images)) {
-            return array(
-                'text'   => get_string('nosubmissiontext', 'assignfeedback_ai'),
-                'images' => array(),
-            );
-        }
-
         return array(
-            'text'   => empty($parts) ? get_string('nosubmissiontext', 'assignfeedback_ai')
-                                       : implode("\n\n", $parts),
+            'text'   => $parts ? implode("\n\n", $parts)
+                : get_string($images ? 'imagesubmission' : 'nosubmissiontext', 'assignfeedback_ai'),
             'images' => $images,
+            'pdfchecks' => $pdfchecks,
         );
     }
 
@@ -1349,6 +1393,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($notice !== '') {
             $html .= $notice;
+        }
+
+        if (!empty($result['pdfgradecapped']) && ($isteacher || $showverdict)) {
+            $html .= html_writer::div(get_string('pdfgradecapped', 'assignfeedback_ai'), 'alert alert-info mb-3');
         }
 
         // Signalement (pression sur le correcteur, contenu inapproprié) — enseignant seulement.

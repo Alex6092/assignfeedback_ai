@@ -147,6 +147,10 @@ $string['imagemaxdimension_help']       = 'Les images envoyées au LLM (fichiers
 // Binaires
 $string['binaries_heading']    = 'Binaires externes (poppler-utils)';
 $string['pdftotextpath']       = 'Chemin du binaire pdftotext';
+$string['pdfinfopath'] = 'Chemin du binaire pdfinfo';
+$string['pdfinfopath_help'] = 'Chemin absolu vers pdfinfo (poppler-utils), utilisé pour lire les métadonnées des PDF remis. Laisser vide pour une détection automatique.';
+$string['tesseractpath'] = 'Chemin du binaire Tesseract';
+$string['tesseractpath_help'] = 'Chemin absolu vers Tesseract OCR. Installer les données de langue françaises et anglaises (fra, eng). Laisser vide pour une détection automatique.';
 $string['pdftotextpath_help']  = 'Chemin absolu vers l\'exécutable pdftotext (paquet poppler-utils). Laisser vide pour une détection automatique.';
 $string['pdftoppmpath']        = 'Chemin du binaire pdftoppm';
 $string['pdftoppmpath_help']   = 'Chemin absolu vers l\'exécutable pdftoppm (poppler-utils), utilisé pour rasteriser les pages PDF en images. Laisser vide pour détection auto.';

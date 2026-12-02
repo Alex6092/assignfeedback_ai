@@ -32,19 +32,20 @@ class content_extractor {
      * @param array        $images (par référence) — étendu avec des images
      *                              au format {source, data_url}
      * @param int          $maximages plafond global d'images
+     * @param array|null   $pdfchecks active la lecture et le contrôle PDF des devoirs
      * @return string texte extrait ('' si non textuel ou aucun extracteur)
      */
-    public static function read_file($file, array &$images, $maximages) {
+    public static function read_file($file, array &$images, $maximages, array &$pdfchecks = null) {
         $name = $file->get_filename();
         $ext  = strtolower(substr($name, (int)strrpos($name, '.')));
         $mime = $file->get_mimetype();
 
+        if ($ext === '.pdf') { return self::read_pdf($file, $images, $maximages, $pdfchecks); }
         if (strpos($mime, 'text/') === 0 || in_array($ext, self::code_extensions())) {
             return $file->get_content();
         }
-        if ($ext === '.pdf')  { return self::read_pdf($file, $images, $maximages); }
         if ($ext === '.docx') { return self::read_docx($file); }
-        if ($ext === '.zip')  { return self::read_zip($file, $images, $maximages); }
+        if ($ext === '.zip')  { return self::read_zip($file, $images, $maximages, $pdfchecks); }
 
         // Image soumise directement (PNG/JPEG/WebP/GIF) — pas de texte, juste l'image.
         if ($maximages > 0 && count($images) < $maximages) {
@@ -115,15 +116,17 @@ class content_extractor {
      * Extrait le texte d'un PDF (stored_file). Si `$images` est fourni et que
      * `$maximages` > 0, ajoute aussi les pages PDF illustrées comme images.
      */
-    public static function read_pdf($file, array &$images = null, $maximages = 0) {
+    public static function read_pdf($file, array &$images = null, $maximages = 0, array &$pdfchecks = null) {
         global $CFG;
 
         $tmpbase = tempnam($CFG->tempdir, 'aifb_');
         $tmp     = $tmpbase . '.pdf';
         @unlink($tmpbase);
-        $file->copy_content_to($tmp);
-
         try {
+            $file->copy_content_to($tmp);
+            if ($pdfchecks !== null) {
+                return pdf_submission::read($tmp, $file->get_filename(), $images, $maximages, $pdfchecks);
+            }
             $text = self::read_pdf_path($tmp);
             if ($images !== null && $maximages > 0 && count($images) < $maximages) {
                 self::extract_pdf_images($tmp, $file->get_filename(), $images, $maximages);
@@ -140,13 +143,14 @@ class content_extractor {
      *
      * @throws \moodle_exception si pdftotext est introuvable ou échoue
      */
-    public static function read_pdf_path($tmppath) {
+    public static function read_pdf_path($tmppath, $ignorewarnings = false) {
         $bin = self::find_pdftotext();
         if ($bin === null) {
             throw new \moodle_exception('pdftotextmissing', 'local_aifeedback');
         }
 
-        $cmd = escapeshellarg($bin) . ' -layout ' . escapeshellarg($tmppath) . ' - 2>&1';
+        $stderr = $ignorewarnings ? ' 2>' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null') : ' 2>&1';
+        $cmd = escapeshellarg($bin) . ' -enc UTF-8 -layout ' . escapeshellarg($tmppath) . ' -' . $stderr;
         $lines    = array();
         $exitcode = 0;
         exec($cmd, $lines, $exitcode);
@@ -217,7 +221,23 @@ class content_extractor {
      * Rasterise une page de PDF en JPEG via pdftoppm, retourne une data URL.
      * @return string|null
      */
-    public static function rasterize_pdf_page($pdfpath, $pagenum, $dpi = 100) {
+    public static function rasterize_pdf_page($pdfpath, $pagenum, $dpi = 100, $maxdimension = 0) {
+        $image = self::render_pdf_page($pdfpath, $pagenum, $dpi, false, $maxdimension);
+        if ($image === null) {
+            return null;
+        }
+        try {
+            $bytes = file_get_contents($image);
+            return $bytes === false ? null : self::bytes_to_data_url($bytes, 'image/jpeg');
+        } finally {
+            unlink($image);
+        }
+    }
+
+    /**
+     * Render a single page to a temporary image. The caller deletes the image.
+     */
+    public static function render_pdf_page($pdfpath, $pagenum, $dpi, $png = false, $maxdimension = 0) {
         global $CFG;
 
         $bin = self::find_pdftoppm();
@@ -227,39 +247,28 @@ class content_extractor {
         }
 
         $tmpprefix = tempnam($CFG->tempdir, 'aifb_pg_');
-        @unlink($tmpprefix);
-
-        $cmd = escapeshellarg($bin)
-            . ' -jpeg'
-            . ' -r ' . (int)$dpi
-            . ' -f ' . (int)$pagenum
-            . ' -l ' . (int)$pagenum
-            . ' ' . escapeshellarg($pdfpath)
-            . ' ' . escapeshellarg($tmpprefix)
-            . ' 2>&1';
-        $out      = array();
-        $exitcode = 0;
-        exec($cmd, $out, $exitcode);
-        if ($exitcode !== 0) {
-            debugging('local_aifeedback: pdftoppm échec (' . implode("\n", $out) . ')',
-                DEBUG_DEVELOPER);
+        if ($tmpprefix === false) {
             return null;
         }
-
-        // pdftoppm produit prefix-N.jpg ou prefix-0N.jpg selon la pagination.
-        $candidates = glob($tmpprefix . '-*.jpg');
-        if (empty($candidates)) {
+        $image = $tmpprefix . ($png ? '.png' : '.jpg');
+        try {
+            $cmd = escapeshellarg($bin) . ($png ? ' -png' : ' -jpeg') . ' -singlefile'
+                . ' -r ' . (int)$dpi . ' -f ' . (int)$pagenum . ' -l ' . (int)$pagenum;
+            if ($maxdimension > 0) {
+                $cmd .= ' -scale-to ' . (int)$maxdimension;
+            }
+            $cmd .= ' ' . escapeshellarg($pdfpath) . ' ' . escapeshellarg($tmpprefix) . ' 2>&1';
+            exec($cmd, $output, $status);
+            if ($status === 0 && is_file($image)) {
+                return $image;
+            }
+            if (is_file($image)) {
+                unlink($image);
+            }
             return null;
+        } finally {
+            unlink($tmpprefix);
         }
-        $imgfile = $candidates[0];
-        $bytes   = @file_get_contents($imgfile);
-        @unlink($imgfile);
-
-        if ($bytes === false || $bytes === '') {
-            return null;
-        }
-        // Passe par la réduction commune (plus grand côté ≤ imagemaxdimension).
-        return self::bytes_to_data_url($bytes, 'image/jpeg');
     }
 
     /**
@@ -267,11 +276,11 @@ class content_extractor {
      * contiennent des images significatives, dans la limite de $maximages au total.
      * Le label "source" est utilisé pour l'introduire au LLM côté consommateur.
      */
-    public static function extract_pdf_images($pdfpath, $label, array &$images, $maximages) {
+    public static function extract_pdf_images($pdfpath, $label, array &$images, $maximages, array $skippages = array()) {
         if (count($images) >= $maximages) {
             return;
         }
-        $pages = self::detect_pdf_image_pages($pdfpath);
+        $pages = array_diff(self::detect_pdf_image_pages($pdfpath), $skippages);
         if (empty($pages)) {
             return;
         }
@@ -328,7 +337,7 @@ class content_extractor {
     //  ZIP
     // =========================================================
 
-    public static function read_zip($file, array &$images = null, $maximages = 0) {
+    public static function read_zip($file, array &$images = null, $maximages = 0, array &$pdfchecks = null) {
         global $CFG;
         if (!class_exists('ZipArchive')) {
             return '';
@@ -339,7 +348,7 @@ class content_extractor {
         $file->copy_content_to($tmp);
 
         try {
-            return self::read_zip_path($tmp, $file->get_filename(), $images, $maximages);
+            return self::read_zip_path($tmp, $file->get_filename(), $images, $maximages, $pdfchecks);
         } finally {
             @unlink($tmp);
         }
@@ -355,7 +364,8 @@ class content_extractor {
      * Limites mesurées sur la TAILLE DE TEXTE EXTRAIT (pas sur le poids du fichier
      * source : un PDF avec images peut peser 5 Mo et donner 2 Ko de texte).
      */
-    public static function read_zip_path($zippath, $ziplabel = '', array &$images = null, $maximages = 0) {
+    public static function read_zip_path($zippath, $ziplabel = '', array &$images = null, $maximages = 0,
+            array &$pdfchecks = null) {
         global $CFG;
 
         $parts     = array();
@@ -391,19 +401,26 @@ class content_extractor {
                 if ($bytes === false) {
                     continue;
                 }
-                $tmppdf = tempnam($CFG->tempdir, 'aifb_zip_') . '.pdf';
-                file_put_contents($tmppdf, $bytes);
+                $tmppdf = tempnam($CFG->tempdir, 'aifb_zip_');
+                $label = ($ziplabel !== '' ? $ziplabel . '/' : '') . $name;
                 try {
-                    $extracted = self::read_pdf_path($tmppdf);
-                    // Extraction d'images sur les PDF imbriqués (budget partagé).
-                    if ($images !== null && $maximages > 0 && count($images) < $maximages) {
-                        $label = ($ziplabel !== '' ? $ziplabel . '/' : '') . $name;
-                        self::extract_pdf_images($tmppdf, $label, $images, $maximages);
+                    file_put_contents($tmppdf, $bytes);
+                    if ($pdfchecks !== null) {
+                        $extracted = pdf_submission::read($tmppdf, $label, $images, $maximages, $pdfchecks);
+                    } else {
+                        $extracted = self::read_pdf_path($tmppdf);
+                        if ($images !== null && $maximages > 0 && count($images) < $maximages) {
+                            self::extract_pdf_images($tmppdf, $label, $images, $maximages);
+                        }
                     }
                 } catch (\Throwable $e) {
+                    if ($pdfchecks !== null) {
+                        throw $e;
+                    }
                     $extracted = '[Échec extraction PDF : ' . $e->getMessage() . ']';
+                } finally {
+                    @unlink($tmppdf);
                 }
-                @unlink($tmppdf);
 
             } else if ($ext === '.docx') {
                 $bytes = $zip->getFromIndex($i);
@@ -661,8 +678,9 @@ class content_extractor {
             }
         }
 
-        $found = @shell_exec('command -v ' . escapeshellarg($name) . ' 2>/dev/null');
-        $found = $found !== null ? trim($found) : '';
+        $lookup = PHP_OS_FAMILY === 'Windows' ? 'where.exe %s 2>NUL' : 'command -v %s 2>/dev/null';
+        $found = @shell_exec(sprintf($lookup, escapeshellarg($name)));
+        $found = $found ? trim(strtok($found, "\r\n")) : '';
         if ($found !== '' && is_executable($found)) {
             return $found;
         }

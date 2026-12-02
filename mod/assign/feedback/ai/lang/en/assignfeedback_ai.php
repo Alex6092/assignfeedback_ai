@@ -76,6 +76,11 @@ $string['showscore_help']        = 'If disabled (default), students only see the
 $string['flag']                  = 'Alert';
 
 $string['nosubmissiontext']      = '(No submission text found)';
+$string['imagesubmission'] = '(The response is in the attached images)';
+$string['pdfgeneratorbadge'] = 'Generation tool detected';
+$string['pdfgeneratornotice'] = 'Generation tool reported in the PDF metadata: {$a}. The AI grade proposal is capped at the “Maîtrise fragile” level.';
+$string['pdfgradecapped'] = 'The AI grade proposal was capped at the “Maîtrise fragile” level because of the generation tool reported in the PDF metadata.';
+$string['unreadablepdf'] = 'PDF reading was incomplete. Automatic grading was stopped. File(s): {$a}.';
 $string['noconfiguration']       = 'AI Feedback is not configured for this assignment.';
 $string['generationerror']       = 'Error calling the AI. Check the service connection (URL, key, model).';
 $string['apicalldetail']         = 'AI call failed: {$a}';
