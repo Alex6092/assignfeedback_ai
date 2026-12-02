@@ -259,5 +259,13 @@ function xmldb_local_aichat_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026103000, 'local', 'aichat');
     }
 
+    if ($oldversion < 2026111200) {
+        $table = new xmldb_table('local_aichat_message');
+        $field = new xmldb_field('ragrefs', XMLDB_TYPE_TEXT, null, null, null, null, null);
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026111200, 'local', 'aichat');
+    }
     return true;
 }

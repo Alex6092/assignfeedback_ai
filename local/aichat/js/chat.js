@@ -42,6 +42,7 @@
     var controller = null;     // AbortController du flux en cours
     var streamOpen = false;    // flux ouvert par cet onglet pour le message courant
     var streamNode = null;     // noeud texte de la réponse en cours
+    var courseSearch = false; // retrieval precedes the inference queue, not model streaming
 
     // --- Construction de l'interface ----------------------------------------
     function el(tag, className, text) {
@@ -499,7 +500,9 @@
                 return;
             }
             if (data.status === 'running') {
-                setStatus(S.widget_generating || '', 'queue');
+                if (!courseSearch) {
+                    setStatus(S.widget_generating || '', 'queue');
+                }
                 if (!streamOpen) {
                     // Un autre onglet génère déjà cette réponse : on attend
                     // qu'elle soit enregistrée plutôt que de lancer un second flux.
@@ -530,6 +533,7 @@
 
     // --- Flux de génération -------------------------------------------------
     function openStream() {
+        courseSearch = false;
         streamOpen = true;
         state = 'queued';
         setStatus(S.widget_waiting || '', 'queue');
@@ -610,6 +614,7 @@
         }
 
         if (name === 'queued') {
+            courseSearch = false;
             // Demande enregistrée au load balancer : le rang est suivi par poll.
             if (state === 'queued' && !pollTimer) {
                 schedulePoll();
@@ -624,6 +629,11 @@
             return;
         }
         if (name === 'search') {
+            if (data.tool === 'course') {
+                courseSearch = true;
+                setStatus(data.q || '', 'queue');
+                return;
+            }
             startGenerating();
             // Recherche Web ou lecture d'une page en cours : effacée par le
             // fragment de texte suivant. (Remplacement par fonction : une requête

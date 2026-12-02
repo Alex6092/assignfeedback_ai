@@ -358,10 +358,17 @@ class tutor {
         }
 
         $parts[] = "=== FIN DU CONTEXTE ===";
-        $parts[] = "Tu ne disposes de RIEN d'autre sur cette activité : ni corrigé, ni barème, "
+        if (class_exists('\\local_courserag\\retrieval') && \local_courserag\retrieval::enabled($access)) {
+            $parts[] = "Les extraits documentaires éventuellement fournis complètent ce contexte avec des notions "
+                . "du cours. Tu ne disposes ni du corrigé, ni du barème, ni des réponses attendues de cette activité. "
+                . "N'invente aucune exigence. Si les ressources sont insuffisantes, distingue explicitement "
+                . "ton aide générale du contenu du cours.";
+        } else {
+            $parts[] = "Tu ne disposes de RIEN d'autre sur cette activité : ni corrigé, ni barème, "
                  . "ni réponses attendues. Ne prétends jamais le contraire et n'invente pas ce "
                  . "qui n'est pas écrit ci-dessus. Si une question dépasse ce contexte, dis-le et "
                  . "renvoie l'étudiant vers son enseignant.";
+        }
 
         return implode("\n\n", $parts);
     }
@@ -419,7 +426,22 @@ class tutor {
         $rows = $DB->get_records_select('local_aichat_message',
             'conversationid = ? AND id < ? AND status = ?',
             array((int)$conversationid, (int)$uptomessageid, 'done'),
-            'id ASC', 'id, role, content');
+            'id ASC', 'id, role, content, ragrefs');
+
+        if (class_exists('\\local_courserag\\retrieval')) {
+            $rows = \local_courserag\retrieval::filter_history($rows, $access);
+        } else {
+            // A removed RAG plugin cannot authorize previously retrieved material.
+            $tainted = false;
+            foreach ($rows as $id => $row) {
+                if ($row->role === 'assistant') {
+                    $tainted = $tainted || !empty($row->ragrefs);
+                    if ($tainted) {
+                        unset($rows[$id]);
+                    }
+                }
+            }
+        }
 
         // Fichiers joints aux questions (une question peut n'être faite que de
         // fichiers : elle reste alors dans l'historique).

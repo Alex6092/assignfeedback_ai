@@ -24,6 +24,10 @@ services/notebook/labextension/labextension/
 services/notebook/labextension/.build-config/
 services/notebook/labextension/.build-data/
 services/notebook/*.egg-info/
+services/courserag/*.egg-info/
+services/courserag/.env
+services/courserag/data/
+services/courserag/.validation/
 
 # Exemples tirés des vrais parcours (questions de tests, sujets de TP évalués, corrigés) : jamais dans le dépôt
 skills/moodle-ciel/templates/exemples-ia/

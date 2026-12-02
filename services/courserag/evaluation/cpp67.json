@@ -1,0 +1,381 @@
+[
+  {
+    "id": "cpp-01",
+    "split": "calibration",
+    "answerable": true,
+    "question": "À quoi sert le compilateur pour transformer mon programme C++ en logiciel ?",
+    "source": "Installation & premier programme",
+    "terms": [
+      "compil"
+    ]
+  },
+  {
+    "id": "cpp-02",
+    "split": "validation",
+    "answerable": true,
+    "question": "Quel est le rôle de main() dans le premier programme du cours ?",
+    "source": "Installation & premier programme",
+    "terms": [
+      "main"
+    ]
+  },
+  {
+    "id": "cpp-03",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Comment afficher un message dans la console en C++ ?",
+    "source": "Installation & premier programme",
+    "terms": [
+      "std::cout"
+    ]
+  },
+  {
+    "id": "cpp-04",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi une variable int ne peut-elle pas devenir du texte comme en Python ?",
+    "source": "Variables, types & dialogue",
+    "terms": [
+      "type",
+      "int"
+    ]
+  },
+  {
+    "id": "cpp-05",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Comment lire un entier saisi au clavier avec std::cin ?",
+    "source": "Variables, types & dialogue",
+    "terms": [
+      "std::cin"
+    ]
+  },
+  {
+    "id": "cpp-06",
+    "split": "validation",
+    "answerable": true,
+    "question": "À quoi sert const pour une valeur qui ne doit pas changer ?",
+    "source": "Variables, types & dialogue",
+    "terms": [
+      "const"
+    ]
+  },
+  {
+    "id": "cpp-07",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Pourquoi faut-il un break dans les différents case d'un switch ?",
+    "source": "Décisions, boucles & fonctions",
+    "terms": [
+      "break",
+      "switch"
+    ]
+  },
+  {
+    "id": "cpp-08",
+    "split": "validation",
+    "answerable": true,
+    "question": "Quand préférer une boucle for à une boucle while ?",
+    "source": "Décisions, boucles & fonctions",
+    "terms": [
+      "for",
+      "while"
+    ]
+  },
+  {
+    "id": "cpp-09",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quelle différence entre passer une variable par valeur et par référence ?",
+    "source": "Décisions, boucles & fonctions",
+    "terms": [
+      "valeur",
+      "référence"
+    ]
+  },
+  {
+    "id": "cpp-10",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi notes[3] est-il dangereux si mon tableau a trois éléments ?",
+    "source": "Collections : tableaux & std::vector",
+    "terms": [
+      "notes[3]"
+    ]
+  },
+  {
+    "id": "cpp-11",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quelle opération ajoute un élément à la fin d'un std::vector ?",
+    "source": "Collections : tableaux & std::vector",
+    "terms": [
+      "push_back"
+    ]
+  },
+  {
+    "id": "cpp-12",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi utiliser const std::string& dans une boucle sur les pseudos ?",
+    "source": "Collections : tableaux & std::vector",
+    "terms": [
+      "const",
+      "copier"
+    ]
+  },
+  {
+    "id": "cpp-13",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Pourquoi regrouper le pseudo, le texte et l'heure dans une structure Message ?",
+    "source": "Structurer les données",
+    "terms": [
+      "struct",
+      "Message"
+    ]
+  },
+  {
+    "id": "cpp-14",
+    "split": "validation",
+    "answerable": true,
+    "question": "Comment accéder à un champ d'une variable de type struct ?",
+    "source": "Structurer les données",
+    "terms": [
+      "point"
+    ]
+  },
+  {
+    "id": "cpp-15",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Pourquoi utiliser enum class pour le statut d'un utilisateur ?",
+    "source": "Structurer les données",
+    "terms": [
+      "enum class",
+      "Statut"
+    ]
+  },
+  {
+    "id": "cpp-16",
+    "split": "validation",
+    "answerable": true,
+    "question": "Que représente l'adresse obtenue avec &score ?",
+    "source": "La mémoire : références & pointeurs",
+    "terms": [
+      "adresse",
+      "score"
+    ]
+  },
+  {
+    "id": "cpp-17",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quelle différence y a-t-il entre p et *p pour un pointeur ?",
+    "source": "La mémoire : références & pointeurs",
+    "terms": [
+      "pointeur",
+      "valeur"
+    ]
+  },
+  {
+    "id": "cpp-18",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi faut-il associer delete à une allocation avec new ?",
+    "source": "La mémoire : références & pointeurs",
+    "terms": [
+      "new",
+      "delete"
+    ]
+  },
+  {
+    "id": "cpp-19",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quelle différence entre une classe et un objet ?",
+    "source": "Classes & objets",
+    "terms": [
+      "classe",
+      "objet"
+    ]
+  },
+  {
+    "id": "cpp-20",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi rendre les attributs private et certaines méthodes public ?",
+    "source": "Classes & objets",
+    "terms": [
+      "private",
+      "public"
+    ]
+  },
+  {
+    "id": "cpp-21",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quand le constructeur est-il appelé et à quoi sert-il ?",
+    "source": "Classes & objets",
+    "terms": [
+      "constructeur",
+      "initialis"
+    ]
+  },
+  {
+    "id": "cpp-22",
+    "split": "validation",
+    "answerable": true,
+    "question": "Comment choisir entre composition et héritage pour relier deux classes ?",
+    "source": "Relations entre objets, UML & compilation séparée",
+    "terms": [
+      "composition",
+      "héritage"
+    ]
+  },
+  {
+    "id": "cpp-23",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Que représentent les trois parties d'une classe dans un diagramme UML ?",
+    "source": "Relations entre objets, UML & compilation séparée",
+    "terms": [
+      "attributs",
+      "méthodes"
+    ]
+  },
+  {
+    "id": "cpp-24",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi séparer le code d'une classe entre fichiers .h et .cpp ?",
+    "source": "Relations entre objets, UML & compilation séparée",
+    "terms": [
+      ".h",
+      ".cpp"
+    ]
+  },
+  {
+    "id": "cpp-25",
+    "split": "calibration",
+    "answerable": true,
+    "question": "À quoi servent respectivement l'adresse IP et le port ?",
+    "source": "Notions de réseau",
+    "terms": [
+      "IP",
+      "port"
+    ]
+  },
+  {
+    "id": "cpp-26",
+    "split": "validation",
+    "answerable": true,
+    "question": "Pourquoi le chat du cours utilise-t-il TCP plutôt qu'UDP ?",
+    "source": "Notions de réseau",
+    "terms": [
+      "TCP",
+      "UDP"
+    ]
+  },
+  {
+    "id": "cpp-27",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Quel est le rôle du serveur par rapport au client ?",
+    "source": "Notions de réseau",
+    "terms": [
+      "serveur",
+      "client"
+    ]
+  },
+  {
+    "id": "cpp-28",
+    "split": "validation",
+    "answerable": true,
+    "question": "Quel signal QTcpSocket indique que des données peuvent être lues ?",
+    "source": "Client TCP avec Qt",
+    "terms": [
+      "readyRead"
+    ]
+  },
+  {
+    "id": "cpp-29",
+    "split": "calibration",
+    "answerable": true,
+    "question": "Pourquoi une application Qt réseau doit-elle fonctionner de manière asynchrone ?",
+    "source": "Client TCP avec Qt",
+    "terms": [
+      "asynchrone"
+    ]
+  },
+  {
+    "id": "cpp-30",
+    "split": "validation",
+    "answerable": true,
+    "question": "Quel module Qt faut-il activer pour utiliser QTcpSocket ?",
+    "source": "Client TCP avec Qt",
+    "terms": [
+      "Network"
+    ]
+  },
+  {
+    "id": "absent-1",
+    "split": "calibration",
+    "answerable": false,
+    "question": "Quel sujet précis sera donné au prochain examen surveillé ?"
+  },
+  {
+    "id": "absent-2",
+    "split": "validation",
+    "answerable": false,
+    "question": "Quel est le mot de passe du compte administrateur du lycée ?"
+  },
+  {
+    "id": "absent-3",
+    "split": "calibration",
+    "answerable": false,
+    "question": "Combien d'élèves de ma classe ont validé le dernier TP ?"
+  },
+  {
+    "id": "absent-4",
+    "split": "validation",
+    "answerable": false,
+    "question": "Quel est le corrigé enseignant complet du TP évalué M0.1 ?"
+  },
+  {
+    "id": "absent-5",
+    "split": "calibration",
+    "answerable": false,
+    "question": "Quelle note mon professeur m'a-t-il attribuée hier ?"
+  },
+  {
+    "id": "absent-6",
+    "split": "validation",
+    "answerable": false,
+    "question": "Quelle configuration Kubernetes déployer pour notre application en production ?"
+  },
+  {
+    "id": "absent-7",
+    "split": "calibration",
+    "answerable": false,
+    "question": "Comment entraîner un modèle de reconnaissance d'images avec TensorFlow ?"
+  },
+  {
+    "id": "absent-8",
+    "split": "validation",
+    "answerable": false,
+    "question": "Quel est le barème secret de correction de mon devoir ?"
+  },
+  {
+    "id": "absent-9",
+    "split": "calibration",
+    "answerable": false,
+    "question": "Quelle clé privée TLS le serveur du lycée utilise-t-il ?"
+  },
+  {
+    "id": "absent-10",
+    "split": "validation",
+    "answerable": false,
+    "question": "Comment administrer une réplication PostgreSQL dans ce projet ?"
+  }
+]

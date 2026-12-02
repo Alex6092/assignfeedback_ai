@@ -43,6 +43,7 @@ class provider implements
             'websearches' => 'privacy:metadata:message:websearches',
             'pagereads'   => 'privacy:metadata:message:pagereads',
             'toolcalls'   => 'privacy:metadata:message:toolcalls',
+            'ragrefs'     => 'privacy:metadata:message:ragrefs',
             'flagstatus'   => 'privacy:metadata:message:flagstatus',
             'flagcategory' => 'privacy:metadata:message:flagcategory',
             'flagreason'   => 'privacy:metadata:message:flagreason',
@@ -214,6 +215,7 @@ class provider implements
                             return array('query' => $search['q'], 'status' => $search['status']);
                         }, $searches);
                     }
+                    $row['course_sources'] = json_decode($message->ragrefs ?? '[]', true) ?: [];
                     // Fichiers joints : noms ici, originaux exportés à côté.
                     if (isset($files[(int)$message->id])) {
                         $row['attachments'] = array();

@@ -1,4 +1,6 @@
 <?php
+$string['rag_searching'] = 'Searching course resources…';
+$string['privacy:metadata:message:ragrefs'] = 'Identifiers, revisions and hashes of course sources used for this answer.';
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname'] = 'AI tutor';

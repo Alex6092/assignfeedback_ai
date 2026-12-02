@@ -135,7 +135,24 @@ try {
     $forcetool = null;
 }
 
+$rag = ['status' => 'disabled', 'hits' => [], 'refs' => []];
+if (class_exists('\\local_courserag\\retrieval') && \local_courserag\retrieval::enabled($access)) {
+    local_aichat_sse('search', ['q' => get_string('rag_searching', 'local_aichat'), 'tool' => 'course']);
+    $question = conversation::student_question((int)$conv->id, (int)$messageid);
+    $questions = $DB->get_records_select('local_aichat_message',
+        'conversationid = ? AND id < ? AND role = ? AND status = ?',
+        [(int)$conv->id, (int)$messageid, 'user', 'done'], 'id DESC', 'id,content', 0, 2);
+    $questions = array_values($questions);
+    $rag = \local_courserag\retrieval::search($access, $question, (string)($questions[1]->content ?? ''));
+}
+
 $messages = tutor::build_messages($access, (int)$conv->id, (int)$messageid, $websearch, $material);
+if ($rag['status'] !== 'disabled') {
+    // Retrieved text is data attached to the current question, never a system message.
+    $messages = \local_courserag\retrieval::augment($messages, $rag);
+    // Include partial and interrupted answers in provenance tracking.
+    $DB->set_field('local_aichat_message', 'ragrefs', json_encode($rag['refs']), ['id' => $messageid]);
+}
 
 $options = tutor::generation_options((int)$USER->id);
 // Une réponse abandonnée en cours de génération n'est pas coupée au serveur
@@ -184,6 +201,10 @@ $onsearch = function($label, $kind = 'web') {
 };
 
 try {
+    if (connection_aborted() || $DB->get_field('local_aichat_message', 'status', ['id' => $messageid]) === 'cancelled') {
+        conversation::fail_message($messageid, 'cancelled', null, $access->context);
+        exit;
+    }
     $result = generator::run($messages, $options,
         function($delta) use (&$buffer, &$lastsave, &$aborted, $messageid) {
             // L'élève a fermé l'onglet ou cliqué « Arrêter » : la suite de la
@@ -226,6 +247,14 @@ try {
         exit;
     }
 
+    if ($rag['status'] !== 'disabled') {
+        $sources = \local_courserag\retrieval::sources($rag);
+        if ($sources !== '') {
+            $result['content'] .= $sources;
+            $buffer .= $sources;
+            local_aichat_sse('delta', ['t' => $sources]);
+        }
+    }
     conversation::finish_message($messageid, $result['content'], $access->context, 'done');
     quota::record($messageid, $question, (string)$result['content'], $filetokens);
 

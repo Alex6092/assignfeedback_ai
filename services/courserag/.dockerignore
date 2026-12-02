@@ -1,0 +1,9 @@
+.venv
+.validation
+.pytest_cache
+__pycache__
+*.egg-info
+.env
+data
+tests
+evaluation

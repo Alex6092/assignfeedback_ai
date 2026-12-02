@@ -1,5 +1,10 @@
 # Correction IA pour Moodle
 
+**Recherche dans les cours pour le Tuteur IA (alpha)** : plugin optionnel `local_courserag`,
+service RAG local avec recherche hybride E5/BM25, synchronisation et contrôle des droits Moodle.
+Voir le [guide d'installation et de réception](services/courserag/README.md) et le
+[bilan des vérifications](services/courserag/VALIDATION.md). Désactivée par défaut.
+
 **Notebooks Python locaux (alpha)** : nouveaux plugins `local_notebook` et
 `assignsubmission_notebook`, services JupyterHub/correction sur deux VM, remise immuable,
 note tests + IA, génération enseignante et outils MCP. Voir le

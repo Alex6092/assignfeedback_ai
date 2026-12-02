@@ -1,0 +1,64 @@
+name: moodle-courserag
+x-service: &service
+  image: moodle-courserag:0.1.0
+  build:
+    context: .
+    target: base
+  restart: unless-stopped
+  env_file: .env
+  networks: [backend]
+  read_only: true
+  tmpfs: [/tmp:size=128m]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes: [jobs:/data]
+services:
+  api:
+    <<: *service
+    mem_limit: 512m
+    depends_on: [qdrant, embeddings]
+  worker:
+    <<: *service
+    command: [python, -m, courserag.worker]
+    mem_limit: 768m
+    depends_on: [qdrant, embeddings]
+  embeddings:
+    image: moodle-courserag-embeddings:0.1.0
+    build:
+      context: .
+      target: embeddings
+    restart: unless-stopped
+    env_file: .env
+    networks: [backend]
+    mem_limit: 4g
+    cpus: 3
+    read_only: true
+    tmpfs: [/tmp:size=128m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  qdrant:
+    image: qdrant/qdrant:v1.16.2
+    restart: unless-stopped
+    networks: [backend]
+    mem_limit: 1536m
+    volumes: [vectors:/qdrant/storage]
+    environment:
+      QDRANT__TELEMETRY_DISABLED: 'true'
+  gateway:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["443:443"]
+    networks: [backend, ingress]
+    mem_limit: 64m
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${TLS_CERT_FILE:?Set TLS_CERT_FILE}:/etc/tls/cert.pem:ro
+      - ${TLS_KEY_FILE:?Set TLS_KEY_FILE}:/etc/tls/key.pem:ro
+volumes:
+  jobs:
+  vectors:
+networks:
+  backend:
+    internal: true
+  ingress:

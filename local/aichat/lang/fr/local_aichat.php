@@ -1,4 +1,6 @@
 <?php
+$string['rag_searching'] = 'Recherche dans les ressources du cours…';
+$string['privacy:metadata:message:ragrefs'] = 'Identifiants, révisions et empreintes des ressources du cours utilisées pour la réponse.';
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname'] = 'Tuteur IA';

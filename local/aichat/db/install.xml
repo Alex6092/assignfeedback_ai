@@ -65,6 +65,7 @@
         <FIELD NAME="websearches"    TYPE="int"  LENGTH="4"  NOTNULL="true" DEFAULT="0" COMMENT="Web searches sent to the provider for this answer (per-student quota)"/>
         <FIELD NAME="pagereads"      TYPE="int"  LENGTH="4"  NOTNULL="true" DEFAULT="0" COMMENT="Pages or documents read for this answer (per-student quota)"/>
         <FIELD NAME="toolcalls"      TYPE="text"             NOTNULL="false" COMMENT="JSON log of the web searches of this answer (query, outcome), for the teacher"/>
+        <FIELD NAME="ragrefs"        TYPE="text"             NOTNULL="false" COMMENT="JSON source ids, revisions and hashes for revocable course context"/>
         <FIELD NAME="error"          TYPE="text"             NOTNULL="false"/>
         <FIELD NAME="flagstatus"     TYPE="char" LENGTH="16" NOTNULL="true" DEFAULT="none" COMMENT="Moderation of student turns: none|pending|retry|clean|flagged|failed"/>
         <FIELD NAME="flagcategory"   TYPE="char" LENGTH="32" NOTNULL="true" DEFAULT="" COMMENT="manipulation|menace|chantage|insulte|contenu_inapproprie|detresse"/>
