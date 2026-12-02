@@ -116,8 +116,7 @@ class grading {
     }
 
     public static function plugin(\stdClass $run): \assign_feedback_ai {
-        global $CFG;
-        require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
+        \assignfeedback_ai\job_handler::load_plugin_class();
         return new \assign_feedback_ai(manager::assignment($run->cmid), 'ai');
     }
 

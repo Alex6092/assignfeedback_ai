@@ -49,8 +49,8 @@ class job_handler implements \local_aifeedback\async_handler {
     }
 
     public function fail(\stdClass $payload, string $error, bool $permanent): ?int {
-        global $CFG, $DB;
-        require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
+        global $DB;
+        self::load_plugin_class();
 
         $rowid = isset($payload->rowid) ? (int)$payload->rowid : 0;
         if (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback($rowid)) {
@@ -72,8 +72,8 @@ class job_handler implements \local_aifeedback\async_handler {
     }
 
     public function pending_payloads(int $before): array {
-        global $CFG, $DB;
-        require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
+        global $DB;
+        self::load_plugin_class();
 
         $ids = $DB->get_fieldset_select(\assign_feedback_ai::TABLE_GRADE, 'id',
             'status = ? AND timemodified < ?', array(\assign_feedback_ai::STATUS_PENDING, $before));
@@ -85,6 +85,22 @@ class job_handler implements \local_aifeedback\async_handler {
             $out[] = (object)array('rowid' => (int)$id);
         }
         return $out;
+    }
+
+    /**
+     * Charge \assign_feedback_ai, TOUJOURS après sa classe parente
+     * (assign_feedback_plugin, dans mod/assign/locallib.php).
+     *
+     * Charger locallib.php du plugin seul échoue (classe parente inconnue),
+     * mais PHP compte quand même le fichier comme inclus : dans le même
+     * processus (cron, tâches enchaînées), tout require_once suivant devient
+     * sans effet et chaque correction échoue en « Class "assign_feedback_ai"
+     * not found », la ligne restant « en cours » côté devoir.
+     */
+    public static function load_plugin_class() {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+        require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
     }
 
     /**
@@ -101,8 +117,7 @@ class job_handler implements \local_aifeedback\async_handler {
             return null;
         }
 
-        require_once($CFG->dirroot . '/mod/assign/locallib.php');
-        require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
+        self::load_plugin_class();
 
         $rowid = isset($payload->rowid) ? (int)$payload->rowid : 0;
         if ($rowid <= 0) {
