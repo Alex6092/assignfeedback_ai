@@ -13,6 +13,7 @@ define('AJAX_SCRIPT', true);
 
 require_once(__DIR__ . '/../../config.php');
 
+use local_moodlesearch\access;
 use local_moodlesearch\clicks;
 use local_moodlesearch\opnsense_bridge;
 use local_moodlesearch\output;
@@ -29,8 +30,19 @@ if (!$click) {
     exit;
 }
 
-// Une seule demande par clic (page d'attente rechargée : même réponse).
 $status = (string)$click->opnstatus;
+
+// Mode examen du pont commencé depuis le clic (page d'attente restée ouverte ou rechargée) :
+// aucune demande au pare-feu, et une réponse donnée avant l'examen n'y conduit plus.
+if (access::reason((int)$USER->id, false) === access::EXAM) {
+    if ($status === '') {
+        clicks::set_status($clickid, opnsense_bridge::EXAM);
+    }
+    echo json_encode(array('status' => opnsense_bridge::EXAM) + output::click_outcome(opnsense_bridge::EXAM));
+    exit;
+}
+
+// Une seule demande par clic (page d'attente rechargée : même réponse).
 if ($status === '') {
     \core_php_time_limit::raise(90);
     $status = opnsense_bridge::open((int)$USER->id, (string)$click->url);

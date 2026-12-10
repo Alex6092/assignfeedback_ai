@@ -8,11 +8,16 @@
  * OPNsense, une page d'attente demande l'ouverture du site pour sa classe
  * (sauf liste noire), puis y conduit. Sinon, redirection immédiate.
  *
+ * Les droits sont revérifiés au clic : pendant un mode examen du pont (ou si
+ * MoodleSearch a été coupé à la cohorte), un résultat affiché plus tôt
+ * n'ouvre rien.
+ *
  * @package local_moodlesearch
  */
 
 require_once(__DIR__ . '/../../config.php');
 
+use local_moodlesearch\access;
 use local_moodlesearch\clicks;
 use local_moodlesearch\opnsense_bridge;
 
@@ -27,6 +32,19 @@ if ($result === null) {
     redirect(new moodle_url('/local/moodlesearch/index.php'), get_string('click_notfound', 'local_moodlesearch'),
         null, \core\output\notification::NOTIFY_ERROR);
 }
+
+// MoodleSearch fermé depuis l'affichage des résultats (mode examen du pont, cohorte
+// désactivée…) : un résultat resté à l'écran ne mène plus nulle part, et rien n'est demandé
+// au pare-feu. La page de recherche explique pourquoi. Un clic pendant un mode examen reste
+// dans le rapport de l'enseignant.
+$reason = access::reason((int)$USER->id, false);
+if ($reason !== '') {
+    if ($reason === access::EXAM) {
+        clicks::set_status(clicks::record((int)$USER->id, $searchid, $rank, $result), opnsense_bridge::EXAM);
+    }
+    redirect(new moodle_url('/local/moodlesearch/index.php'));
+}
+
 $clickid = clicks::record((int)$USER->id, $searchid, $rank, $result);
 
 if (!opnsense_bridge::concerned((int)$USER->id)) {

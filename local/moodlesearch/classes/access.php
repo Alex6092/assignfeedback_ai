@@ -10,7 +10,8 @@ defined('MOODLE_INTERNAL') || die();
  * defaultaccess) ; une cohorte peut être activée ou désactivée, et une cohorte
  * désactivée l'emporte toujours (une classe coupée pendant une évaluation reste
  * coupée, même si l'élève est aussi dans une cohorte activée). Un mode examen
- * OPNsense actif dans la classe ferme aussi MoodleSearch.
+ * du pont (OPNsense) actif dans une cohorte de l'élève, ou dans la classe d'un
+ * de ses postes, ferme aussi MoodleSearch : recherche, clic et ouverture de site.
  */
 class access {
 

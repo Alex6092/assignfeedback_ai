@@ -838,7 +838,9 @@ de la liste (Tavily est toujours appelé avec `include_answer=false`).
   en ajouter une.
 - **Page du site** (entrée « MoodleSearch » du menu principal), **activable ou désactivable
   par cohorte**. Autorisé par défaut ; une cohorte désactivée l'emporte. Un mode examen
-  OPNsense ferme aussi MoodleSearch à la classe concernée.
+  du pont (OPNsense) ferme aussi MoodleSearch à la classe concernée : recherche, et clic sur
+  un résultat resté à l'écran (rien n'est demandé au pare-feu). Il compte s'il est actif
+  dans **n'importe quelle** cohorte de l'élève ou dans la classe d'un de ses postes déclarés.
 - **Recherches et clics enregistrés**, consultables par les enseignants des cours de l'élève
   (lien « Recherches MoodleSearch » dans la navigation du cours) et, pour tout le site, par
   les gestionnaires. La page le rappelle en permanence.

@@ -13,10 +13,10 @@ defined('MOODLE_INTERNAL') || die();
  *     résultat demande l'ouverture du site pour la classe, sauf liste noire.
  */
 $plugin->component = 'local_moodlesearch';
-$plugin->version   = 2026092300;       // YYYYMMDDXX
+$plugin->version   = 2026120900;       // YYYYMMDDXX
 $plugin->requires  = 2024042200;       // Moodle 4.4 (hook primary_extend)
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.1.0';
+$plugin->release   = '0.1.1';          // Mode examen du pont : aucun clic n'ouvre de site (toutes cohortes et postes de l'élève)
 $plugin->dependencies = array(
     // Clés personnelles, client Tavily (options de recherche), cache partagé.
     'local_aichat' => 2026092300,
