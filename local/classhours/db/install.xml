@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/classhours/db" VERSION="20260926" COMMENT="Heures de cours : emploi du temps par cours, ouvertures exceptionnelles, périodes fermées, option EFE"
+<XMLDB PATH="local/classhours/db" VERSION="20261209" COMMENT="Heures de cours : emploi du temps par cours, ouvertures exceptionnelles, périodes fermées, option EFE"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -129,6 +129,7 @@
         <FIELD NAME="cmid"         TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="sessioncode"  TYPE="int" LENGTH="1"  NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1 : l'élève saisit le code de séance pour commencer"/>
         <FIELD NAME="exammode"     TYPE="int" LENGTH="1"  NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1 : le reste du cours et le Tuteur IA sont fermés pendant la séance"/>
+        <FIELD NAME="nocatchup"    TYPE="int" LENGTH="1"  NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="1 : pas de rattrapage (TP fait en classe, activité bonus) : jamais « à rattraper »"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
       <KEYS>

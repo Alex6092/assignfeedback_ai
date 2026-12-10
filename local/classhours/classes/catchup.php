@@ -17,6 +17,9 @@ defined('MOODLE_INTERNAL') || die();
  *
  * L'élève peut demander un rattrapage ; les enseignants sont prévenus, et
  * ouvrir l'activité pour lui marque la demande comme traitée.
+ *
+ * Une activité réglée « Pas de rattrapage » (TP fait en classe, activité
+ * bonus que la plupart ne feront pas) n'est jamais à rattraper.
  */
 class catchup {
 
@@ -138,8 +141,16 @@ class catchup {
         return isset($work['complete'][(int)$cm->id]);
     }
 
+    /** Le rattrapage de l'activité est-il suivi ? (non pour « Pas de rattrapage ») */
+    public static function tracked(int $courseid, int $cmid): bool {
+        return empty(plan::options($courseid, $cmid)->nocatchup);
+    }
+
     /** L'activité est-elle à rattraper pour l'élève ? */
     public static function is_due(int $courseid, $cm, int $userid, ?int $now = null): bool {
+        if (!self::tracked($courseid, (int)$cm->id)) {
+            return false;
+        }
         if (!isset(self::sessions_held($courseid, $userid, $now)[(int)$cm->id])) {
             return false;
         }
@@ -215,6 +226,15 @@ class catchup {
         $DB->execute('UPDATE {' . self::TABLE . '} SET status = :done, timedone = :now
                        WHERE cmid = :cmid AND userid = :userid AND status = :pending',
             array('done' => self::DONE, 'now' => schedule::now(), 'cmid' => $cmid, 'userid' => $userid,
+                'pending' => self::PENDING));
+    }
+
+    /** L'activité passe en « Pas de rattrapage » : ses demandes en attente sont annulées. */
+    public static function cancel_pending(int $cmid): void {
+        global $DB;
+        $DB->execute('UPDATE {' . self::TABLE . '} SET status = :cancelled, timedone = :now
+                       WHERE cmid = :cmid AND status = :pending',
+            array('cancelled' => self::CANCELLED, 'now' => schedule::now(), 'cmid' => $cmid,
                 'pending' => self::PENDING));
     }
 

@@ -55,7 +55,8 @@ class backup_local_classhours_plugin extends backup_local_plugin {
 
         $exclude = new backup_nested_element('classhours_exclude', array('id'), array('timecreated'));
         // Activité surveillée : options et dates prévues (les ouvertures, temporaires, ne suivent pas).
-        $options = new backup_nested_element('classhours_supervised', array('id'), array('sessioncode', 'exammode'));
+        $options = new backup_nested_element('classhours_supervised', array('id'), array('sessioncode', 'exammode',
+            'nocatchup'));
         $plans = new backup_nested_element('classhours_plans');
         $planned = new backup_nested_element('classhours_plan', array('id'), array('groupid', 'timeplanned'));
 

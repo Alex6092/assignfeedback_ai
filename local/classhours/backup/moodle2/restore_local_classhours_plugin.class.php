@@ -122,7 +122,7 @@ class restore_local_classhours_plugin extends restore_local_plugin {
         $cmid = (int)$this->task->get_moduleid();
         if ($cmid > 0) {
             \local_classhours\plan::save_options((int)$this->task->get_courseid(), $cmid,
-                !empty($data->sessioncode), !empty($data->exammode));
+                !empty($data->sessioncode), !empty($data->exammode), !empty($data->nocatchup));
         }
     }
 

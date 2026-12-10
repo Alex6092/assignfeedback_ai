@@ -4,11 +4,12 @@ namespace local_classhours;
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * Réglages d'une activité surveillée : options (code de séance, mode examen)
- * et date prévue, pour tout le cours et, au besoin, par groupe.
+ * Réglages d'une activité surveillée : options (code de séance, mode examen,
+ * pas de rattrapage) et date prévue, pour tout le cours et, au besoin, par
+ * groupe.
  *
  * Une activité surveillée sans ligne a les valeurs par défaut : pas de code,
- * pas de mode examen, pas de date.
+ * pas de mode examen, rattrapage suivi, pas de date.
  */
 class plan {
 
@@ -33,14 +34,14 @@ class plan {
     /**
      * Options des activités surveillées d'un cours. Une requête par cours.
      *
-     * @return \stdClass[] cmid => {sessioncode, exammode}
+     * @return \stdClass[] cmid => {sessioncode, exammode, nocatchup}
      */
     public static function options_for_course(int $courseid): array {
         global $DB;
         if (!isset(self::$options[$courseid])) {
             self::$options[$courseid] = array();
             foreach ($DB->get_records(self::OPTIONS, array('courseid' => $courseid), 'id',
-                    'id, cmid, sessioncode, exammode') as $row) {
+                    'id, cmid, sessioncode, exammode, nocatchup') as $row) {
                 self::$options[$courseid][(int)$row->cmid] = $row;
             }
         }
@@ -50,20 +51,33 @@ class plan {
     /** Options d'une activité (valeurs par défaut sans ligne). */
     public static function options(int $courseid, int $cmid): \stdClass {
         return self::options_for_course($courseid)[$cmid]
-            ?? (object)array('cmid' => $cmid, 'sessioncode' => 0, 'exammode' => 0);
+            ?? (object)array('cmid' => $cmid, 'sessioncode' => 0, 'exammode' => 0, 'nocatchup' => 0);
     }
 
-    /** Enregistre les options d'une activité. */
-    public static function save_options(int $courseid, int $cmid, bool $sessioncode, bool $exammode): void {
+    /**
+     * Enregistre les options d'une activité.
+     *
+     * Pas de rattrapage : null garde la valeur actuelle (appelants qui ne
+     * connaissent pas l'option). Le couper annule les demandes en attente de
+     * l'activité : il n'y a plus rien à rattraper.
+     */
+    public static function save_options(int $courseid, int $cmid, bool $sessioncode, bool $exammode,
+            ?bool $nocatchup = null): void {
         global $DB;
         $row = $DB->get_record(self::OPTIONS, array('cmid' => $cmid));
         $data = array('sessioncode' => (int)$sessioncode, 'exammode' => (int)$exammode, 'timemodified' => time());
+        if ($nocatchup !== null) {
+            $data['nocatchup'] = (int)$nocatchup;
+        }
         if ($row) {
             $DB->update_record(self::OPTIONS, (object)(array('id' => $row->id) + $data));
         } else {
             $DB->insert_record(self::OPTIONS, (object)(array('courseid' => $courseid, 'cmid' => $cmid) + $data));
         }
         self::reset_cache();
+        if ($nocatchup) {
+            catchup::cancel_pending($cmid);
+        }
     }
 
     // -------------------------------------------------------------------------

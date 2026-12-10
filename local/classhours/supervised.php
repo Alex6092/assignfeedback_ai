@@ -5,7 +5,7 @@
  *     présent, qui travaille et qui a rendu ;
  *   - élèves à rattraper, avec « Ouvrir pour lui » ;
  *   - réglages de chaque activité : date prévue, code de séance, mode
- *     examen, activités fermées pendant la séance ;
+ *     examen, pas de rattrapage, activités fermées pendant la séance ;
  *   - tiers-temps des élèves, choix des activités surveillées, historique ;
  *   - affichage en grand (vidéoprojecteur) : code, compte à rebours,
  *     compteurs (?display=cmid).
@@ -137,7 +137,7 @@ if ($action !== '') {
         }
         plan::save_dates($courseid, $cmid, $dates);
         plan::save_options($courseid, $cmid, (bool)optional_param('sessioncode', 0, PARAM_BOOL),
-            (bool)optional_param('exammode', 0, PARAM_BOOL));
+            (bool)optional_param('exammode', 0, PARAM_BOOL), (bool)optional_param('nocatchup', 0, PARAM_BOOL));
 
         // Activités fermées pendant la séance : modifie leur restriction d'accès.
         if ($canmanage) {
@@ -362,6 +362,9 @@ if (!$cms) {
         if ($options->exammode) {
             $badges[] = get_string('option_exammode', 'local_classhours');
         }
+        if (!empty($options->nocatchup)) {
+            $badges[] = get_string('option_nocatchup', 'local_classhours');
+        }
         if ($badges) {
             echo html_writer::div(s(implode(' · ', $badges)), 'small text-muted mb-2');
         }
@@ -451,7 +454,8 @@ if (!$cms) {
             echo $dateinputs((int)$group->id, get_string('settings_planned_group', 'local_classhours',
                 format_string($group->name)));
         }
-        foreach (array('sessioncode' => $options->sessioncode, 'exammode' => $options->exammode) as $name => $value) {
+        foreach (array('sessioncode' => $options->sessioncode, 'exammode' => $options->exammode,
+                'nocatchup' => $options->nocatchup ?? 0) as $name => $value) {
             echo html_writer::div(
                 html_writer::empty_tag('input', array('type' => 'checkbox', 'name' => $name, 'value' => 1,
                     'id' => $name . '-' . $cmid, 'class' => 'form-check-input') + ($value ? array('checked' => 'checked') : array()))

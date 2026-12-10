@@ -10,8 +10,9 @@ defined('MOODLE_INTERNAL') || die();
  *
  * Élève : une FRISE par cours, chronologique, façon carrousel des QCM vidéo :
  * activités faites (grisées), à rattraper (rouge, avec « Demander un
- * rattrapage »), ouverte (verte, « Commencer » ou « Saisir le code »), à
- * venir (date prévue, la prochaine en jaune).
+ * rattrapage » ; une activité « Pas de rattrapage » est seulement passée),
+ * ouverte (verte, « Commencer » ou « Saisir le code »), à venir (date prévue,
+ * la prochaine en jaune).
  *
  * Enseignant : ouvrir / fermer en un clic sur la page du cours ; sur le
  * tableau de bord, ce qui est prévu aujourd'hui, ce qui est resté ouvert et
@@ -195,7 +196,9 @@ class supervised_view {
                 $item->state = self::DONE;
                 $item->time = $held[$cmid] ?? plan::date_for($courseid, $cmid, $groupids);
             } else if (isset($held[$cmid])) {
-                $item->state = catchup::is_done($courseid, $cm, $userid) === false ? self::DUE : self::PAST;
+                // « Pas de rattrapage » : la séance est simplement passée.
+                $item->state = catchup::tracked($courseid, $cmid) && catchup::is_done($courseid, $cm, $userid) === false
+                    ? self::DUE : self::PAST;
                 $item->time = $held[$cmid];
             } else {
                 $item->time = plan::date_for($courseid, $cmid, $groupids);

@@ -1123,10 +1123,16 @@ Lien dans la navigation du cours.
   - Les cartes sont rangées par **date prévue** ; **Afficher en grand** ouvre une page pour le
     vidéoprojecteur (code de séance, compte à rebours, compteurs).
   - **À rattraper** : les élèves pour qui la séance a eu lieu sans qu'ils aient rendu, avec
-    leurs demandes de rattrapage et un bouton **Ouvrir pour lui**.
+    leurs demandes de rattrapage et un bouton **Ouvrir pour lui** (sauf activité « Pas de
+    rattrapage »).
 - **Réglages** de chaque activité (sous la carte) :
   - **date prévue**, et une date par groupe si le cours en a ;
   - **code de séance** et **mode examen** (voir plus bas) ;
+  - **pas de rattrapage** : l'activité n'est jamais « à rattraper » — ni dans la liste de
+    l'enseignant, ni en rouge dans la frise de l'élève (la séance y est simplement passée), et
+    aucune demande n'est possible. Pour un TP fait en classe qui ne se rattrape pas, ou une
+    activité bonus que la plupart des élèves ne feront pas. Cocher l'option annule les
+    demandes en attente ;
   - **activités fermées pendant cette activité** : leçons, pages ou autres activités à ne
     pas consulter pendant la séance. Elles sont fermées aux élèves pour qui l'activité est
     ouverte (le groupe, ou l'élève en rattrapage), puis rouvertes à la fermeture. Techniquement,
@@ -1215,7 +1221,7 @@ utilisateurs ».
   sont pas sauvegardées avec le cours : une activité restaurée est fermée (ses options et
   dates prévues, elles, suivent l'activité ; le tiers-temps, donnée personnelle, non).
 - « À rattraper » n'existe que pour les devoirs, les tests et les activités à achèvement
-  suivi ; les groupes sont ceux du moment présent.
+  suivi, sans l'option « Pas de rattrapage » ; les groupes sont ceux du moment présent.
 - Mode examen : limité au cours de l'activité (les autres cours et Internet restent
   accessibles), et l'application mobile peut avoir du contenu du cours hors ligne.
 - Le code de séance prouve la présence tant qu'il n'est pas transmis à un absent ; il change à

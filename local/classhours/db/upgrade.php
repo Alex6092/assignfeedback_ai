@@ -92,5 +92,15 @@ function xmldb_local_classhours_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026100100, 'local', 'classhours');
     }
 
+    if ($oldversion < 2026120900) {
+        // Activité surveillée sans rattrapage (TP fait en classe, activité bonus).
+        $table = new xmldb_table('local_classhours_supervised');
+        $field = new xmldb_field('nocatchup', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'exammode');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026120900, 'local', 'classhours');
+    }
+
     return true;
 }
