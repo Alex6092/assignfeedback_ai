@@ -75,8 +75,10 @@ $string['error_randomcategory'] = 'Random question category not found in the cou
 $string['error_randomcount'] = 'Not enough questions for the random draw ({$a}).';
 $string['error_questionidnumber'] = 'Question not found in the course banks: idnumber "{$a}".';
 $string['error_quizlayout'] = 'Quiz structure expected: {"slots": [...]} with at least one slot.';
-$string['error_extras'] = 'Settings expected: a JSON object (supervised, requires, minduration, avancement).';
+$string['error_extras'] = 'Settings expected: a JSON object (supervised, requires, minduration, avancement, vm).';
 $string['error_requires'] = 'Activity to complete first not found in this course (or the activity itself): {$a}.';
+$string['error_vmsettings'] = 'VM check settings refused: {$a}';
+$string['error_vmplugin'] = 'The VM check needs assignfeedback_ai 2.3.0 or later on this site.';
 $string['error_coursenotdraft'] = 'The course contains an activity that is published or not created by the bridge (activity {$a}): deletion refused.';
 
 // Privacy.

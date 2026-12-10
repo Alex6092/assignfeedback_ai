@@ -68,6 +68,22 @@ if ($action !== '') {
             $count++;
         }
 
+    } else if ($action === 'recheckvm_one' || $action === 'recheckvm_all') {
+        // Vérification VM : nouvelle inspection de la VM (état actuel), puis
+        // nouvelle correction. Les relances ci-dessus réutilisent la preuve
+        // figée à la remise.
+        $vmcfg = $DB->get_record(assign_feedback_ai::TABLE_CONFIG, array('assignment' => $assignid));
+        if (assign_feedback_ai::vm_active($vmcfg)) {
+            $conditions = array('assignment' => $assignid);
+            if ($action === 'recheckvm_one') {
+                $conditions['id'] = required_param('rowid', PARAM_INT);
+            }
+            foreach ($DB->get_records(assign_feedback_ai::TABLE_GRADE, $conditions) as $row) {
+                assign_feedback_ai::enqueue_for_grade($assignid, (int)$row->userid, (int)$row->grade, true, true);
+                $count++;
+            }
+        }
+
     } else if ($action === 'requeue_missing') {
         // Soumissions soumises sans ligne assignfeedback_ai_grade (rare, défense).
         $submissions = $DB->get_records('assign_submission', array(
@@ -145,10 +161,31 @@ echo $OUTPUT->single_button(
 );
 echo html_writer::end_div();
 
+// Vérification VM : état des réglages et revérification de toutes les VM.
+$vmcfg    = $DB->get_record(assign_feedback_ai::TABLE_CONFIG, array('assignment' => $assignid));
+$vmactive = assign_feedback_ai::vm_active($vmcfg);
+if ($vmactive) {
+    if (!\assignfeedback_ai\vm_bridge::enabled_for_course((int)$course->id)) {
+        echo $OUTPUT->notification(get_string('vmcheck_courseoff', 'assignfeedback_ai'), 'warning');
+    }
+    $vmerrors = assign_feedback_ai::vm_settings_errors($vmcfg);
+    if ($vmerrors) {
+        echo $OUTPUT->notification(get_string('vmchecks_errors', 'assignfeedback_ai')
+            . html_writer::alist(array_map('s', $vmerrors)), 'warning');
+    }
+    echo html_writer::div(get_string('vmrecheck_desc', 'assignfeedback_ai'), 'small text-muted mb-1');
+    echo html_writer::start_div('mb-3');
+    echo $OUTPUT->single_button(
+        new moodle_url($pageurl, array_merge($baseparams, array('action' => 'recheckvm_all'))),
+        get_string('vmrecheckall', 'assignfeedback_ai'), 'post'
+    );
+    echo html_writer::end_div();
+}
+
 // Liste détaillée.
 $sql = "SELECT s.id AS subid, s.userid,
                u.firstname, u.lastname, u.email,
-               fb.id AS fbid, fb.status, fb.attempts, fb.error_message, fb.timemodified
+               fb.id AS fbid, fb.status, fb.attempts, fb.error_message, fb.timemodified, fb.vmstatus
           FROM {assign_submission} s
           JOIN {user} u ON u.id = s.userid
      LEFT JOIN {" . assign_feedback_ai::TABLE_GRADE . "} fb
@@ -172,8 +209,11 @@ if (empty($rows)) {
         get_string('attempts',      'assignfeedback_ai'),
         get_string('lasterror',     'assignfeedback_ai'),
         get_string('lastupdate',    'assignfeedback_ai'),
-        get_string('actions',       'assignfeedback_ai'),
     );
+    if ($vmactive) {
+        $table->head[] = get_string('vmcolumn', 'assignfeedback_ai');
+    }
+    $table->head[] = get_string('actions', 'assignfeedback_ai');
     $table->attributes['class'] = 'generaltable';
 
     foreach ($rows as $r) {
@@ -209,14 +249,26 @@ if (empty($rows)) {
 
         $time = !empty($r->timemodified) ? userdate((int)$r->timemodified) : '—';
 
-        $table->data[] = array(
+        $cells = array(
             $name,
             $statushtml,
             !empty($r->fbid) ? (int)$r->attempts : '—',
             $err,
             $time,
-            $action_btn,
         );
+        if ($vmactive) {
+            $vmcell = !empty($r->vmstatus)
+                ? html_writer::span(\assignfeedback_ai\vm_render::status_label($r->vmstatus), 'small')
+                : '—';
+            if (!empty($r->fbid)) {
+                $vmcell .= $OUTPUT->single_button(new moodle_url($pageurl, array_merge($baseparams,
+                    array('action' => 'recheckvm_one', 'rowid' => (int)$r->fbid))),
+                    get_string('vmrecheck', 'assignfeedback_ai'), 'post', array('class' => 'btn-sm'));
+            }
+            $cells[] = $vmcell;
+        }
+        $cells[] = $action_btn;
+        $table->data[] = $cells;
     }
 
     echo html_writer::table($table);

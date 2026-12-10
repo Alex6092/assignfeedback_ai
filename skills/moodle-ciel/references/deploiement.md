@@ -27,7 +27,9 @@ Mx-sujet/
 ├── entrainement.questions.mjs   source des questions (→ scripts/build-questions.mjs)
 ├── entrainement.xml       banque d'entraînement (Moodle XML généré)
 ├── tp-evalues.mjs         TP évalués et bonus (source → scripts/make-tpe.mjs), qui génère :
-├── tpe1/, tpe2/, tpb/     un dossier par TP évalué et pour le bonus (mêmes fichiers que tp1/, sans tuteur.txt)
+├── tpe1/, tpe2/, tpb/     un dossier par TP évalué et pour le bonus (mêmes fichiers que tp1/, sans tuteur.txt) ;
+│                          TP fait sur la VM de cours : vm-verifications.txt, vm-attendues.txt, vm-script.sh
+│                          (vérification VM, facultatifs, voir verification-vm.md)
 ├── tp-evalues.deploy.json manifeste des TP évalués puis du bonus
 ├── fiche-tp-evalues.html  sujets, corrigés, barèmes (jamais déployée)
 ├── sommatif.questions.mjs source du test sommatif
@@ -75,9 +77,10 @@ Champs d'une activité :
 | `submission` | `tp` | `{ "type": "file", "filetypes": ".pdf", "maxfiles": 1 }` ou `{ "type": "onlinetext" }` |
 | `vision` | `tp` | `true` si la remise contient des images que la Correction IA doit lire (diagramme exporté, capture, image collée dans le texte en ligne) : la vision est alors imposée au devoir (case « remplacer » cochée), quel que soit le réglage du site ; absent : réglage du site |
 | `tutor` | `tp` | `{ "websearch": "none" }` (ou `"web"`, `"material"` avec `"sites": […]`) |
+| `vm` | `tp` évalué ou bonus fait sur la VM de cours | `true` ou `{ "window_hours": 4 }` : vérification VM de la Correction IA, avec les fichiers `vm-*` du dossier du TP (`verification-vm.md`) ; absent : aucune |
 | `efe` | `tp` évalué ou bonus, `quiz-ia`, `sommatif`, `finale` | `{ "competences": ["C04.3"], "ponctualite": ["C03.4.R4.T5"], "after_due": true }` — codes N2/N3 uniquement ; pas de ponctualité sur les tests ni sur un TP évalué ; jamais sur un TD ni un TP d'entraînement |
 | `duedate` | `tp` (date du devoir), tests (date de rendu dans l'Avancement) | `"2026-11-03T17:40"` (heure de Paris) ; obligatoire avec `after_due` |
-| `supervised` | `sommatif`, `finale`, `tp` évalué ou bonus | sommatif : `{ "planned": "2026-11-03T14:00", "sessioncode": true, "exammode": true }` ; TP évalué ou bonus : `{ "sessioncode": true, "exammode": false }` |
+| `supervised` | `sommatif`, `finale`, `tp` évalué ou bonus | sommatif : `{ "planned": "2026-11-03T14:00", "sessioncode": true, "exammode": true }` ; TP évalué ou bonus : `{ "sessioncode": true, "exammode": false, "nocatchup": true }` (`nocatchup` : jamais « à rattraper » ; absent : réglage de l'activité gardé ; jamais sur un sommatif) |
 | `requires` | tous (TP bonus surtout) | activités à achever avant d'accéder à celle-ci (condition d'accès « achèvement ») : clés d'activités placées plus haut dans le manifeste, ou cmid d'activités existantes : `["tpe1", "tpe2"]`, `[2313, 2314]` |
 | `before` | tous | créer l'activité **avant** une autre de la section (clé placée plus haut, ou cmid) au lieu de l'ajouter en fin de section : un TD ajouté après coup se place avant l'activité qui suit la leçon, un bonus recréé avant le sommatif |
 | `minduration_minutes` | tests | durée minimale attendue d'une tentative (contrôle des tentatives), si l'enseignant la demande |
@@ -105,8 +108,13 @@ Par le serveur MCP « moodle », quand ses outils d'écriture sont disponibles (
    vide ; sinon, explique chaque écart.
 
 Ce qu'il faut savoir du pont :
+- Il contrôle la **vérification VM** d'un TP (`vm`) avec les règles du plugin, simulation comprise : un
+  bloc mal formé, une expression régulière invalide ou un script trop long font refuser la création ;
+  le rapport donne pour chaque TP un résumé `vm` et signale une vérification non activée dans le cours
+  ou une commande qui modifierait la VM (pont 0.5.0 au moins ; détails dans `verification-vm.md` § 9).
 - Il **ne modifie pas** une activité existante, sauf ses réglages hors formulaire
-  (`moodle_set_module_extras` : surveillance, `requires`, durée minimale, Avancement). Changer un autre
+  (`moodle_set_module_extras` : surveillance, `requires`, durée minimale, Avancement, vérification VM
+  d'un TP avec `vm` ou `vm_files` et `avancement: false`). Changer un autre
   réglage (EFE, consigne, questions) = `moodle_delete_draft` puis redéploiement, tant que l'activité
   est un brouillon masqué du pont. Pour recréer :
   1. relève d'abord l'activité dans Moodle (`moodle_get_module`). L'enseignant a pu la renommer ou
@@ -160,7 +168,8 @@ le test sommatif à sa date de rendu.
   évalués, bonus, sommatif), toutes masquées, extensions attendues (« Correction IA », « Tuteur IA
   (brief ready) » sur un TP d'entraînement, « EFE … », « Surveillée (code) » et « Heures de cours
   (auto EFE) » sur un TP évalué ou bonus, « Surveillée (code, examen) » sur un sommatif) ; le bonus a
-  une condition d'achèvement par TP évalué.
+  une condition d'achèvement par TP évalué ; « Correction IA + vérification VM » sur un TP avec `vm`,
+  sans « (… !) » à la suite.
 - `moodle_get_module` sur chaque activité notée : réglages du rôle, codes EFE, dates, questions du
   test dans l'ordre, nombre de points.
 - Le brief du Tuteur IA est généré en tâche de fond : `briefstatus` passe à `ready` après le cron.
@@ -183,6 +192,9 @@ le test sommatif à sa date de rendu.
 - remplacer les liens `@@CM:…@@` restés tels quels (vers une vidéo ou un fichier créés à la main :
   avertissement du rapport) par l'URL de l'activité ;
 - vérifier que le **cron** tourne (corrections IA, briefs, report EFE) ;
+- TP avec vérification VM : faire **autoriser l'inspection des VM de cours** dans le cours et installer
+  le kit de traçabilité (page des VM de cours, section « Vérification des TP »), puis faire le TP une
+  fois sur une VM de test et relire le panneau de la Correction IA (`verification-vm.md` § 9) ;
 - rendre une copie de test sur un TP pour voir arriver la Correction IA ;
 - publier (rendre visible) quand tout est relu ; après chaque sommatif, publier la correction avec le
   bloc Avancement quand tout le monde l'a passé.

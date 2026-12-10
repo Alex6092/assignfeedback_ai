@@ -56,9 +56,11 @@ class classhours implements extension {
         );
 
         if ($supervised) {
-            $options = $DB->get_record('local_classhours_supervised', array('cmid' => $cm->id), 'sessioncode, exammode');
+            // '*' : nocatchup n'existe qu'à partir de local_classhours 0.6.0.
+            $options = $DB->get_record('local_classhours_supervised', array('cmid' => $cm->id));
             $data['sessioncode'] = $options ? (int)$options->sessioncode : 0;
             $data['exammode'] = $options ? (int)$options->exammode : 0;
+            $data['nocatchup'] = $options ? (int)($options->nocatchup ?? 0) : 0;
             $data['planned'] = array();
             foreach ($DB->get_records('local_classhours_plan', array('cmid' => $cm->id), 'groupid',
                     'id, groupid, timeplanned') as $plan) {
@@ -116,6 +118,9 @@ class classhours implements extension {
             }
             if (!empty($data['exammode'])) {
                 $flags[] = 'examen';
+            }
+            if (!empty($data['nocatchup'])) {
+                $flags[] = 'sans rattrapage';
             }
             if (!empty($data['locks'])) {
                 $flags[] = count($data['locks']) . ' verrou(s)';

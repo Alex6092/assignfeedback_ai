@@ -64,6 +64,7 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
             'apikey', 'apikey_override',
             'vision_enabled', 'vision_enabled_override',
             'autograde',
+            'vmcheck', 'vmwindow', 'vmexpected', 'vmchecks', 'vmscript',
             'timecreated', 'timemodified',
         ));
 
@@ -91,7 +92,7 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
         $subpluginwrapper = new backup_nested_element($this->get_recommended_name());
         $subpluginelement = new backup_nested_element('feedback_ai_grade', null, array(
             'grade', 'userid', 'aifeedback', 'status', 'attempts',
-            'error_message', 'timecreated', 'timemodified',
+            'error_message', 'vmstatus', 'vmtrace', 'timecreated', 'timemodified',
         ));
 
         $subplugin->add_child($subpluginwrapper);

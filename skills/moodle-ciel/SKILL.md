@@ -98,6 +98,9 @@ Avant de produire quoi que ce soit, pose les questions qui manquent :
 - thème, année (1re / 2e), effectif, demi-groupe ou classe entière ;
 - volume : nombre de séances, durée, heures totales ; place dans l'année ;
 - prérequis acquis ; matériel, VM, logiciels, accès Internet en salle ;
+- **VM de cours** (`local_proxmoxvm`) : si les TP se font sur la VM de cours de chaque élève
+  (SécuVM…), les TP évalués peuvent confronter le rapport à la VM réelle (vérification VM,
+  `references/verification-vm.md`) : propose-la, et demande si la vérification est activée dans le cours ;
 - **puissance des postes** : ce qui s'exécute en combien de temps (un entraînement, un scan), et
   les notions qu'il veut laisser en bonus, hors évaluation ;
 - **format des TP** : TP de labo en phases (1 à 3 h) ou exercices courts de transfert et d'analyse
@@ -133,7 +136,7 @@ Pour chaque module, dans un dossier `Mx-sujet/`, dans l'ordre du déroulé :
 | `td.questions.mjs` → `td.xml` | le **TD** : un cas pratique en 8 à 14 éléments, textes de guidage (`description`) intercalés avec des questions à indices, 20 à 30 min | `references/anatomie-module.md` § Le TD, `templates/td/td.questions.mjs`, `templates/exemples-cpp/td-M2.questions.mjs` |
 | `tp1/`, `tp2/`… | chaque **TP d'entraînement** (maison, Tuteur IA, sans EFE) : consigne élève, énoncé, corrigé sur 100, compétences, consignes du tuteur | `references/deploiement.md` § 1, `templates/tp/`, `templates/exemples-ia/tp-M3-1-moodle.json` |
 | `entrainement.xml` | **QCM d'entraînement** : banque de 15 à 25 questions dans le style du sommatif, dont 1 à 3 corrigées par IA | `templates/exemples-ia/entrainement-M2.xml` |
-| `tp-evalues.mjs` → `tpe1/`, `tpe2/`, `tpb/` | les **TP évalués en classe** et le **TP bonus** : un fichier de données (sujet en niveaux, corrigé, barème, erreurs typiques, jeux d'essai) d'où `scripts/make-tpe.mjs` tire les dossiers de TP, le manifeste `tp-evalues.deploy.json` (TP évalués puis bonus) et la `fiche-tp-evalues.html` | `references/anatomie-module.md` § Les TP, `templates/tp-evalue/tp-evalues.mjs`, `templates/exemples-cpp/tp-evalues-M2.mjs` |
+| `tp-evalues.mjs` → `tpe1/`, `tpe2/`, `tpb/` | les **TP évalués en classe** et le **TP bonus** : un fichier de données (sujet en niveaux, corrigé, barème, erreurs typiques, jeux d'essai ; vérification VM si le TP se fait sur la VM de cours) d'où `scripts/make-tpe.mjs` tire les dossiers de TP, le manifeste `tp-evalues.deploy.json` (TP évalués puis bonus) et la `fiche-tp-evalues.html` | `references/anatomie-module.md` § Les TP, `templates/tp-evalue/tp-evalues.mjs`, `templates/exemples-cpp/tp-evalues-M2.mjs` ; VM de cours : `references/verification-vm.md` |
 | `sommatif.xml` | le test sommatif (ou dans le dossier du test apparié) | `templates/exemples-ia/sommatif-M1.xml` et sa fiche |
 | `video.json` | seulement si une vidéo est vraiment pertinente ; si elle est produite (sur la voix de l'enseignant, jamais muette), le projet Remotion va dans `video/` | `references/video.md`, `templates/video.json` ; production : `references/video-production.md`, `templates/video-remotion/`, `templates/exemples-video/` |
 | `fiche-enseignant.html` | barème, points de vigilance, corrigés, vérifications de labo | `templates/fiche-enseignant.html` |
@@ -189,7 +192,8 @@ imprimables » dans le cours, ou export en lot par `moodle_export_lessons_pdf`.
 │   ├── td.questions.mjs, td.xml TD (source, Moodle XML généré)
 │   ├── tp1/                     TP d'entraînement : consigne.html, enonce.txt, corrige.txt, competences.txt, tuteur.txt
 │   ├── entrainement.xml         QCM d'entraînement
-│   ├── tp-evalues.mjs           TP évalués + bonus (source), puis générés : tpe1/, tpe2/, tpb/,
+│   ├── tp-evalues.mjs           TP évalués + bonus (source), puis générés : tpe1/, tpe2/, tpb/
+│   │                            (+ vm-verifications.txt, vm-attendues.txt, vm-script.sh sur VM de cours),
 │   │                            tp-evalues.deploy.json, fiche-tp-evalues.html
 │   ├── sommatif.xml
 │   ├── video/                   vidéo produite (si besoin) : voix-off.md, voix/ (enregistrements),
@@ -221,7 +225,8 @@ Il vérifie notamment : marqueurs et classes du HTML, absence de `<script>`, de 
 styles en ligne superflus, champs obligatoires des TP et **fuite du corrigé dans la consigne**
 (simple avertissement pour un TP évalué dont la consigne fournit une signature ou un programme de
 départ), TP évalué et bonus (code de séance sans mode examen, Tuteur IA coupé, report EFE actif,
-bonus réservé par `requires`, niveaux, durée non affichée), TP d'entraînement (pas de report EFE),
+bonus réservé par `requires`, niveaux, durée non affichée), vérification VM (format des fichiers
+`vm-*`, piège « active » ⊂ « inactive », commandes qui modifieraient la VM), TP d'entraînement (pas de report EFE),
 TD (textes de guidage intercalés, indices, 6 à 15 questions, durée estimée de 20 à 30 min, ni EFE
 ni surveillance),
 questions XML (idnumbers uniques, étiquettes, total des points, champs IA, part des points sur la
@@ -251,6 +256,7 @@ enseignante ; elle conserve les règles de surveillance et de report EFE du rôl
 | `references/video.md` | décider s'il faut une vidéo, la choisir, écrire ses questions |
 | `references/video-production.md` | produire une vidéo sur la voix de l'enseignant : script de voix off, calage mot à mot, montage Remotion, son, sous-titres, contrôles, pièges |
 | `references/outils-ia.md` | générateur de tests IA, Missions client IA, limites et coûts des outils IA |
+| `references/verification-vm.md` | TP faits sur la VM de cours (SécuVM…) : quand activer la vérification VM, formats des vérifications, traces attendues et script d'analyse, modèles, pièges |
 | `references/deploiement.md` | manifeste, création dans Moodle, vérifications après coup |
 
 Les gabarits sont dans `templates/` : pars d'eux plutôt que d'une page blanche, ils portent les

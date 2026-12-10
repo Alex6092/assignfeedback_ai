@@ -10,7 +10,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { extractBlocks, readField } from './content.js';
-import { ROLE_MODULES, roleSettings, shuffles } from './roles.js';
+import { ROLE_MODULES, roleSettings, shuffles, VM_FILES } from './roles.js';
 import { readNotebookBundle } from './notebook.js';
 
 const QUIZ_ROLES = new Set(['entrainement', 'td', 'quiz-ia', 'sommatif', 'finale']);
@@ -177,6 +177,31 @@ export function questionMarks(xml) {
       maxmark: Number((/<defaultgrade>([^<]*)<\/defaultgrade>/.exec(m[2]) ?? [])[1] ?? 1),
       qtype: m[1],
     }));
+}
+
+/**
+ * Fichiers de la vérification VM d'un TP (VM_FILES), lus tels quels : fins de ligne Unix (le script part dans une
+ * VM Linux), BOM et blancs de fin retirés. Un fichier absent n'apparaît pas dans le résultat.
+ *
+ * @param {string} baseDir dossier du manifeste
+ * @param {string} tpdir dossier du TP, relatif au manifeste
+ * @returns {Promise<{vmchecks?: string, vmexpected?: string, vmscript?: string}>}
+ */
+export async function readVmFiles(baseDir, tpdir) {
+  const out = {};
+  for (const [field, name] of Object.entries(VM_FILES)) {
+    let text;
+    try {
+      text = await fs.readFile(path.resolve(baseDir, tpdir, name), 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        continue;
+      }
+      throw error;
+    }
+    out[field] = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  }
+  return out;
 }
 
 /**
@@ -349,6 +374,19 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
       } catch {
         // Facultatif.
       }
+      // Vérification VM : fichiers vm-* du dossier, envoyés seulement si le manifeste l'active.
+      const vmTexts = await readVmFiles(dir, tpdir);
+      const found = Object.keys(vmTexts);
+      if (activity.vm) {
+        for (const field of Object.keys(VM_FILES)) {
+          settings[`assignfeedback_ai_${field}`] = vmTexts[field] ?? '';
+        }
+      } else if (found.length) {
+        report.warnings.push(`${activity.key} : ${found.map((f) => VM_FILES[f]).join(', ')} présent(s) dans ${tpdir}/, `
+          + 'mais « vm » absent du manifeste : vérification VM non activée.');
+      }
+    } else if (activity.vm) {
+      throw new Error(`${activity.key} : « vm » ne s'applique qu'à un TP (rôle tp).`);
     }
     // Hors leçon (page, étiquette, consigne de TP), une image citée en relatif ne part pas avec le contenu.
     const unsent = [...new Set([settings.content, intro, settings.activity].flatMap((html) => (html ? relativeImageSources(html) : [])))];
@@ -401,6 +439,13 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
       ...(before ? { beforecmid: before } : {}),
     }));
     entry.cmid = created.cmid ?? null;
+    if (activity.vm) {
+      // Résumé du contrôle par le pont (0.5.0) : vérifications, traces attendues, script, cours activé.
+      entry.vm = created.vm ?? null;
+      if (!created.vm) {
+        report.warnings.push(`${activity.key} : vérification VM non contrôlée par le pont (local_aibridge 0.5.0 au moins).`);
+      }
+    }
     if (notebook) {
       entry.notebook = { tests_weight: notebook.tests_weight, status: dryRun ? 'simulation' : 'draft' };
       if (!dryRun) {
@@ -514,6 +559,14 @@ async function verify(client, manifest, report) {
       // Le Tuteur IA est coupé sur un TP évalué ou bonus (overrides.aichatenabled = 0) : c'est voulu.
       diff('Correction IA', activity.overrides?.assignfeedback_ai_enabled ?? 1, module.extensions?.aifeedback?.enabled);
       diff('Tuteur IA', activity.overrides?.aichatenabled ?? 1, module.extensions?.aichat?.enabled);
+      if (activity.vm) {
+        const config = module.extensions?.aifeedback?.config ?? {};
+        const vmStatus = module.extensions?.aifeedback?.vm ?? {};
+        diff('vérification VM', 1, config.vmcheck);
+        diff('vérifications VM', entry.vm?.checks ?? '', vmStatus.checks ?? '');
+        diff('script d\'analyse VM (octets)', entry.vm?.script_bytes ?? '', vmStatus.script_bytes ?? '');
+        diff('erreurs de vérification VM', '', (vmStatus.errors ?? []).join(' ; '));
+      }
     }
     if (entry.requires) {
       const conditions = (module.availability?.c ?? []).filter((c) => c.type === 'completion').map((c) => Number(c.cm));
@@ -535,6 +588,9 @@ async function verify(client, manifest, report) {
     if (activity.supervised) {
       diff('surveillée', true, module.extensions?.classhours?.supervised);
       diff('mode examen', activity.supervised.exammode ? 1 : 0, module.extensions?.classhours?.exammode);
+      if (activity.supervised.nocatchup !== undefined) {
+        diff('pas de rattrapage', activity.supervised.nocatchup ? 1 : 0, module.extensions?.classhours?.nocatchup ?? 0);
+      }
     }
     entry.url = module.url;
   }

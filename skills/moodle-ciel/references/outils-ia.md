@@ -105,12 +105,15 @@ la question peut se répondre en quelques phrases.
 | Corrigé attendu / barème | la référence de correction, avec la répartition des points. **Ne jamais le mettre dans la description du devoir** |
 | Compétences évaluées | une par ligne (référentiel) |
 | Surcharges (URL de l'API, modèle, clé, vision) | à laisser décochées en usage normal ; vision = images des remises envoyées au modèle |
+| Vérifier la VM de cours de l'élève | seulement avec `local_proxmoxvm` et la vérification activée dans le cours : à la remise, la VM est inspectée (trace des commandes, état) et le rapport y est confronté ; champs « Activité lue (heures avant la remise) », « Vérifications d'état exécutées dans la VM », « Commandes attendues dans l'historique de la VM », « Script d'analyse exécuté dans la VM » ; voir `verification-vm.md` |
 
 **Ce que l'IA renvoie** (schéma JSON strict, utile pour rédiger le barème) :
 `niveau` (Maîtrise insuffisante 0–24, fragile 25–49, satisfaisante 50–79, très bonne 80–100),
 `score` 0–100, `points_forts[]`, `points_a_ameliorer[]`, `feedback`, `competences_evaluees[]`
 (compétence + niveau + commentaire), `signalement` (rempli seulement si la copie contient des
-pressions sur le correcteur ou un contenu inapproprié — visible de l'enseignant seul).
+pressions sur le correcteur ou un contenu inapproprié — visible de l'enseignant seul). Avec la
+vérification VM, `verification_vm` (verdict `concordant`, `partiel`, `discordant` ou `indetermine`,
+commentaire, éléments non prouvés), visible de l'enseignant seul et pris en compte dans le score.
 
 **Réglage du site** : « Afficher le score /100 aux étudiants » est **désactivé par défaut** :
 l'élève voit le niveau et le feedback, pas le chiffre.

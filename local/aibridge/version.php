@@ -18,7 +18,7 @@ defined('MOODLE_INTERNAL') || die();
  * block_avancementlapro) sont détectés à l'exécution : aucun n'est requis.
  */
 $plugin->component = 'local_aibridge';
-$plugin->version   = 2026111100;       // Notebook authoring and validation tools.
+$plugin->version   = 2026120900;       // Activité surveillée : option « Pas de rattrapage » (lecture, écriture).
 $plugin->requires  = 2025041400;       // Moodle 5.0 (banques de questions en activités mod_qbank)
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.4.0';          // Préparation et validation des devoirs notebook.
+$plugin->release   = '0.5.1';          // Pas de rattrapage (local_classhours 0.6.0) ; vérification VM (assignfeedback_ai 2.3.0).

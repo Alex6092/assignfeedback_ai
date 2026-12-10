@@ -38,6 +38,12 @@
 //     bareme: [{ titre, pts, items: [[texte, pts], …] }],   total = 100, chaque bloc = somme de ses lignes
 //     erreurs: [texte, …], vigilance?: [html, …],
 //     vision?,                    comme meta.vision, pour ce TP seulement
+//     vm?: {                      vérification VM (TP fait sur la VM de cours, voir references/verification-vm.md) :
+//       verifications?,           blocs [libellé] / cmd: / attendu:          → vm-verifications.txt
+//       attendues?,               traces attendues dans l'historique         → vm-attendues.txt
+//       script?,                  script d'analyse bash (ok, ko, info, check) → vm-script.sh
+//       window_hours?             trace des N dernières heures (0 ou absent : depuis l'ouverture des remises)
+//     },
 //     tests?, buggy?, buggyFichiers?, verifs?, sansCompilation?, qt?    (contrôles de verifier-tpe.mjs)
 //   }]
 //
@@ -83,6 +89,8 @@ const solutionTexte = (tp) => (tp.fichiers
   ? Object.entries(tp.fichiers).map(([f, c]) => `// ===== ${f} =====\n${c.trim()}`).join('\n\n')
   : tp.solution);
 const cleTp = (tp) => (tp.bonus ? 'tpb' : `tpe${tp.num}`);
+// Fichiers de la vérification VM lus par le déploiement (moodle-mcp, src/roles.js : VM_FILES).
+const VM_FICHIERS = { verifications: 'vm-verifications.txt', attendues: 'vm-attendues.txt', script: 'vm-script.sh' };
 const submission = (meta.onlinetext || !meta.filetypes)
   ? { type: 'onlinetext' }
   : { type: 'file', filetypes: meta.filetypes, maxfiles: meta.maxfiles ?? 1 };
@@ -109,15 +117,24 @@ for (const tp of tps) {
   ].join('\n');
   fs.writeFileSync(path.join(sub, 'corrige.txt'), corrige + '\n');
   fs.writeFileSync(path.join(sub, 'competences.txt'), tp.competences + '\n');
+  // Vérification VM : un fichier par champ ; ceux d'une génération précédente sont retirés s'ils ne servent plus.
+  for (const [champ, nom] of Object.entries(VM_FICHIERS)) {
+    const texte = tp.vm?.[champ]?.trim();
+    if (texte) fs.writeFileSync(path.join(sub, nom), texte + '\n');
+    else fs.rmSync(path.join(sub, nom), { force: true });
+  }
 
   acts.push({
     key: cleTp(tp), role: 'tp', name: nomTp(tp), dir: cleTp(tp), submission,
     // Images rendues (diagramme) : vision imposée au devoir, quel que soit le réglage du site.
     ...((tp.vision ?? meta.vision) !== undefined ? { vision: tp.vision ?? meta.vision } : {}),
+    // TP fait sur la VM de cours : le rapport est confronté à la trace et à l'état de la VM à la remise.
+    ...(tp.vm ? { vm: tp.vm.window_hours ? { window_hours: tp.vm.window_hours } : true } : {}),
     // Tout ce qui est évalué remonte à EFE, bonus compris ; sans date de rendu : la séance fermée tient lieu d'échéance.
     efe: { competences: [tp.code], after_due: false },
     // Séance surveillée avec code, sans mode examen : la leçon et le TD restent consultables pendant le TP.
-    supervised: { sessioncode: true, exammode: false },
+    // Pas de rattrapage : un TP fait en classe ne se rattrape pas, et la plupart des élèves ne feront pas le bonus.
+    supervised: { sessioncode: true, exammode: false, nocatchup: true },
     ...(avant ? { before: Number(avant) } : {}),
     // Pas de Tuteur IA, pas de commentaires ni de fichier de retour : le devoir est noté par la Correction IA seule.
     overrides: { assignfeedback_comments_enabled: 0, assignfeedback_file_enabled: 0, aichatenabled: 0 },
@@ -170,7 +187,12 @@ ${lignes}
 <ul>
 ${tp.erreurs.map((e) => `  <li>${esc(e)}</li>`).join('\n')}
 </ul>
-${(tp.vigilance ?? []).length ? `<h3>Points de vigilance</h3>\n<ul>\n${tp.vigilance.map((v) => `  <li>${v}</li>`).join('\n')}\n</ul>` : ''}`;
+${(tp.vigilance ?? []).length ? `<h3>Points de vigilance</h3>\n<ul>\n${tp.vigilance.map((v) => `  <li>${v}</li>`).join('\n')}\n</ul>` : ''}
+${tp.vm ? `<h3>Vérification VM (à la remise, sur la VM de cours de l'élève)</h3>
+<p>Trace des commandes ${tp.vm.window_hours ? `des ${tp.vm.window_hours} dernières heures` : 'depuis l\'ouverture des remises'} confrontée au rapport, puis :</p>
+${tp.vm.verifications?.trim() ? `<p><strong>Vérifications d'état</strong> (<code>vm-verifications.txt</code>)</p>\n<pre><code>${esc(tp.vm.verifications.trim())}</code></pre>` : ''}
+${tp.vm.attendues?.trim() ? `<p><strong>Traces attendues dans l'historique</strong> (<code>vm-attendues.txt</code>)</p>\n<pre><code>${esc(tp.vm.attendues.trim())}</code></pre>` : ''}
+${tp.vm.script?.trim() ? `<p><strong>Script d'analyse</strong> (<code>vm-script.sh</code>, lancé en root dans la VM)</p>\n<pre><code>${esc(tp.vm.script.trim())}</code></pre>` : ''}` : ''}`;
 }).join('\n<hr>\n');
 
 const principaux = tps.filter((t) => !t.bonus);

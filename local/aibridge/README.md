@@ -133,7 +133,7 @@ résultat et message d'erreur de chaque appel.
 | `local_aibridge_get_site_info` | Version, plugins du projet, réglages utiles, thème et classes CSS des parcours. |
 | `local_aibridge_list_courses` | Cours lisibles par le compte. |
 | `local_aibridge_get_course` | Réglages, heures de cours, groupes (effectifs), blocs, plan avec extensions. |
-| `local_aibridge_get_module` | Détail complet d'une activité et de ses extensions (Correction IA, tuteur, EFE, surveillée…). |
+| `local_aibridge_get_module` | Détail complet d'une activité et de ses extensions (Correction IA et sa vérification VM, tuteur, EFE, surveillée…). |
 | `local_aibridge_get_questions` | Banques, catégories, questions, export Moodle XML. |
 | `local_aibridge_get_efe_competences` | Référentiel EFE (N1, N2, N3). |
 | `local_aibridge_create_course` | Écriture : cours masqué dans une catégorie bac à sable (format Thématique, achèvement activé). |
@@ -142,13 +142,35 @@ résultat et message d'erreur de chaque appel.
 | `local_aibridge_set_lesson_pages` | Écriture : remplace les pages d'une leçon du pont (boutons Suivant / Précédent / Terminer), avec les images qu'elles citent en relatif (`files`, voir ci-dessous). |
 | `local_aibridge_import_questions` | Écriture : Moodle XML dans une catégorie de la banque du cours (banque « système » créée masquée si besoin ; catégorie refusée si elle contient déjà des questions). |
 | `local_aibridge_set_quiz_layout` | Écriture : remplit un test vide du pont (questions fixes par idnumber, tirages aléatoires par catégorie, mélange). |
-| `local_aibridge_set_module_extras` | Écriture : activité surveillée (code de séance, mode examen, date prévue), activités à achever d'abord (`requires` : conditions d'accès « achèvement », ajoutées aux conditions existantes), durée minimale, Avancement (date de rendu ; jamais recopiée dans la fermeture d'un test). |
+| `local_aibridge_set_module_extras` | Écriture : activité surveillée (code de séance, mode examen, date prévue), activités à achever d'abord (`requires` : conditions d'accès « achèvement », ajoutées aux conditions existantes), durée minimale, Avancement (date de rendu ; jamais recopiée dans la fermeture d'un test), vérification VM d'un devoir (`vm`, 0.5.0 : champs absents gardés). |
 | `local_aibridge_delete_draft` | Écriture : supprime une activité, une section vide ou un cours créés par le pont et encore masqués ; ou (0.3.4) une catégorie de questions créée par le pont (`questioncategory`), avec ses sous-catégories et leurs questions, si toutes viennent du compte du pont et ne servent plus (supprimer d’abord le test), pour réimporter au même nom. |
 
 Chaque fonction d'écriture accepte `dryrun` : Moodle vérifie les droits, le bac à sable et les
 réglages, puis renvoie ce qu'il aurait fait, sans rien écrire. Garde-fous, vérifiés côté serveur :
 écriture activée, catégorie bac à sable, capacité `local/aibridge:write` sur la catégorie,
 `visible = 0` imposé à la création et vérifié après, EFE refusé sans compétence ou en code N1.
+
+### Vérification VM de la Correction IA (0.5.0)
+
+Avec `assignfeedback_ai` 2.3.0, un devoir peut confronter le rapport de TP à la VM de cours de
+l'élève (`local_proxmoxvm`). Le pont :
+
+- **lit** les champs `vmcheck`, `vmwindow`, `vmchecks`, `vmexpected`, `vmscript` (dans
+  `extensions.aifeedback.config`) et leur lecture par le plugin (`extensions.aifeedback.vm` :
+  `checks`, `expected`, `script_bytes`, `errors`, `available`, `course_enabled`, `active`) ; le résumé
+  de l'activité devient « Correction IA + vérification VM », suivi de « (… !) » en cas d'erreur de
+  réglage, de plugin Proxmox absent ou de cours non activé ;
+- **contrôle** ces champs avant d'écrire, à la création (`assignfeedback_ai_vm*` dans `settings`) comme
+  dans `local_aibridge_set_module_extras` (clé `vm`, sans préfixe), simulation comprise, avec les
+  classes du plugin : un bloc mal formé, une expression régulière invalide ou un script de plus de
+  12 000 octets refusent l'écriture (`error_vmsettings`) ; `vmwindow` doit être un entier de 0 à 8760 ;
+  le script est converti en fins de ligne Unix ;
+- **avertit**, sans refuser : `attendu: active` (« inactive » le contient), commande qui modifierait la
+  VM (elles s'exécutent en root : `systemctl restart`, `ufw allow`, `rm`, `sed -i`…), plugin Proxmox
+  absent, vérification non activée dans le cours, vérification VM sans Correction IA.
+
+Sans les classes de la vérification VM sur le site, `vmcheck = 1` est refusé (`error_vmplugin`) ; le
+pont reste utilisable sans `local_proxmoxvm` (réglages enregistrés, avec un avertissement).
 
 ### Images des leçons (0.3.3)
 

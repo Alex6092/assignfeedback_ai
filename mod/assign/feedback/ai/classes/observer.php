@@ -53,7 +53,8 @@ class observer {
             return;
         }
 
-        \assign_feedback_ai::enqueue_for_grade($assignid, $userid, (int)$grade->id);
+        // Nouvelle remise : la VM de cours est réinspectée (état au moment du rendu).
+        \assign_feedback_ai::enqueue_for_grade($assignid, $userid, (int)$grade->id, false, true);
     }
 
     /**
@@ -172,6 +173,14 @@ class observer {
         // « automatique ») ; le remplir avec '' reviendrait à le décocher.
         if (isset($_POST['assignfeedback_ai_autograde'])) {
             $formdata->assignfeedback_ai_autograde = $_POST['assignfeedback_ai_autograde'];
+        }
+        // Vérification VM : même règle (champs absents sans local_proxmoxvm,
+        // ou quand le cours ne l'autorise pas).
+        if (isset($_POST['assignfeedback_ai_vmcheck'])) {
+            foreach (array('vmcheck', 'vmwindow', 'vmchecks', 'vmexpected', 'vmscript') as $f) {
+                $key = 'assignfeedback_ai_' . $f;
+                $formdata->{$key} = isset($_POST[$key]) ? $_POST[$key] : '';
+            }
         }
         return $formdata;
     }

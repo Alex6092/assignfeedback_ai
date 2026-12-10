@@ -2,7 +2,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname']         = 'Correction IA';
-$string['privacy:metadata']   = 'Le plugin Correction IA transmet le texte des soumissions à un LLM externe et stocke le feedback JSON résultant.';
+$string['privacy:metadata']   = 'Le plugin Correction IA transmet le texte des soumissions à un LLM externe et stocke le feedback JSON résultant. Quand la vérification de la VM de cours est activée pour un devoir, il stocke aussi, avec chaque remise, une copie figée de la preuve lue dans la VM de cours de l\'élève (commandes exécutées, connexions, services, fichiers modifiés, vérifications d\'état) et en transmet un résumé au LLM.';
 
 $string['enabled']      = 'Correction IA';
 $string['enabled_help'] = 'Si activé, le devoir est corrigé par une IA qui peut laisser des commentaires de feedback pour chaque soumission.';
@@ -114,3 +114,131 @@ $string['requeuemissing']        = 'Générer pour les soumissions sans feedback
 $string['countgenerated']        = '{$a} généré(s)';
 $string['countpending']          = '{$a} en cours';
 $string['countfailed']           = '{$a} échec(s)';
+
+// === Vérification de la VM de cours (2.3.0, local_proxmoxvm) ===
+$string['task_collectvm']        = 'Inspecter la VM de cours d\'une remise (Correction IA)';
+$string['vmcheck']               = 'Vérifier la VM de cours de l\'élève';
+$string['vmcheck_help']          = 'Nécessite le plugin VM Proxmox (local_proxmoxvm) et la vérification des TP activée dans le cours. À chaque remise, la VM de cours de l\'élève est inspectée par son agent invité : commandes réellement tapées (avec leur heure), sudo, paquets, connexions, services, fichiers modifiés, et les vérifications d\'état ci-dessous, exécutées en root dans la VM. Une VM éteinte est démarrée pour cela, sans être ouverte à l\'élève. L\'IA confronte le rapport à cette preuve : une étape du rapport que la VM ne confirme pas n\'est pas prouvée et pèse sur la note. La preuve est figée à la remise et réutilisée quand la correction est relancée ; « Revérifier la VM » sur la page de gestion en prend une nouvelle. Les élèves en sont avertis sur la page du devoir.';
+$string['vmcheck_courseoff']     = 'La vérification des TP n\'est pas activée dans ce cours (plugin VM Proxmox, page des VM de cours) : la VM ne sera pas inspectée et l\'IA corrige sur le rapport seul.';
+$string['vmwindow']              = 'Activité lue (heures avant la remise)';
+$string['vmwindow_help']         = 'Commandes et événements de la VM lus avant la remise. 0 : depuis l\'ouverture du devoir (« Autoriser la remise dès le »), ou 7 jours sans cette date. La VM de cours sert à plusieurs TP successifs : limitez la période au TP.';
+$string['vmchecks']              = 'Vérifications d\'état exécutées dans la VM';
+$string['vmchecks_help']         = 'Une vérification par bloc : un [libellé], la commande (cmd:), et facultativement un ou plusieurs résultats attendus (attendu:, tous doivent être vrais). Chaque commande s\'exécute en root avec bash, 15 s au plus ; préférez des commandes en lecture seule.
+
+Résultat attendu : texte simple = la sortie le contient (casse et espaces ignorés ; « active » est aussi dans « inactive » : utilisez alors re:^active$ ou exit:0) ; re:regex = la sortie correspond ; exit:N = le code de sortie vaut N ; ! devant inverse la condition. Sans résultat attendu, la sortie est transmise à l\'IA pour information. Les lignes qui commencent par # sont des commentaires.
+
+<pre>
+[fail2ban actif]
+cmd: systemctl is-active fail2ban
+attendu: re:^active$
+
+[Connexion root SSH interdite]
+cmd: sshd -T | grep -i ^permitrootlogin
+attendu: permitrootlogin no
+
+[Port 443 en écoute]
+cmd: ss -tlnp
+attendu: re::443\b
+
+[Pare-feu]
+cmd: ufw status verbose
+attendu: Status: active
+attendu: !23/tcp
+
+[Routage]
+cmd: sysctl -n net.ipv4.ip_forward; ip route
+
+[Paquet installé]
+cmd: dpkg -s apache2
+attendu: exit:0
+</pre>
+Autres idées : nft list ruleset, iptables -S, fail2ban-client status sshd, stat -c %a /etc/shadow, id etudiant, apache2ctl -S, curl -s http://localhost.';
+$string['vmexpected']            = 'Commandes attendues dans l\'historique de la VM';
+$string['vmexpected_help']       = 'Une par ligne : un fragment de commande (ex. « ufw enable »), ou re:regex. L\'IA et le panneau enseignant indiquent celles qui sont retrouvées dans l\'historique de la VM.';
+$string['vmscript']              = 'Script d\'analyse exécuté dans la VM';
+$string['vmscript_help']         = 'Script bash exécuté en root dans la VM à chaque inspection, avant les vérifications ci-dessus : 60 s et 12 000 octets au plus, 32 Ko de sortie lus. Il sert aux analyses plus fines qu\'une commande seule (boucles, conditions, plusieurs fichiers). Fonctions disponibles :
+<ul>
+<li><code>ok "libellé" ["détail"]</code> : point réussi ;</li>
+<li><code>ko "libellé" ["détail"]</code> : point échoué ;</li>
+<li><code>info "libellé" "texte"</code> : information pour l\'IA ;</li>
+<li><code>check "libellé" commande</code> : réussi si la commande renvoie 0, sa sortie devient le détail. Entre guillemets, la commande peut contenir des tubes et des &amp;&amp;.</li>
+</ul>
+Chaque point s\'affiche dans le panneau enseignant et compte comme une vérification pour l\'IA ; le reste de la sortie lui est transmis tel quel. Préférez des commandes en lecture seule.
+<pre>
+check "fail2ban actif" systemctl is-active --quiet fail2ban
+check "Prison sshd" fail2ban-client status sshd
+
+v=$(sshd -T 2&gt;/dev/null | awk \'/^permitrootlogin/ {print $2}\')
+[ "$v" = "no" ] &amp;&amp; ok "Root SSH interdit" || ko "Root SSH interdit" "permitrootlogin $v"
+
+for port in 22 80 443; do
+  ss -tln | grep -q ":$port " &amp;&amp; ok "Port $port en écoute" || ko "Port $port en écoute"
+done
+
+check "UFW actif" "ufw status | grep -q \'Status: active\'"
+info "Règles UFW" "$(ufw status numbered)"
+echo "--- Routes ---"; ip route
+</pre>';
+$string['vmchecks_errors']       = 'Certains réglages de la vérification VM ne sont pas utilisables et sont ignorés :';
+$string['vmbadge']               = 'VM';
+$string['vmbadge_collecting']    = 'VM…';
+$string['vmbadge_title']         = 'Commandes du rapport confirmées : {$a->claimed} ; vérifications réussies : {$a->checks} ; verdict IA : {$a->verdict}';
+$string['vmstatus_collecting']   = 'Inspection de la VM en cours';
+$string['vmstatus_ok']           = 'VM inspectée';
+$string['vmstatus_busy']         = 'VM non inspectée : aucun créneau de démarrage libre';
+$string['vmstatus_novm']         = 'Pas de VM de cours prête pour cet élève';
+$string['vmstatus_disabled']     = 'Vérification des TP désactivée dans le cours';
+$string['vmstatus_stopped']      = 'VM éteinte';
+$string['vmstatus_noagent']      = 'L\'agent invité de la VM ne répond pas';
+$string['vmstatus_error']        = 'Erreur pendant l\'inspection de la VM';
+$string['vmstatus_timeout']      = 'Inspection de la VM non terminée à temps';
+$string['vmstatus_unavailable']  = 'Plugin VM Proxmox absent';
+$string['vmstatus_notcollected'] = 'VM non inspectée pour cette remise';
+$string['vmverdict_concordant']  = 'Conforme à la VM';
+$string['vmverdict_partiel']     = 'Partiellement confirmé';
+$string['vmverdict_discordant']  = 'Non conforme à la VM';
+$string['vmverdict_indetermine'] = 'Indéterminé';
+$string['vmverdict_pass']        = 'Réussie';
+$string['vmverdict_fail']        = 'Échouée';
+$string['vmverdict_info']        = 'Information';
+$string['vmverdict_notrun']      = 'Non exécutée';
+$string['vmpanel']               = 'Vérification de la VM de cours';
+$string['vmpanel_collected']     = 'inspectée le {$a}';
+$string['vmpanel_window']        = 'activité du {$a->from} au {$a->to}';
+$string['vmpanel_woke']          = 'VM démarrée pour l\'inspection';
+$string['vmpanel_fulltrace']     = 'Inspection complète';
+$string['vmpanel_notproven']     = 'Non prouvé ou contredit :';
+$string['vmpanel_notanalysed']   = 'La confrontation avec le rapport se fait à la prochaine correction.';
+$string['vmpanel_foreignhosts']  = 'Invites d\'une autre machine dans le rapport : {$a}';
+$string['vmpanel_foreignusers']  = 'Comptes des invites absents de la VM : {$a}';
+$string['vmpanel_ipmissing']     = 'L\'adresse de la VM ({$a}) n\'apparaît pas dans le rapport.';
+$string['vmpanel_activity']      = 'Activité : {$a->commands} commande(s) horodatée(s) du {$a->first} au {$a->last} ({$a->days} jour(s)), {$a->untimed} ligne(s) d\'historique non horodatée(s).';
+$string['vmpanel_noactivity']    = 'Activité : aucune commande horodatée dans la période ({$a} ligne(s) d\'historique non horodatée(s)).';
+$string['vmpanel_checks']        = 'Vérifications d\'état : {$a->pass}/{$a->graded} réussie(s)';
+$string['vmpanel_script']        = 'Script d\'analyse : {$a->pass}/{$a->graded} point(s) réussi(s)';
+$string['vmpanel_scriptoutput']  = 'Sortie du script';
+$string['vmpanel_check']         = 'Vérification';
+$string['vmpanel_expected']      = 'Attendu';
+$string['vmpanel_result']        = 'Résultat';
+$string['vmpanel_output']        = 'Sortie';
+$string['vmpanel_claimed']       = 'Commandes citées dans le rapport : {$a->found}/{$a->total} retrouvées dans la VM';
+$string['vmpanel_claimed_none']  = 'Aucune commande reconnue dans le rapport.';
+$string['vmpanel_expectedhist']  = 'Attendues dans l\'historique : {$a->found}/{$a->total} retrouvées';
+$string['vmpanel_timeline']      = 'Chronologie de la VM ({$a} événements)';
+$string['vmflag_tptrace_missing']   = 'Kit de traçabilité absent de la VM';
+$string['vmflag_journal_volatile']  = 'Journal système non persistant';
+$string['vmflag_no_journalctl']     = 'Pas de journal systemd';
+$string['vmflag_history_devnull']   = 'Historique du shell envoyé vers /dev/null pour';
+$string['vmflag_history_disabled']  = 'Historique du shell désactivé dans';
+$string['vmflag_files_truncated']   = 'Liste des fichiers modifiés tronquée';
+$string['vmflag_output_truncated']  = 'Sortie de l\'inspection tronquée';
+$string['vmmatch_exact']         = 'retrouvée';
+$string['vmmatch_similar']       = 'commande proche retrouvée';
+$string['vmmatch_untimed']       = 'seulement dans l\'historique non horodaté';
+$string['vmmatch_none']          = 'absente de la VM';
+$string['vmmatch_unknown']       = 'non comparée';
+$string['vmcolumn']              = 'VM de cours';
+$string['vmrecheck']             = 'Revérifier la VM';
+$string['vmrecheckall']          = 'Revérifier toutes les VM';
+$string['vmrecheck_desc']        = 'Les autres actions réutilisent la preuve VM figée à la remise. « Revérifier la VM » inspecte la VM maintenant (son état actuel), puis relance la correction.';
+$string['vmstudentnotice']       = 'Pour ce devoir, les commandes que tu exécutes sur ta VM de cours sont enregistrées, et l\'état de la VM est vérifié lors de la correction (elle peut être démarrée automatiquement pour cela).';

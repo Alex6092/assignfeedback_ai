@@ -87,13 +87,14 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 | Tuteur IA (`local_aichat`) | activé ; consigne **non** transmise (`includeintro = 0`) ; brief transmis (`includebrief = 1`) ; recherche web : aucune (`websearch = 0`), sauf recherche de matériel justifiée | |
 | EFE | **aucun** (pas de clé `efe` dans le manifeste, ou `efe` avec `overrides.efenotes_enabled = 0` pour garder le code sans report) | un TP d'entraînement est fait à la maison, souvent avec une IA |
 | Surveillance, heures de cours | **aucune** | |
+| Vérification VM | **aucune** (pas de clé `vm`) | à la maison, l'IA est tolérée ; chaque remise réveillerait une VM |
 
 ### Variantes : TP évalué en classe et TP bonus
 
 | Champ | TP évalué | TP bonus | Pourquoi |
 |---|---|---|---|
 | Rôle et nom | `tp`, `TP évalué Mn.k - Titre` | `tp`, `TP bonus Mn - Titre` | |
-| Accès | `supervised: { sessioncode: true, exammode: false }` sans date prévue | idem, **plus** `requires` : les TP évalués du module (condition « achèvement » : remise faite) | fermé tant que l'enseignant n'ouvre pas la séance ; **pas de mode examen** : la leçon et le TD restent consultables (le mode examen est réservé au test sommatif) ; le bonus n'ouvre qu'à ceux qui ont rendu |
+| Accès | `supervised: { sessioncode: true, exammode: false, nocatchup: true }` sans date prévue | idem, **plus** `requires` : les TP évalués du module (condition « achèvement » : remise faite) | fermé tant que l'enseignant n'ouvre pas la séance ; **pas de mode examen** : la leçon et le TD restent consultables (le mode examen est réservé au test sommatif) ; le bonus n'ouvre qu'à ceux qui ont rendu ; **pas de rattrapage** : un TP fait en classe ne se rattrape pas, et la plupart des élèves ne feront pas le bonus — sans cette option, tous les absents et tous ceux qui n'ont pas fait le bonus apparaîtraient « à rattraper » (retirer `nocatchup` pour un TP évalué qu'on rattrape) |
 | Heures de cours | ajoutées **automatiquement** par EFE (option « EFE auto » du cours) dès que le report est actif ; visible dans l'accès : `classhours` + `supervised` | idem | comme sur les TP des cours de référence |
 | Tuteur IA | **coupé** : `overrides.aichatenabled = 0` | idem | aucune aide en séance évaluée |
 | Correction IA | `autograde = 1` : **note directe** | idem | décision de l'enseignant pour Cpp1 ; il peut passer en validation manuelle |
@@ -103,6 +104,7 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 | EFE | 1 code N3, `after_due: false`, **report actif**, pas de ponctualité ; sans date de rendu | idem : **tout ce qui est évalué remonte** | la séance fermée rend la ponctualité sans objet |
 | Avancement | inscrit par le plugin (avec un délai de quelques minutes parfois) | idem | le pont ne sait pas retirer une activité de l'Avancement |
 | Barème / sujet | 3 ou 4 niveaux, dernier = défi, sur 100 | 4 niveaux | voir `anatomie-module.md` |
+| Vérification VM | TP fait sur la VM de cours (SécuVM…) : `vm: { window_hours: 4 }` et fichiers `vm-verifications.txt`, `vm-attendues.txt`, `vm-script.sh` du dossier ; sinon aucune | idem | le rapport est confronté à la trace et à l'état de la VM à la remise, et la note en tient compte ; voir `verification-vm.md` |
 
 Les TP évalués et le bonus se déploient avec un seul manifeste (`tp-evalues.deploy.json`, voir
 `deploiement.md`) : TP évalués d'abord, bonus ensuite, dont `requires` désigne les TP évalués par leur

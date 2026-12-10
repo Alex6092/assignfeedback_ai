@@ -23,6 +23,11 @@ class assign_feedback_ai extends assign_feedback_plugin {
     const STATUS_GENERATED = 'generated'; // Généré avec succès, visible par l'étudiant
     const STATUS_FAILED    = 'failed';    // Échec après MAX_ATTEMPTS tentatives
 
+    // Vérification de la VM de cours (local_proxmoxvm) : statut de la collecte
+    // de la preuve, et délai au-delà duquel une collecte perdue est abandonnée.
+    const VM_COLLECTING      = 'collecting';
+    const VM_COLLECT_TIMEOUT = 10800;
+
     /** @var array assignid => bool, mode de notation mémorisé pour la requête */
     private static $autogradecache = array();
 
@@ -190,6 +195,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
         $mform->disabledIf('assignfeedback_ai_vision_enabled',
             'assignfeedback_ai_vision_enabled_override', 'notchecked');
 
+        // --- Vérification de la VM de cours (local_proxmoxvm, optionnel) ---
+        $vmfields = $this->add_vm_settings($mform, $cfg);
+
         // Cache tous les champs si le plugin IA n'est pas activé pour ce devoir.
         $hideifoff = array(
             'assignfeedback_ai_systemprompt',
@@ -206,9 +214,113 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'assignfeedback_ai_vision_enabled_override',
             'assignfeedback_ai_vision_enabled',
         );
-        foreach ($hideifoff as $field) {
+        foreach (array_merge($hideifoff, $vmfields) as $field) {
             $mform->hideIf($field, 'assignfeedback_ai_enabled', 'notchecked');
         }
+    }
+
+    /**
+     * Champs de la vérification VM, seulement si local_proxmoxvm est installé
+     * et que le cours a activé la vérification des TP (ou que le devoir l'a
+     * déjà activée : restauration, cours modifié depuis).
+     *
+     * @param MoodleQuickForm     $mform
+     * @param stdClass|false|null $cfg
+     * @return string[] noms des éléments ajoutés
+     */
+    private function add_vm_settings(MoodleQuickForm $mform, $cfg) {
+        if (!\assignfeedback_ai\vm_bridge::available()) {
+            return array();
+        }
+        $courseid = 0;
+        try {
+            $courseid = (int)$this->assignment->get_course()->id;
+        } catch (Throwable $e) {
+            $courseid = 0;
+        }
+        $courseon = $courseid > 0 && \assignfeedback_ai\vm_bridge::enabled_for_course($courseid);
+        $current  = ($cfg && !empty($cfg->vmcheck));
+        if (!$courseon && !$current) {
+            return array();
+        }
+
+        $fields = array('assignfeedback_ai_vmcheck');
+        $mform->addElement('advcheckbox', 'assignfeedback_ai_vmcheck', get_string('vmcheck', 'assignfeedback_ai'));
+        $mform->addHelpButton('assignfeedback_ai_vmcheck', 'vmcheck', 'assignfeedback_ai');
+        $mform->setDefault('assignfeedback_ai_vmcheck', $current ? 1 : 0);
+
+        if (!$courseon) {
+            $mform->addElement('static', 'assignfeedback_ai_vmcheck_off', '',
+                html_writer::div(get_string('vmcheck_courseoff', 'assignfeedback_ai'), 'alert alert-warning mb-0'));
+            $fields[] = 'assignfeedback_ai_vmcheck_off';
+        }
+
+        $mform->addElement('text', 'assignfeedback_ai_vmwindow', get_string('vmwindow', 'assignfeedback_ai'),
+            array('size' => 6));
+        $mform->setType('assignfeedback_ai_vmwindow', PARAM_INT);
+        $mform->addHelpButton('assignfeedback_ai_vmwindow', 'vmwindow', 'assignfeedback_ai');
+        $mform->setDefault('assignfeedback_ai_vmwindow', $cfg ? (int)$cfg->vmwindow : 0);
+
+        $mform->addElement('textarea', 'assignfeedback_ai_vmchecks', get_string('vmchecks', 'assignfeedback_ai'),
+            array('rows' => 10, 'cols' => 60, 'class' => 'text-monospace'));
+        $mform->setType('assignfeedback_ai_vmchecks', PARAM_RAW);
+        $mform->addHelpButton('assignfeedback_ai_vmchecks', 'vmchecks', 'assignfeedback_ai');
+        $mform->setDefault('assignfeedback_ai_vmchecks', ($cfg && $cfg->vmchecks !== null) ? $cfg->vmchecks : '');
+
+        $mform->addElement('textarea', 'assignfeedback_ai_vmexpected', get_string('vmexpected', 'assignfeedback_ai'),
+            array('rows' => 4, 'cols' => 60, 'class' => 'text-monospace'));
+        $mform->setType('assignfeedback_ai_vmexpected', PARAM_RAW);
+        $mform->addHelpButton('assignfeedback_ai_vmexpected', 'vmexpected', 'assignfeedback_ai');
+        $mform->setDefault('assignfeedback_ai_vmexpected', ($cfg && $cfg->vmexpected !== null) ? $cfg->vmexpected : '');
+        $mform->addElement('textarea', 'assignfeedback_ai_vmscript', get_string('vmscript', 'assignfeedback_ai'),
+            array('rows' => 14, 'cols' => 60, 'class' => 'text-monospace', 'spellcheck' => 'false'));
+        $mform->setType('assignfeedback_ai_vmscript', PARAM_RAW);
+        $mform->addHelpButton('assignfeedback_ai_vmscript', 'vmscript', 'assignfeedback_ai');
+        $mform->setDefault('assignfeedback_ai_vmscript',
+            ($cfg && isset($cfg->vmscript) && $cfg->vmscript !== null) ? $cfg->vmscript : '');
+        array_push($fields, 'assignfeedback_ai_vmwindow', 'assignfeedback_ai_vmchecks', 'assignfeedback_ai_vmexpected',
+            'assignfeedback_ai_vmscript');
+
+        // Erreurs de lecture des réglages enregistrés (le formulaire n'a pas de
+        // validation propre aux sous-plugins) : affichées à la réouverture.
+        $errors = self::vm_settings_errors($cfg);
+        if ($errors) {
+            $mform->addElement('static', 'assignfeedback_ai_vmerrors', '',
+                html_writer::div(get_string('vmchecks_errors', 'assignfeedback_ai')
+                    . html_writer::alist(array_map('s', $errors)), 'alert alert-warning'));
+            $fields[] = 'assignfeedback_ai_vmerrors';
+        }
+
+        foreach (array_slice($fields, 1) as $field) {
+            $mform->hideIf($field, 'assignfeedback_ai_vmcheck', 'notchecked');
+        }
+        return $fields;
+    }
+
+    /**
+     * Erreurs de lecture des vérifications et traces attendues enregistrées.
+     *
+     * @param stdClass|false|null $cfg
+     * @return string[]
+     */
+    public static function vm_settings_errors($cfg) {
+        if (!$cfg || empty($cfg->vmcheck)) {
+            return array();
+        }
+        $checks   = \assignfeedback_ai\vm_checks::parse($cfg->vmchecks);
+        $expected = \assignfeedback_ai\vm_checks::parse_expected($cfg->vmexpected);
+        $script   = \assignfeedback_ai\vm_checks::script_errors(isset($cfg->vmscript) ? $cfg->vmscript : '');
+        return array_merge($checks['errors'], $expected['errors'], $script);
+    }
+
+    /**
+     * La vérification VM s'applique-t-elle à ce devoir ?
+     *
+     * @param stdClass|false|null $cfg
+     * @return bool
+     */
+    public static function vm_active($cfg) {
+        return $cfg && !empty($cfg->vmcheck) && \assignfeedback_ai\vm_bridge::available();
     }
 
     /**
@@ -263,6 +375,21 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $row->autograde = self::autograde_enabled($existing) ? 1 : 0;
         }
 
+        // Vérification VM : même règle, les champs n'existent que si
+        // local_proxmoxvm est installé et le cours l'autorise. Absents, on
+        // garde les valeurs enregistrées.
+        if (isset($formdata->assignfeedback_ai_vmcheck)) {
+            $row->vmcheck    = !empty($formdata->assignfeedback_ai_vmcheck) ? 1 : 0;
+            $row->vmwindow   = isset($formdata->assignfeedback_ai_vmwindow)
+                ? max(0, min(8760, (int)$formdata->assignfeedback_ai_vmwindow)) : 0;
+            $row->vmchecks   = isset($formdata->assignfeedback_ai_vmchecks)
+                ? (string)$formdata->assignfeedback_ai_vmchecks : '';
+            $row->vmexpected = isset($formdata->assignfeedback_ai_vmexpected)
+                ? (string)$formdata->assignfeedback_ai_vmexpected : '';
+            $row->vmscript   = isset($formdata->assignfeedback_ai_vmscript)
+                ? str_replace(array("\r\n", "\r"), "\n", (string)$formdata->assignfeedback_ai_vmscript) : '';
+        }
+
         if ($existing) {
             $row->id = $existing->id;
             $DB->update_record(self::TABLE_CONFIG, $row);
@@ -307,6 +434,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if (!$fb || $fb->status === self::STATUS_PENDING) {
             return html_writer::div(
                 html_writer::span(get_string('generationpending', 'assignfeedback_ai'), 'text-muted')
+                . (($fb && $isteacher) ? \assignfeedback_ai\vm_render::badge($fb) : '')
                 . $managelink,
                 'assignfeedback-ai-summary'
             );
@@ -322,7 +450,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
             }
             return html_writer::div(
                 html_writer::span(get_string('generationfailed', 'assignfeedback_ai'),
-                    'badge badge-danger mr-1') . $this->pdf_generator_badge($fb) . $managelink,
+                    'badge badge-danger mr-1') . $this->pdf_generator_badge($fb)
+                    . \assignfeedback_ai\vm_render::badge($fb) . $managelink,
                 'assignfeedback-ai-summary'
             );
         }
@@ -370,6 +499,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             html_writer::span(s($niveau), 'badge badge-' . $badge) .
             $flagbadge .
             $this->pdf_generator_badge($fb) .
+            \assignfeedback_ai\vm_render::badge($fb, $result) .
             $manualbadge .
             $managelink,
             'assignfeedback-ai-summary'
@@ -410,7 +540,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
             if (!empty($fb->error_message)) {
                 $msg .= ' — ' . s($fb->error_message);
             }
-            return html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb);
+            return html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb)
+                . $this->vm_notice($fb, null);
         }
 
         $result = json_decode($fb->aifeedback, true);
@@ -422,7 +553,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($isteacher) {
             return $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result) . $this->vm_notice($fb, $result));
         }
         $verdict = $this->current_autograde();
         return $this->render_card($result, $fb->status,
@@ -506,7 +637,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($fb->status === self::STATUS_PENDING) {
             $mform->addElement('static', 'assignfeedback_ai_view', '',
-                html_writer::div(get_string('generationpending', 'assignfeedback_ai'), 'alert alert-info'));
+                html_writer::div(get_string('generationpending', 'assignfeedback_ai'), 'alert alert-info')
+                . $this->vm_notice($fb, null));
             return true;
         }
 
@@ -516,7 +648,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 $msg .= ' — ' . s($fb->error_message);
             }
             $mform->addElement('static', 'assignfeedback_ai_view', '',
-                html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb));
+                html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb)
+                . $this->vm_notice($fb, null));
             return true;
         }
 
@@ -529,7 +662,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         $mform->addElement('static', 'assignfeedback_ai_view', '',
             $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result)));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result) . $this->vm_notice($fb, $result)));
         return true;
     }
 
@@ -557,6 +690,19 @@ class assign_feedback_ai extends assign_feedback_plugin {
             throw new moodle_exception('noconfiguration', 'assignfeedback_ai');
         }
 
+        // Vérification VM : tant que la preuve est en cours de collecte, rien à
+        // faire (la tâche de collecte relancera la correction). Une collecte
+        // perdue depuis plus de 3 h est abandonnée : correction sans preuve.
+        $vm = self::vm_active($cfg);
+        if ($vm && $fb->vmstatus === self::VM_COLLECTING) {
+            if (time() - (int)$fb->timemodified < self::VM_COLLECT_TIMEOUT) {
+                return null;
+            }
+            $DB->set_field(self::TABLE_GRADE, 'vmstatus', 'timeout',
+                array('id' => $rowid, 'vmstatus' => self::VM_COLLECTING, 'timemodified' => $fb->timemodified));
+            $fb->vmstatus = 'timeout';
+        }
+
         $extracted = $this->extract_submission((int)$fb->userid, $cfg);
         $current = $DB->get_record(self::TABLE_GRADE, array('id' => $rowid));
         if (!$current || $current->status !== self::STATUS_PENDING || $current->timemodified != $fb->timemodified) {
@@ -579,8 +725,45 @@ class assign_feedback_ai extends assign_feedback_plugin {
             return null;
         }
         $DB->set_field(self::TABLE_GRADE, 'pdfgenerators', $generators, $conditions);
-        $messages  = $this->build_messages($extracted, $cfg);
-        return $this->build_request($messages, $cfg, (int)$fb->userid);
+
+        $vmblock = '';
+        if ($vm) {
+            $vmblock = $this->vm_prompt_block($fb, $cfg, (string)$extracted['text'], $conditions);
+        }
+        $messages  = $this->build_messages($extracted, $cfg, $vmblock);
+        return $this->build_request($messages, $cfg, (int)$fb->userid, $vm);
+    }
+
+    /**
+     * Confronte le rapport à la preuve VM figée, enregistre la confrontation
+     * (panneau enseignant) et renvoie les blocs de données du prompt.
+     *
+     * @param stdClass $fb         ligne de feedback
+     * @param stdClass $cfg        configuration du devoir
+     * @param string   $text       texte du rapport (OCR compris)
+     * @param array    $conditions ligne toujours à corriger (id, status, timemodified)
+     * @return string
+     */
+    private function vm_prompt_block($fb, $cfg, $text, array $conditions) {
+        global $DB;
+        $evidence = \assignfeedback_ai\vm_render::evidence($fb);
+        if (!$evidence) {
+            $evidence = array('v' => 1, 'status' => $fb->vmstatus ? (string)$fb->vmstatus : 'notcollected',
+                'message' => '', 'trace' => array());
+        }
+        $checks   = \assignfeedback_ai\vm_checks::parse($cfg->vmchecks);
+        $expected = \assignfeedback_ai\vm_checks::parse_expected($cfg->vmexpected);
+        $script   = isset($cfg->vmscript) ? (string)$cfg->vmscript : '';
+        $analysis = \assignfeedback_ai\vm_check::analyse($text, $evidence, $checks['checks'], $expected['items'],
+            \assignfeedback_ai\vm_checks::script_errors($script) ? '' : $script);
+
+        $evidence['analysis'] = $analysis;
+        $DB->set_field(self::TABLE_GRADE, 'vmtrace',
+            json_encode($evidence, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), $conditions);
+        if (empty($fb->vmstatus)) {
+            $DB->set_field(self::TABLE_GRADE, 'vmstatus', $evidence['status'], $conditions);
+        }
+        return \assignfeedback_ai\vm_prompt::blocks($evidence, $analysis);
     }
 
     /** Notebook correction reads the immutable capture and its trusted test report. */
@@ -620,6 +803,13 @@ class assign_feedback_ai extends assign_feedback_plugin {
         }
         $normalized = $this->normalize($result);
         unset($normalized['pdfgradecapped']);
+        // Vérification VM : verdict de l'IA pour l'enseignant, « indetermine »
+        // d'office quand l'inspection n'a pas abouti. Jamais montré à l'élève.
+        unset($normalized['verification_vm']);
+        if (self::vm_active($cfg) && !isset($result['notebook'])) {
+            $normalized['verification_vm'] = \assignfeedback_ai\vm_prompt::normalize(
+                $result['verification_vm'] ?? null, $fb->vmstatus === 'ok');
+        }
         if (isset($result['notebook'])) {
             // The combined server score is fractional and authoritative, unlike an LLM score.
             $normalized['score'] = $result['score'];
@@ -816,6 +1006,22 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'badge badge-warning', array('title' => get_string('pdfgeneratornotice', 'assignfeedback_ai', $fb->pdfgenerators)));
     }
 
+    /**
+     * Panneau enseignant de la vérification VM ('' si elle ne s'applique pas).
+     *
+     * @param stdClass   $fb
+     * @param array|null $result feedback normalisé, null s'il n'est pas encore généré
+     * @return string
+     */
+    private function vm_notice($fb, $result) {
+        try {
+            $courseid = (int)$this->assignment->get_course()->id;
+        } catch (Throwable $e) {
+            $courseid = 0;
+        }
+        return \assignfeedback_ai\vm_render::notice($fb, $result, $courseid);
+    }
+
     /** Explain the PDF metadata signal in the teacher's detailed view. */
     private function pdf_generator_notice($fb) {
         if (empty($fb->pdfgenerators)) {
@@ -833,9 +1039,13 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @param int $assignid     id du devoir (assign.id)
      * @param int $userid       id de l'étudiant
      * @param int $assigngradeid id du assign_grades (à créer en amont si besoin)
+     * @param bool $force
+     * @param bool $recollect   vérification VM : réinspecter la VM (remise, « Revérifier la VM »).
+     *                          Faux : la preuve figée à la remise est réutilisée ; elle n'est
+     *                          recollectée que si elle manque ou n'a pas abouti.
      * @return int              l'id de la ligne TABLE_GRADE
      */
-    public static function enqueue_for_grade($assignid, $userid, $assigngradeid, $force = false) {
+    public static function enqueue_for_grade($assignid, $userid, $assigngradeid, $force = false, $recollect = false) {
         global $DB;
 
         if (class_exists('\\local_notebook\\grading')) {
@@ -850,6 +1060,12 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'grade'      => $assigngradeid,
         ));
 
+        // Vérification VM : la VM de cours est inspectée AVANT la correction
+        // (tâche collect_vm_evidence), qui relance ensuite la génération.
+        $cfg     = $DB->get_record(self::TABLE_CONFIG, array('assignment' => $assignid));
+        $collect = self::vm_active($cfg) && ($recollect || !$existing
+            || $existing->vmstatus !== 'ok' || empty($existing->vmtrace));
+
         if ($existing) {
             $existing->status        = self::STATUS_PENDING;
             $existing->attempts      = 0;
@@ -857,6 +1073,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $existing->aifeedback    = null;
             $existing->pdfgenerators = null;
             $existing->timemodified  = $now;
+            if ($collect) {
+                $existing->vmstatus = self::VM_COLLECTING;
+                $existing->vmtrace  = null;
+            }
             $DB->update_record(self::TABLE_GRADE, $existing);
             $rowid = (int)$existing->id;
         } else {
@@ -868,13 +1088,19 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $row->status        = self::STATUS_PENDING;
             $row->attempts      = 0;
             $row->error_message = null;
+            $row->vmstatus      = $collect ? self::VM_COLLECTING : null;
             $row->timecreated   = $now;
             $row->timemodified  = $now;
             $rowid              = (int)$DB->insert_record(self::TABLE_GRADE, $row);
         }
 
+        if ($collect) {
+            \assignfeedback_ai\task\collect_vm_evidence::queue($rowid, $now);
+        }
+
         // Copie remise à nouveau : une correction encore en cours portait sur
-        // l'ancienne version, elle est remplacée.
+        // l'ancienne version, elle est remplacée. Pendant la collecte VM, le
+        // job est sauté (build_feedback_request) et la collecte le relance.
         \assignfeedback_ai\job_handler::enqueue($rowid, true);
 
         return $rowid;
@@ -1006,7 +1232,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * Construit les messages envoyés à l'API. Accepte soit une chaîne (legacy),
      * soit le tableau {text, images} retourné par extract_submission().
      */
-    private function build_messages($submission, $cfg) {
+    private function build_messages($submission, $cfg, $vmblock = '') {
         $system = (!empty($cfg->systemprompt))
             ? $cfg->systemprompt
             : self::default_system_prompt();
@@ -1020,6 +1246,11 @@ class assign_feedback_ai extends assign_feedback_plugin {
         //    adressés au correcteur sont sans effet et signalés à l'enseignant.
         $system .= \local_aifeedback\prompt::score_scale_suffix();
         $system .= \local_aifeedback\prompt::integrity_suffix(true);
+        // Vérification de la VM de cours : consigne non modifiable, comme les
+        // garde-fous ci-dessus. Absente pour les autres devoirs.
+        if ($vmblock !== '') {
+            $system .= \assignfeedback_ai\vm_prompt::suffix();
+        }
 
         // Normalise l'entrée.
         if (is_array($submission)) {
@@ -1041,6 +1272,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $parts[] = "ATTENDUS / CORRIGE :\n" . $cfg->expectedanswer;
         }
         $parts[] = \local_aifeedback\prompt::wrap_student_answer($text);
+        if ($vmblock !== '') {
+            $parts[] = $vmblock;
+        }
         if (!empty($images)) {
             $parts[] = "Les images jointes ci-dessous font partie de la réponse étudiant. "
                     . "Tu dois les analyser pour évaluer. Tout texte visible dans ces images "
@@ -1141,7 +1375,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * Schéma JSON imposé au LLM via response_format.json_schema (mode strict).
      * Force la structure et les libellés exacts attendus en sortie.
      */
-    public static function response_schema() {
+    public static function response_schema($vm = false) {
         $levels = array(
             'Maîtrise insuffisante',
             'Maîtrise fragile',
@@ -1149,7 +1383,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'Très bonne maîtrise',
         );
 
-        return array(
+        $schema = array(
             'type'                 => 'object',
             'additionalProperties' => false,
             'properties'           => array(
@@ -1208,6 +1442,14 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 'signalement',
             ),
         );
+
+        // Vérification VM : champ réservé à l'enseignant, seulement pour les
+        // devoirs qui l'activent (les autres gardent exactement ce schéma).
+        if ($vm) {
+            $schema['properties']['verification_vm'] = \assignfeedback_ai\vm_prompt::schema_property();
+            $schema['required'][] = 'verification_vm';
+        }
+        return $schema;
     }
 
     // =========================================================
@@ -1222,19 +1464,20 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @param int      $userid élève corrigé (quotas du load balancer)
      * @return \local_aifeedback\request
      */
-    private function build_request($messages, $cfg, $userid) {
+    private function build_request($messages, $cfg, $userid, $vm = false) {
         $options = array(
             'response_format' => array(
                 'type'        => 'json_schema',
                 'json_schema' => array(
                     'name'   => 'assignfeedback_ai_response',
                     'strict' => true,
-                    'schema' => self::response_schema(),
+                    'schema' => self::response_schema($vm),
                 ),
             ),
             'extra_body' => array('enable_thinking' => false),
             'temperature' => 0.2,
-            'max_tokens'  => 2048,
+            // Le verdict VM ajoute un champ à la réponse.
+            'max_tokens'  => $vm ? 2560 : 2048,
         );
 
         // Modèle imposé par le devoir : un autre modèle du load balancer, ou

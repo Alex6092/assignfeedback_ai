@@ -260,7 +260,10 @@ function registerWriteTools(server, client, safe) {
       + 'duedate, assignsubmission_onlinetext_enabled, aichatenabled, efenotes_enabled, efenotes_competence...). '
       + 'Dates au format AAAA-MM-JJTHH:MM (heure de Paris) ; « grade »: {"scale": "Barème officiel"} pour un barème ; '
       + '« activity » pour les instructions d\'un devoir. « settings_files » lit un champ dans un fichier (HTML : '
-      + 'contenu entre les marqueurs). Utiliser d\'abord dry_run pour voir les champs transmis.',
+      + 'contenu entre les marqueurs). Vérification VM de la Correction IA (devoir) : assignfeedback_ai_vmcheck, '
+      + 'assignfeedback_ai_vmwindow (heures, 0 : depuis l\'ouverture des remises), assignfeedback_ai_vmchecks, '
+      + 'assignfeedback_ai_vmexpected, assignfeedback_ai_vmscript ; contrôlés par le pont, une erreur de lecture refuse '
+      + 'la création. Utiliser d\'abord dry_run pour voir les champs transmis.',
     inputSchema: {
       courseid: z.number().int().positive(),
       section: z.number().int().min(0).max(100),
@@ -270,7 +273,8 @@ function registerWriteTools(server, client, safe) {
       intro_file: z.string().optional().describe('Fichier de la description (remplace « intro »).'),
       settings: z.record(z.string(), z.unknown()).default({}).describe('Champs du formulaire de l\'activité.'),
       settings_files: z.record(z.string(), z.string()).default({})
-        .describe('Champ → fichier, ex. {"content": "M5/page.html", "assignfeedback_ai_expectedanswer": "M5/tp1/corrige.txt"}.'),
+        .describe('Champ → fichier, ex. {"content": "M5/page.html", "assignfeedback_ai_expectedanswer": "M5/tp1/corrige.txt", '
+          + '"assignfeedback_ai_vmscript": "M5/tpe1/vm-script.sh"}.'),
       before_cmid: z.number().int().min(0).default(0).describe('Placer avant cette activité de la même section (0 : à la fin).'),
       dry_run: dryRun,
     },
@@ -357,17 +361,21 @@ function registerWriteTools(server, client, safe) {
     { cmid, layout: JSON.stringify({ slots, shufflequestions }), dryrun })));
 
   server.registerTool('moodle_set_module_extras', {
-    title: 'Moodle : surveillance, activités à achever, durée minimale, Avancement',
+    title: 'Moodle : surveillance, activités à achever, durée minimale, Avancement, vérification VM',
     description: 'Réglages hors formulaire d\'une activité créée par le pont : activité surveillée (code de séance, mode '
-      + 'examen, date prévue), activités à achever d\'abord (condition d\'accès « achèvement », ex. le TP bonus après les '
+      + 'examen, pas de rattrapage, date prévue), activités à achever d\'abord (condition d\'accès « achèvement », ex. le TP bonus après les '
       + 'TP évalués), durée minimale attendue (secondes), Avancement (suivi du cours, date de rendu ; sur un '
-      + 'test ou une leçon, la date de rendu ne ferme jamais l\'activité).',
+      + 'test ou une leçon, la date de rendu ne ferme jamais l\'activité), vérification VM de la Correction IA d\'un '
+      + 'devoir (champs absents : valeur enregistrée gardée ; une erreur de lecture refuse tout ; pont 0.5.0).',
     inputSchema: {
       cmid: z.number().int().positive(),
       supervised: z.object({
         planned: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional(),
         sessioncode: z.boolean().default(true),
         exammode: z.boolean().default(true),
+        nocatchup: z.boolean().optional()
+          .describe('Pas de rattrapage : l\'activité n\'est jamais « à rattraper » (TP fait en classe, TP bonus) ; '
+            + 'absent : réglage de l\'activité gardé (pont 0.5.1, local_classhours 0.6.0).'),
       }).optional(),
       requires: z.array(z.number().int().positive()).optional()
         .describe('Activités (cmid du même cours) à achever avant d\'accéder à celle-ci ; ajoutées aux conditions existantes.'),
@@ -375,11 +383,36 @@ function registerWriteTools(server, client, safe) {
       avancement_duedate: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/).optional()
         .describe('Date de rendu dans l\'Avancement (déclenche le report EFE « après la date de rendu »).'),
       avancement: z.boolean().default(true).describe('Inscrire l\'activité au bloc Avancement (suivi du cours activé).'),
+      vm: z.object({
+        vmcheck: z.boolean().optional().describe('Activer la vérification VM (local_proxmoxvm, cours autorisé).'),
+        vmwindow: z.number().int().min(0).max(8760).optional()
+          .describe('Trace des N dernières heures ; 0 : depuis l\'ouverture des remises (7 jours sinon).'),
+        vmchecks: z.string().optional().describe('Vérifications d\'état : blocs [libellé] / cmd: / attendu:.'),
+        vmexpected: z.string().optional().describe('Traces attendues dans l\'historique : une par ligne, fragment ou re:regex.'),
+        vmscript: z.string().optional().describe('Script d\'analyse bash (ok, ko, info, check) ; 12 000 octets au plus.'),
+      }).optional().describe('Vérification VM de la Correction IA (devoir) ; voir aussi vm_files. Pour ne changer '
+        + 'que la vérification VM, passer avancement=false.'),
+      vm_files: z.object({
+        vmchecks: z.string().optional(),
+        vmexpected: z.string().optional(),
+        vmscript: z.string().optional(),
+      }).optional().describe('Champs VM lus dans des fichiers (remplacent ceux de « vm ») : vm-verifications.txt, '
+        + 'vm-attendues.txt, vm-script.sh d\'un dossier de TP.'),
       dry_run: dryRun,
     },
     annotations: CREATE,
   }, safe(async (args) => {
     const extras = {};
+    if (args.vm || args.vm_files) {
+      extras.vm = { ...(args.vm ?? {}) };
+      if (extras.vm.vmcheck !== undefined) {
+        extras.vm.vmcheck = extras.vm.vmcheck ? 1 : 0;
+      }
+      for (const [field, file] of Object.entries(args.vm_files ?? {})) {
+        extras.vm[field] = (await fs.readFile(path.resolve(file), 'utf8'))
+          .replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+      }
+    }
     if (args.supervised) {
       extras.supervised = args.supervised;
     }
@@ -399,7 +432,8 @@ function registerWriteTools(server, client, safe) {
     title: 'Moodle : déployer un module du skill',
     description: 'Déploie un module du skill moodle-ciel à partir de son manifeste module.deploy.json : section, puis '
       + 'chaque activité dans l\'ordre avec les réglages de son rôle (reglages-moodle.md), ses contenus (leçon, '
-      + 'questions, TP ; images de la leçon et liens @@CM:clé@@ remplacés par l\'URL des activités), sa surveillance et '
+      + 'questions, TP ; images de la leçon et liens @@CM:clé@@ remplacés par l\'URL des activités ; vérification VM '
+      + 'd\'un TP avec « vm » et ses fichiers vm-verifications.txt, vm-attendues.txt, vm-script.sh), sa surveillance et '
       + 'l\'Avancement ; relit enfin chaque activité et renvoie les écarts au '
       + 'manifeste. Tout est créé MASQUÉ dans un cours bac à sable. Toujours lancer d\'abord dry_run, et contrôler le '
       + 'module avec scripts/check-module.mjs du skill.',

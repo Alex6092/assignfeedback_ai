@@ -108,5 +108,45 @@ function xmldb_assignfeedback_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026111300, 'assignfeedback', 'ai');
     }
 
+    // 2026120700 : vérification de la VM de cours (local_proxmoxvm). Réglages
+    // par devoir, avec valeurs par défaut en base (local_aimissions et
+    // local_aibridge insèrent des lignes brutes), et preuve figée par copie.
+    if ($oldversion < 2026120700) {
+        $table = new xmldb_table('assignfeedback_ai');
+        $fields = array(
+            new xmldb_field('vmcheck', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'autograde'),
+            new xmldb_field('vmwindow', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'vmcheck'),
+            new xmldb_field('vmexpected', XMLDB_TYPE_TEXT, null, null, null, null, null, 'vmwindow'),
+            new xmldb_field('vmchecks', XMLDB_TYPE_TEXT, null, null, null, null, null, 'vmexpected'),
+        );
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+
+        $table = new xmldb_table('assignfeedback_ai_grade');
+        $fields = array(
+            new xmldb_field('vmstatus', XMLDB_TYPE_CHAR, '20', null, null, null, null, 'pdfgenerators'),
+            new xmldb_field('vmtrace', XMLDB_TYPE_TEXT, null, null, null, null, null, 'vmstatus'),
+        );
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026120700, 'assignfeedback', 'ai');
+    }
+
+    // 2026120701 : script d'analyse de la VM (bash, fonctions ok / ko / info / check).
+    if ($oldversion < 2026120701) {
+        $table = new xmldb_table('assignfeedback_ai');
+        $field = new xmldb_field('vmscript', XMLDB_TYPE_TEXT, null, null, null, null, null, 'vmchecks');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026120701, 'assignfeedback', 'ai');
+    }
+
     return true;
 }

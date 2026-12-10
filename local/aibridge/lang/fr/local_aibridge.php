@@ -75,8 +75,10 @@ $string['error_randomcategory'] = 'Catégorie de tirage aléatoire introuvable d
 $string['error_randomcount'] = 'Pas assez de questions pour le tirage aléatoire ({$a}).';
 $string['error_questionidnumber'] = 'Question introuvable dans les banques du cours : idnumber « {$a} ».';
 $string['error_quizlayout'] = 'Structure du test attendue : {"slots": [...]} avec au moins un emplacement.';
-$string['error_extras'] = 'Réglages attendus : un objet JSON (supervised, requires, minduration, avancement).';
+$string['error_extras'] = 'Réglages attendus : un objet JSON (supervised, requires, minduration, avancement, vm).';
 $string['error_requires'] = 'Activité à achever introuvable dans ce cours (ou activité elle-même) : {$a}.';
+$string['error_vmsettings'] = 'Réglages de vérification VM refusés : {$a}';
+$string['error_vmplugin'] = 'La vérification VM demande assignfeedback_ai 2.3.0 au moins sur ce site.';
 $string['error_coursenotdraft'] = 'Le cours contient une activité publiée ou qui ne vient pas du pont (activité {$a}) : suppression refusée.';
 
 // Vie privée.

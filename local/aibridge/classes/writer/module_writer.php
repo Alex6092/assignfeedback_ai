@@ -57,6 +57,15 @@ class module_writer {
         $warnings = array();
         $settings = self::clean_settings($settings, $warnings);
         self::check_efe($settings, $warnings);
+        // Vérification VM de la Correction IA : contrôlée avant la création, simulation comprise.
+        $vm = null;
+        if (vm_settings::present($settings)) {
+            if ($modname !== 'assign') {
+                throw new \moodle_exception('error_vmsettings', 'local_aibridge', '',
+                    'réglages de vérification VM sur une activité qui n\'est pas un devoir (' . $modname . ').');
+            }
+            $vm = vm_settings::prepare_settings($settings, (int)$course->id, $warnings);
+        }
 
         $info = (object)array_merge(self::defaults($modname), self::convert($modname, $course, $settings));
         $info->modulename = $modname;
@@ -86,8 +95,12 @@ class module_writer {
 
         if ($dryrun) {
             $exists = (bool)get_fast_modinfo($course)->get_section_info($section);
-            return array('dryrun' => true, 'sectionexists' => $exists, 'moduleinfo' => (array)$info,
+            $out = array('dryrun' => true, 'sectionexists' => $exists, 'moduleinfo' => (array)$info,
                 'warnings' => $warnings);
+            if ($vm !== null) {
+                $out['vm'] = $vm;
+            }
+            return $out;
         }
 
         $result = create_module($info);
@@ -109,7 +122,7 @@ class module_writer {
         // Élément de note masqué lui aussi : certains modules (devoir) le créent visible.
         self::hide_grade_items((int)$course->id, $modname, (int)$result->instance);
 
-        return array(
+        $out = array(
             'cmid'     => $cmid,
             'instance' => (int)$result->instance,
             'modname'  => $modname,
@@ -119,6 +132,10 @@ class module_writer {
             'url'      => (new \moodle_url('/mod/' . $modname . '/view.php', array('id' => $cmid)))->out(false),
             'warnings' => $warnings,
         );
+        if ($vm !== null) {
+            $out['vm'] = $vm;
+        }
+        return $out;
     }
 
     /**

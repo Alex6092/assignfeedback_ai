@@ -86,5 +86,13 @@ int main() {
       { titre: 'Niveau 4 (défi)', pts: 15, items: [['[critère]', 15]] },
     ],
     erreurs: ['[erreur typique]'],
+    // TP fait sur la VM de cours (parcours SécuVM…) : le rapport est confronté à la VM à la remise
+    // (references/verification-vm.md). Commandes en LECTURE SEULE : elles s'exécutent en root dans la VM de l'élève.
+    // vm: {
+    //   window_hours: 4,
+    //   verifications: `[fail2ban actif]\ncmd: systemctl is-active fail2ban\nattendu: re:^active$`,
+    //   attendues: 'fail2ban-client status sshd',
+    //   script: 'check "Configuration sshd valide" sshd -t',
+    // },
   },
 ];

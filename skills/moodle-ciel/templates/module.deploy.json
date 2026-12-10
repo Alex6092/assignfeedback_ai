@@ -39,7 +39,7 @@
       "dir": "tpe1",
       "submission": { "type": "onlinetext" },
       "efe": { "competences": ["C08.3.D4.T5"], "after_due": false },
-      "supervised": { "sessioncode": true, "exammode": false },
+      "supervised": { "sessioncode": true, "exammode": false, "nocatchup": true },
       "overrides": { "assignfeedback_comments_enabled": 0, "assignfeedback_file_enabled": 0, "aichatenabled": 0 }
     },
     {
@@ -49,7 +49,7 @@
       "dir": "tpb",
       "submission": { "type": "onlinetext" },
       "efe": { "competences": ["C04.4.D4.T2"], "after_due": false },
-      "supervised": { "sessioncode": true, "exammode": false },
+      "supervised": { "sessioncode": true, "exammode": false, "nocatchup": true },
       "requires": ["tpe1"],
       "overrides": { "assignfeedback_comments_enabled": 0, "assignfeedback_file_enabled": 0, "aichatenabled": 0 }
     },

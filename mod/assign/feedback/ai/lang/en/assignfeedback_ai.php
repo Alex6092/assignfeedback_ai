@@ -2,7 +2,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $string['pluginname']         = 'AI Feedback';
-$string['privacy:metadata']   = 'The AI Feedback plugin stores student submission text sent to an external LLM and the resulting feedback JSON.';
+$string['privacy:metadata']   = 'The AI Feedback plugin stores student submission text sent to an external LLM and the resulting feedback JSON. When the course VM check is enabled for an assignment, it also stores, with each submission, a frozen copy of the evidence read from the student\'s course VM (commands run, logins, services, modified files, state checks) and sends a summary of it to the LLM.';
 
 $string['enabled']      = 'AI Feedback';
 $string['enabled_help'] = 'If enabled, the assignment is corrected by an AI that can leave feedback comments for each submission.';
@@ -114,3 +114,131 @@ $string['requeuemissing']        = 'Generate for submissions without feedback';
 $string['countgenerated']        = '{$a} generated';
 $string['countpending']          = '{$a} in progress';
 $string['countfailed']           = '{$a} failed';
+
+// === Course VM check (2.3.0, local_proxmoxvm) ===
+$string['task_collectvm']        = 'Inspect the course VM of a submission (AI feedback)';
+$string['vmcheck']               = 'Check the student\'s course VM';
+$string['vmcheck_help']          = 'Requires the Proxmox VM plugin (local_proxmoxvm) and lab verification enabled in the course. At each submission, the student\'s course VM is inspected through its guest agent: commands actually typed (with their time), sudo, packages, logins, services, modified files, plus the state checks below, run as root in the VM. A stopped VM is started for that, without being opened to the student. The AI compares the report with this evidence: a step of the report that the VM does not confirm is not proven and weighs on the grade. The evidence is frozen at submission and reused when the correction is run again; "Check the VM again" on the management page takes a new one. Students are told on the assignment page.';
+$string['vmcheck_courseoff']     = 'Lab verification is not enabled in this course (Proxmox VM plugin, course VMs page): the VM will not be inspected and the AI grades the report alone.';
+$string['vmwindow']              = 'Activity read (hours before the submission)';
+$string['vmwindow_help']         = 'Commands and events of the VM read before the submission. 0: since the assignment opened ("Allow submissions from"), or 7 days without that date. The course VM serves several labs in a row: keep the window to the lab.';
+$string['vmchecks']              = 'State checks run in the VM';
+$string['vmchecks_help']         = 'One check per block: a [label], the command (cmd:), and optionally one or more expected results (attendu: or expect:, all must hold). Each command runs as root with bash, 15 s at most; prefer read-only commands.
+
+Expected result: plain text = the output contains it (case and spaces ignored; "active" is also in "inactive", so use re:^active$ or exit:0 there); re:regex = the output matches; exit:N = the exit code is N; ! in front negates. Without expected result, the output is given to the AI for information. Lines starting with # are comments.
+
+<pre>
+[fail2ban active]
+cmd: systemctl is-active fail2ban
+attendu: re:^active$
+
+[SSH root login disabled]
+cmd: sshd -T | grep -i ^permitrootlogin
+attendu: permitrootlogin no
+
+[Port 443 listening]
+cmd: ss -tlnp
+attendu: re::443\b
+
+[Firewall]
+cmd: ufw status verbose
+attendu: Status: active
+attendu: !23/tcp
+
+[Routing]
+cmd: sysctl -n net.ipv4.ip_forward; ip route
+
+[Package installed]
+cmd: dpkg -s apache2
+attendu: exit:0
+</pre>
+Other ideas: nft list ruleset, iptables -S, fail2ban-client status sshd, stat -c %a /etc/shadow, id student, apache2ctl -S, curl -s http://localhost.';
+$string['vmexpected']            = 'Commands expected in the VM history';
+$string['vmexpected_help']       = 'One per line: a command fragment (e.g. "ufw enable"), or re:regex. The AI and the teacher panel tell which ones are found in the history of the VM.';
+$string['vmscript']              = 'Analysis script run in the VM';
+$string['vmscript_help']         = 'Bash script run as root in the VM at each inspection, before the checks above: 60 s and 12,000 bytes at most, 32 KB of output read. Use it for finer analyses than a single command (loops, conditions, several files). Available functions:
+<ul>
+<li><code>ok "label" ["detail"]</code>: passed point;</li>
+<li><code>ko "label" ["detail"]</code>: failed point;</li>
+<li><code>info "label" "text"</code>: information for the AI;</li>
+<li><code>check "label" command</code>: passed if the command returns 0, its output becomes the detail. Quoted, the command may hold pipes and &amp;&amp;.</li>
+</ul>
+Each point shows in the teacher panel and counts as a check for the AI; the rest of the output is given to it as is. Prefer read-only commands.
+<pre>
+check "fail2ban active" systemctl is-active --quiet fail2ban
+check "sshd jail" fail2ban-client status sshd
+
+v=$(sshd -T 2&gt;/dev/null | awk \'/^permitrootlogin/ {print $2}\')
+[ "$v" = "no" ] &amp;&amp; ok "SSH root login denied" || ko "SSH root login denied" "permitrootlogin $v"
+
+for port in 22 80 443; do
+  ss -tln | grep -q ":$port " &amp;&amp; ok "Port $port listening" || ko "Port $port listening"
+done
+
+check "UFW active" "ufw status | grep -q \'Status: active\'"
+info "UFW rules" "$(ufw status numbered)"
+echo "--- Routes ---"; ip route
+</pre>';
+$string['vmchecks_errors']       = 'Some VM check settings cannot be used and are ignored:';
+$string['vmbadge']               = 'VM';
+$string['vmbadge_collecting']    = 'VM…';
+$string['vmbadge_title']         = 'Report commands confirmed: {$a->claimed}; checks passed: {$a->checks}; AI verdict: {$a->verdict}';
+$string['vmstatus_collecting']   = 'VM inspection in progress';
+$string['vmstatus_ok']           = 'VM inspected';
+$string['vmstatus_busy']         = 'VM not inspected: no free start slot';
+$string['vmstatus_novm']         = 'No ready course VM for this student';
+$string['vmstatus_disabled']     = 'Lab verification off in the course';
+$string['vmstatus_stopped']      = 'VM stopped';
+$string['vmstatus_noagent']      = 'The VM guest agent does not answer';
+$string['vmstatus_error']        = 'VM inspection error';
+$string['vmstatus_timeout']      = 'VM inspection not finished in time';
+$string['vmstatus_unavailable']  = 'Proxmox VM plugin missing';
+$string['vmstatus_notcollected'] = 'VM not inspected for this submission';
+$string['vmverdict_concordant']  = 'Consistent with the VM';
+$string['vmverdict_partiel']     = 'Partly confirmed';
+$string['vmverdict_discordant']  = 'Not consistent with the VM';
+$string['vmverdict_indetermine'] = 'Undetermined';
+$string['vmverdict_pass']        = 'Passed';
+$string['vmverdict_fail']        = 'Failed';
+$string['vmverdict_info']        = 'Information';
+$string['vmverdict_notrun']      = 'Not run';
+$string['vmpanel']               = 'Course VM check';
+$string['vmpanel_collected']     = 'inspected on {$a}';
+$string['vmpanel_window']        = 'activity from {$a->from} to {$a->to}';
+$string['vmpanel_woke']          = 'VM started for the inspection';
+$string['vmpanel_fulltrace']     = 'Full inspection';
+$string['vmpanel_notproven']     = 'Not proven or contradicted:';
+$string['vmpanel_notanalysed']   = 'The comparison with the report is made at the next correction.';
+$string['vmpanel_foreignhosts']  = 'Prompts of another host in the report: {$a}';
+$string['vmpanel_foreignusers']  = 'Prompt accounts that do not exist in the VM: {$a}';
+$string['vmpanel_ipmissing']     = 'The VM address ({$a}) does not appear in the report.';
+$string['vmpanel_activity']      = 'Activity: {$a->commands} timed command(s) from {$a->first} to {$a->last} ({$a->days} day(s)), {$a->untimed} untimed history line(s).';
+$string['vmpanel_noactivity']    = 'Activity: no timed command in the window ({$a} untimed history line(s)).';
+$string['vmpanel_checks']        = 'State checks: {$a->pass}/{$a->graded} passed';
+$string['vmpanel_script']        = 'Analysis script: {$a->pass}/{$a->graded} point(s) passed';
+$string['vmpanel_scriptoutput']  = 'Script output';
+$string['vmpanel_check']         = 'Check';
+$string['vmpanel_expected']      = 'Expected';
+$string['vmpanel_result']        = 'Result';
+$string['vmpanel_output']        = 'Output';
+$string['vmpanel_claimed']       = 'Commands quoted in the report: {$a->found}/{$a->total} found in the VM';
+$string['vmpanel_claimed_none']  = 'No command recognised in the report.';
+$string['vmpanel_expectedhist']  = 'Expected in the history: {$a->found}/{$a->total} found';
+$string['vmpanel_timeline']      = 'VM timeline ({$a} events)';
+$string['vmflag_tptrace_missing']   = 'Traceability kit missing in the VM';
+$string['vmflag_journal_volatile']  = 'Non-persistent system journal';
+$string['vmflag_no_journalctl']     = 'No systemd journal';
+$string['vmflag_history_devnull']   = 'Shell history sent to /dev/null for';
+$string['vmflag_history_disabled']  = 'Shell history switched off in';
+$string['vmflag_files_truncated']   = 'Modified files list truncated';
+$string['vmflag_output_truncated']  = 'Inspection output truncated';
+$string['vmmatch_exact']         = 'found';
+$string['vmmatch_similar']       = 'similar command found';
+$string['vmmatch_untimed']       = 'only in the untimed history';
+$string['vmmatch_none']          = 'not in the VM';
+$string['vmmatch_unknown']       = 'not compared';
+$string['vmcolumn']              = 'Course VM';
+$string['vmrecheck']             = 'Check the VM again';
+$string['vmrecheckall']          = 'Check all VMs again';
+$string['vmrecheck_desc']        = 'The other actions reuse the VM evidence frozen at submission. "Check the VM again" inspects the VM now (its current state), then runs the correction again.';
+$string['vmstudentnotice']       = 'For this assignment, the commands you run on your course VM are recorded, and the state of the VM is checked when your work is marked (the VM may be started automatically for that).';

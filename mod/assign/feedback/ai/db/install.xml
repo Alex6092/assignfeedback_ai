@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20240601" COMMENT="assignfeedback_ai">
+<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20261207" COMMENT="assignfeedback_ai">
   <TABLES>
 
     <TABLE NAME="assignfeedback_ai" COMMENT="AI feedback configuration per assignment">
@@ -19,6 +19,11 @@
         <FIELD NAME="vision_enabled"          TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="vision_enabled_override" TYPE="int" LENGTH="1" NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="autograde"       TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="1" COMMENT="1 = the AI grade is written to the gradebook; 0 = the teacher enters the grade"/>
+        <FIELD NAME="vmcheck"         TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0" COMMENT="1 = the student's course VM is inspected at submission (local_proxmoxvm)"/>
+        <FIELD NAME="vmwindow"        TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0" COMMENT="Hours of VM activity read before the submission; 0 = since the assignment opened"/>
+        <FIELD NAME="vmexpected"      TYPE="text"               NOTNULL="false" COMMENT="Commands expected in the VM history, one per line (re: for a regex)"/>
+        <FIELD NAME="vmchecks"        TYPE="text"               NOTNULL="false" COMMENT="State checks run in the VM: [label] / cmd: / attendu: blocks"/>
+        <FIELD NAME="vmscript"        TYPE="text"               NOTNULL="false" COMMENT="Bash analysis script run as root in the VM (ok / ko / info / check functions)"/>
         <FIELD NAME="timecreated"     TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"    TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>
@@ -36,6 +41,8 @@
         <FIELD NAME="userid"        TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="aifeedback"    TYPE="text"               NOTNULL="false"/>
         <FIELD NAME="pdfgenerators" TYPE="text"               NOTNULL="false" COMMENT="Recognized PDF generators for teacher review"/>
+        <FIELD NAME="vmstatus"      TYPE="char" LENGTH="20"  NOTNULL="false" COMMENT="VM inspection: collecting, then ok, busy, novm, disabled, noagent, error, timeout, unavailable"/>
+        <FIELD NAME="vmtrace"       TYPE="text"               NOTNULL="false" COMMENT="Frozen VM evidence (JSON): inspection at submission and its comparison with the report"/>
         <FIELD NAME="status"        TYPE="char" LENGTH="20"  NOTNULL="true" DEFAULT="pending"/>
         <FIELD NAME="attempts"      TYPE="int"  LENGTH="4"   NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="error_message" TYPE="text"               NOTNULL="false"/>

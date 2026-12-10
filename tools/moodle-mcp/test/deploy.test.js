@@ -3,9 +3,9 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { cmLinks, deployModule, LESSON_IMAGES, pageTitle, questionMarks, readLesson, relativeImageSources,
+import { cmLinks, deployModule, LESSON_IMAGES, pageTitle, questionMarks, readLesson, readVmFiles, relativeImageSources,
   resolveCmLinks, splitAiQuestions } from '../src/deploy.js';
-import { review, roleSettings } from '../src/roles.js';
+import { review, roleSettings, VM_FILES } from '../src/roles.js';
 
 const WWWROOT = 'https://moodle.test/sous-dossier';
 
@@ -96,6 +96,22 @@ ${block('<h1>Les convolutions</h1><p>b</p><img src="images/conv.png" alt="Convol
   return path.join(dir, 'module.deploy.json');
 }
 
+/** Résumé de la vérification VM renvoyé par le pont (null sans champ VM). */
+function fakeVmSummary(settings) {
+  if (!('assignfeedback_ai_vmcheck' in settings)) {
+    return null;
+  }
+  const lines = (text) => String(text ?? '').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const script = String(settings.assignfeedback_ai_vmscript ?? '');
+  return {
+    vmcheck: settings.assignfeedback_ai_vmcheck, vmwindow: settings.assignfeedback_ai_vmwindow,
+    checks: lines(settings.assignfeedback_ai_vmchecks).filter((l) => l.startsWith('[')).length,
+    expected: lines(settings.assignfeedback_ai_vmexpected).length,
+    script_bytes: script.trim() ? Buffer.byteLength(script) : 0,
+    available: true, course_enabled: true,
+  };
+}
+
 /**
  * Faux Moodle : enregistre les appels et répond comme le pont. existing : activités déjà dans la section 5 ;
  * elsewhere : dans une autre section du cours ; lostImage : image que Moodle « perd ».
@@ -117,12 +133,14 @@ function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
         case 'local_aibridge_set_notebook_assignment': return { version: 91, status: 'draft' };
         case 'local_aibridge_validate_notebook_assignment': return { version: params.versionid, status: 'validating' };
         case 'local_aibridge_create_module': {
+          // Comme le pont 0.5.0 : résumé de la vérification VM quand des champs assignfeedback_ai_vm* sont reçus.
+          const vm = fakeVmSummary(JSON.parse(params.settings));
           if (params.dryrun) {
-            return { dryrun: true, moduleinfo: {} };
+            return { dryrun: true, moduleinfo: {}, ...(vm ? { vm } : {}) };
           }
           cmid += 1;
           created[cmid] = { ...params, settings: JSON.parse(params.settings) };
-          return { cmid, url: `${WWWROOT}/mod/${params.modname}/view.php?id=${cmid}`, warnings: [] };
+          return { cmid, url: `${WWWROOT}/mod/${params.modname}/view.php?id=${cmid}`, warnings: [], ...(vm ? { vm } : {}) };
         }
         case 'local_aibridge_set_lesson_pages': {
           // Comme le pont : src relatif d'une image envoyée → @@PLUGINFILE@@/nom, image rangée dans chaque page qui la cite.
@@ -152,8 +170,16 @@ function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
             content: { slotcount: c.slots, pages: c.pages },
             extensions: {
               ...(s.efenotes_enabled ? { efe: { competences_json: { quality: s.efenotes_competence } } } : {}),
-              ...(c.modname === 'assign' ? { aifeedback: { enabled: 1 }, aichat: { enabled: String(s.aichatenabled) } } : {}),
-              ...(supervised ? { classhours: { supervised: true, exammode: supervised.exammode ? 1 : 0 } } : {}),
+              ...(c.modname === 'assign' ? {
+                aifeedback: { enabled: 1,
+                  ...('assignfeedback_ai_vmcheck' in s ? {
+                    config: { vmcheck: String(s.assignfeedback_ai_vmcheck), vmwindow: String(s.assignfeedback_ai_vmwindow) },
+                    vm: { ...fakeVmSummary(s), errors: [] },
+                  } : {}) },
+                aichat: { enabled: String(s.aichatenabled) },
+              } : {}),
+              ...(supervised ? { classhours: { supervised: true, exammode: supervised.exammode ? 1 : 0,
+                nocatchup: supervised.nocatchup ? 1 : 0 } } : {}),
             },
           };
         }
@@ -350,7 +376,7 @@ async function tdEtBonusOnDisk() {
   }
   const evalue = {
     role: 'tp', submission: { type: 'file', filetypes: '.cpp', maxfiles: 1 }, efe: { competences: ['C08.3.D2.T3'], after_due: false },
-    supervised: { sessioncode: true, exammode: false },
+    supervised: { sessioncode: true, exammode: false, nocatchup: true },
     overrides: { aichatenabled: 0, assignfeedback_comments_enabled: 0, assignfeedback_file_enabled: 0 },
   };
   const manifest = {
@@ -377,7 +403,7 @@ test('deployModule : TD à questions fixes non mélangées, position « before �
 
   const extras = moodle.calls.filter((c) => c.fn.endsWith('set_module_extras')).map((c) => JSON.parse(c.params.extras));
   assert.deepEqual(extras[2].requires, [3002, 2995]);
-  assert.deepEqual(extras[2].supervised, { sessioncode: true, exammode: false });
+  assert.deepEqual(extras[2].supervised, { sessioncode: true, exammode: false, nocatchup: true });
   assert.equal(extras[0].requires, undefined);
 
   assert.deepEqual(report.differences, []);
@@ -494,4 +520,110 @@ test('rôle tp : vision imposée au devoir seulement quand le manifeste la donne
   const off = roleSettings({ role: 'tp', efe, vision: false }, manifest);
   assert.equal(off.assignfeedback_ai_vision_enabled, 0);
   assert.equal(off.assignfeedback_ai_vision_enabled_override, 1);
+});
+
+test('rôle tp : vérification VM seulement quand le manifeste la donne', () => {
+  const manifest = { course: { teacher_id: 2 } };
+  const none = roleSettings({ role: 'tp', key: 'tpe1' }, manifest);
+  assert.equal('assignfeedback_ai_vmcheck' in none, false, 'aucun champ VM : un site sans vérification VM reste servi');
+  const on = roleSettings({ role: 'tp', key: 'tpe1', vm: true }, manifest);
+  assert.equal(on.assignfeedback_ai_vmcheck, 1);
+  assert.equal(on.assignfeedback_ai_vmwindow, 0);
+  assert.equal(roleSettings({ role: 'tp', key: 'tpe1', vm: { window_hours: 48 } }, manifest).assignfeedback_ai_vmwindow, 48);
+  assert.throws(() => roleSettings({ role: 'tp', key: 'tpe1', vm: { window_hours: 9000 } }, manifest), /tpe1 : vm\.window_hours/);
+  assert.throws(() => roleSettings({ role: 'tp', key: 'tpe1', vm: { window_hours: 1.5 } }, manifest), /vm\.window_hours/);
+});
+
+/** Ajoute « vm » au TP du module minimal et écrit ses fichiers vm-* (CRLF et BOM, comme sous Windows). */
+async function vmModuleOnDisk(vm, files) {
+  const file = await moduleOnDisk();
+  const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+  const tp = manifest.activities.find((a) => a.key === 'tp1');
+  if (vm !== undefined) {
+    tp.vm = vm;
+  }
+  await fs.writeFile(file, JSON.stringify(manifest));
+  for (const [field, text] of Object.entries(files)) {
+    await fs.writeFile(path.join(path.dirname(file), 'tp1', VM_FILES[field]), `﻿${text.replace(/\n/g, '\r\n')}\r\n\r\n`);
+  }
+  return file;
+}
+
+const VM_TEXTS = {
+  vmchecks: '[fail2ban actif]\ncmd: systemctl is-active fail2ban\nattendu: re:^active$\n\n[Ports en écoute]\ncmd: ss -tlnp',
+  vmexpected: 'fail2ban\nre:ufw\\s+allow',
+  vmscript: '#!/bin/bash\ncheck "sshd valide" sshd -t\ninfo "Règles" "$(ufw status)"',
+};
+
+test('deployModule : TP avec « vm » → champs VM lus dans le dossier du TP, fins de ligne Unix, contrôle du pont, relecture', async () => {
+  for (const dryRun of [true, false]) {
+    const moodle = fakeMoodle();
+    const report = await deployModule(moodle, await vmModuleOnDisk({ window_hours: 24 }, VM_TEXTS), { dryRun });
+    const create = moodle.calls.find((c) => c.fn.endsWith('create_module') && c.params.modname === 'assign');
+    const settings = JSON.parse(create.params.settings);
+    assert.equal(settings.assignfeedback_ai_vmcheck, 1);
+    assert.equal(settings.assignfeedback_ai_vmwindow, 24);
+    assert.equal(settings.assignfeedback_ai_vmchecks, VM_TEXTS.vmchecks);
+    assert.equal(settings.assignfeedback_ai_vmexpected, VM_TEXTS.vmexpected);
+    assert.equal(settings.assignfeedback_ai_vmscript, VM_TEXTS.vmscript, 'ni BOM, ni CRLF, ni blancs de fin');
+    const entry = report.activities.find((a) => a.key === 'tp1');
+    assert.equal(entry.vm.checks, 2);
+    assert.equal(entry.vm.expected, 2);
+    assert.equal(entry.vm.script_bytes, Buffer.byteLength(VM_TEXTS.vmscript));
+    assert.doesNotMatch(report.warnings.join('\n'), /vérification VM non contrôlée/);
+    assert.deepEqual(report.differences, []);
+  }
+});
+
+test('deployModule : TP avec « vm » sans fichier → champs VM vides ; pont ancien signalé', async () => {
+  const moodle = fakeMoodle();
+  const oldBridge = { calls: moodle.calls, async callJson(fn, params) {
+    const result = await moodle.callJson(fn, params);
+    return fn === 'local_aibridge_create_module' ? { ...result, vm: undefined } : result;
+  } };
+  const report = await deployModule(oldBridge, await vmModuleOnDisk(true, {}), { dryRun: true });
+  const settings = JSON.parse(moodle.calls.find((c) => c.fn.endsWith('create_module') && c.params.modname === 'assign').params.settings);
+  assert.equal(settings.assignfeedback_ai_vmcheck, 1);
+  assert.equal(settings.assignfeedback_ai_vmchecks, '');
+  assert.equal(settings.assignfeedback_ai_vmscript, '');
+  assert.match(report.warnings.join('\n'), /tp1 : vérification VM non contrôlée par le pont \(local_aibridge 0\.5\.0 au moins\)/);
+});
+
+test('deployModule : fichiers vm-* sans « vm » dans le manifeste → rien n\'est envoyé, avertissement', async () => {
+  const moodle = fakeMoodle();
+  const report = await deployModule(moodle, await vmModuleOnDisk(undefined, { vmscript: 'ok "x"' }), { dryRun: true });
+  const settings = JSON.parse(moodle.calls.find((c) => c.fn.endsWith('create_module') && c.params.modname === 'assign').params.settings);
+  assert.equal(Object.keys(settings).some((k) => k.startsWith('assignfeedback_ai_vm')), false);
+  assert.match(report.warnings.join('\n'), /tp1 : vm-script\.sh présent\(s\) dans tp1\/, mais « vm » absent du manifeste/);
+});
+
+test('deployModule : « vm » hors TP refusé avant toute création', async () => {
+  const file = await moduleOnDisk();
+  const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+  manifest.activities.find((a) => a.key === 'lecon').vm = true;
+  await fs.writeFile(file, JSON.stringify(manifest));
+  const moodle = fakeMoodle();
+  await assert.rejects(deployModule(moodle, file, { dryRun: true }), /lecon : « vm » ne s'applique qu'à un TP/);
+  assert.ok(!moodle.calls.some((c) => c.fn.endsWith('create_module')));
+});
+
+test('deployModule : la relecture signale une vérification VM qui diffère de ce qui a été envoyé', async () => {
+  const moodle = fakeMoodle();
+  const lossy = { calls: moodle.calls, async callJson(fn, params) {
+    const result = await moodle.callJson(fn, params);
+    if (fn === 'local_aibridge_get_module' && result.extensions?.aifeedback?.vm) {
+      result.extensions.aifeedback.vm = { ...result.extensions.aifeedback.vm, checks: 1, errors: ['Ligne 4 : …'] };
+    }
+    return result;
+  } };
+  const report = await deployModule(lossy, await vmModuleOnDisk(true, VM_TEXTS));
+  assert.deepEqual(report.differences.map((d) => d.what), ['vérifications VM', 'erreurs de vérification VM']);
+});
+
+test('readVmFiles : fichiers absents ignorés', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'deploy-vm-'));
+  await fs.mkdir(path.join(dir, 'tpe1'));
+  assert.deepEqual(await readVmFiles(dir, 'tpe1'), {});
+  await fs.writeFile(path.join(dir, 'tpe1', 'vm-attendues.txt'), 'nft list ruleset\r\n');
+  assert.deepEqual(await readVmFiles(dir, 'tpe1'), { vmexpected: 'nft list ruleset' });
 });

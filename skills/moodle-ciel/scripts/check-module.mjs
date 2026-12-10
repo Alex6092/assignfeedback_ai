@@ -137,6 +137,7 @@ for (const [i, a] of activities.entries()) {
     if (!a.supervised) err(where, 'test sommatif sans « supervised » (activité surveillée)');
     else {
       if (!a.supervised.sessioncode || !a.supervised.exammode) warn(where, 'code de séance et mode examen attendus');
+      if (a.supervised.nocatchup) warn(where, '« nocatchup » sur un test sommatif : un absent doit pouvoir le rattraper');
       if (a.supervised.planned && !DATE.test(a.supervised.planned)) err(where, `supervised.planned : date « AAAA-MM-JJTHH:MM » attendue`);
       if (!a.supervised.planned) warn(where, 'date prévue (supervised.planned) manquante');
     }
@@ -149,6 +150,7 @@ for (const [i, a] of activities.entries()) {
       const bonus = /bonus/i.test(a.name ?? '');
       if (!a.supervised.sessioncode) warn(where, 'code de séance attendu sur un TP évalué ou bonus');
       if (a.supervised.exammode) warn(where, 'mode examen sur un TP évalué ou bonus : il est désactivé (la leçon et le TD restent consultables) ; le mode examen est réservé au test sommatif');
+      if (bonus && !a.supervised.nocatchup) warn(where, 'TP bonus sans « nocatchup » : la plupart des élèves ne le feront pas, ils apparaîtraient tous « à rattraper »');
       if (a.supervised.planned && !DATE.test(a.supervised.planned)) err(where, 'supervised.planned : date « AAAA-MM-JJTHH:MM » attendue');
       if (a.overrides?.aichatenabled !== 0) warn(where, 'Tuteur IA actif sur un TP évalué : ajouter overrides.aichatenabled = 0 (aucune aide en séance évaluée)');
       if (!a.efe || a.overrides?.efenotes_enabled === 0) err(where, `${bonus ? 'TP bonus' : 'TP évalué'} sans report EFE : tout ce qui est évalué remonte à EFE (code N2/N3)`);
@@ -158,6 +160,14 @@ for (const [i, a] of activities.entries()) {
     }
   }
   if (a.duedate && !DATE.test(a.duedate)) err(where, `duedate : date « AAAA-MM-JJTHH:MM » attendue`);
+  if (a.vm !== undefined && a.vm !== false) {
+    // Vérification VM : TP fait sur la VM de cours (local_proxmoxvm), voir references/verification-vm.md
+    const window = a.vm === true ? 0 : a.vm?.window_hours ?? 0;
+    if (a.role !== 'tp') err(where, '« vm » ne s\'applique qu\'à un TP (rôle tp)');
+    else if (a.vm !== true && (typeof a.vm !== 'object' || Array.isArray(a.vm))) err(where, '« vm » : true, ou { "window_hours": N }');
+    else if (!Number.isInteger(window) || window < 0 || window > 8760) err(where, 'vm.window_hours : nombre entier d\'heures entre 0 et 8760');
+    else if (!a.supervised) info(where, 'vérification VM sur un TP d\'entraînement : chaque remise réveille la VM de l\'élève si elle est éteinte (charge du cluster) ; en principe réservée aux TP évalués');
+  }
 
   // EFE
   if (a.efe) {
@@ -391,6 +401,153 @@ for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSy
       if (!/^C(0[1-9]|1[01])\s*[—-]/.test(line.trim())) warn(p('competences.txt'), `ligne « ${line.trim()} » : format « Cxx — Libellé » attendu`);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Vérification VM (assignfeedback_ai 2.3.0, local_proxmoxvm 0.7.0) : mêmes règles de lecture que le plugin
+// (classes/vm_checks.php) et mêmes avertissements que le pont (local/aibridge/classes/writer/vm_settings.php).
+// ---------------------------------------------------------------------------------------------
+
+const VM_FILES = { vmchecks: 'vm-verifications.txt', vmexpected: 'vm-attendues.txt', vmscript: 'vm-script.sh' };
+const VM_LIMITS = { checks: 30, cmd: 1000, label: 64, expected: 50, script: 12000 };
+// Début de commande (début de ligne, après ; & | ( ` " ' ou $(, après sudo ou xargs) : évite « getent passwd », « ss -ln ».
+const CMDPOS = String.raw`(?:^|[;&|(\x60"']\s*|\$\(\s*|\bsudo\s+(?:-\S+\s+)*|\bxargs\s+(?:-\S+\s+)*)`;
+const VM_MUTATING = [
+  /\bsystemctl\s+(?:-{1,2}[\w-]+\s+)*(start|stop|restart|reload|enable|disable|mask|unmask|kill|daemon-reload)\b/,
+  /\bservice\s+\S+\s+(start|stop|restart|reload|force-reload)\b/,
+  /\b(apt|apt-get|aptitude|yum|dnf|snap)\s+(?:-\S+\s+)*(install|remove|purge|upgrade|dist-upgrade|full-upgrade|autoremove|reinstall)\b/,
+  /\bdpkg\s+(-i|-r|-P|--install|--remove|--purge|--configure)\b/,
+  /\bpip3?\s+(install|uninstall)\b/,
+  /\bufw\s+(--force\s+)?(allow|deny|reject|limit|delete|insert|enable|disable|reset|default|reload|route)\b/,
+  /\b(iptables|ip6tables)\b[^|;&]*\s-[AIDFXPNRZ]\b/,
+  /\b(iptables|ip6tables)-restore\b/,
+  /\bnft\s+(-\S+\s+)*(add|delete|flush|insert|replace|create|destroy|-f)\b/,
+  /\bip\s+(-\S+\s+)*(route|addr|address|link|neigh|rule)\s+(add|del|delete|change|replace|flush|set)\b/,
+  /\bsysctl\s+(-w|--write|-p|--load|--system)\b/,
+  /\bsysctl\s+(-\S+\s+)*[\w./]+=/,
+  /\bfail2ban-client\s+(set|reload|restart|start|stop|unban|add)\b/,
+  /\bsed\b[^|;&]*\s-i/,
+  /\bcrontab\s+(-u\s+\S+\s+)?-[re]\b/,
+  new RegExp(`${CMDPOS}(rm|rmdir|mv|cp|ln|truncate|shred|tee|mkdir|touch|chmod|chown|chgrp|chattr|setfacl)\\s+`),
+  new RegExp(`${CMDPOS}(useradd|userdel|usermod|groupadd|groupdel|chpasswd|adduser|deluser|passwd)\\b(?!\\s+(-S|--status))`),
+  new RegExp(`${CMDPOS}(reboot|shutdown|poweroff|halt|kill|pkill|killall|umount|mkfs\\S*)\\b`),
+  new RegExp(`${CMDPOS}dd\\s+\\S*=`),
+];
+const vmMutating = (cmd) => {
+  for (const re of VM_MUTATING) {
+    const m = re.exec(cmd);
+    if (m) return m[0].replace(/^(?:[;&|(`"'\s]|\$\()+/, '').trim();
+  }
+  return null;
+};
+// Regex du plugin : PCRE, insensible à la casse, multiligne. JavaScript n'en lit qu'une partie : un refus est un avertissement.
+const vmRegexProblem = (re) => {
+  try { new RegExp(re, 'imu'); return null; } catch (e) { return e.message; }
+};
+
+function checkVm(a, p) {
+  const texts = {};
+  for (const [field, name] of Object.entries(VM_FILES)) {
+    if (exists(p(name))) texts[field] = read(p(name)).replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  }
+  const found = Object.keys(texts);
+  if (!a.vm) {
+    if (found.length) warn(p(''), `${found.map((f) => VM_FILES[f]).join(', ')} présent(s), mais « vm » absent du manifeste : vérification VM non activée (ajouter "vm": true au TP, ou supprimer les fichiers)`);
+    return;
+  }
+  if (!found.length) warn(a.dir, 'vérification VM sans vm-verifications.txt, vm-attendues.txt ni vm-script.sh : seules la trace des commandes et l\'identité de la VM seront confrontées au rapport');
+
+  // Vérifications d'état : [libellé] / cmd: / attendu: (une erreur ici fait refuser la création par le pont)
+  let checks = 0;
+  if (texts.vmchecks !== undefined) {
+    const where = p(VM_FILES.vmchecks);
+    let current = null;
+    const close = () => {
+      if (!current) return;
+      if (!current.cmd) err(where, `ligne ${current.line} : le bloc [${current.id}] n'a pas de « cmd: »`);
+      else if (++checks > VM_LIMITS.checks) err(where, `ligne ${current.line} : plus de ${VM_LIMITS.checks} vérifications`);
+      current = null;
+    };
+    texts.vmchecks.split('\n').forEach((raw, i) => {
+      const line = raw.trim();
+      const num = i + 1;
+      if (!line || line.startsWith('#')) return;
+      const label = /^\[(.+)\]$/.exec(line);
+      if (label) {
+        close();
+        current = { id: label[1].trim(), cmd: '', line: num };
+        if (Buffer.byteLength(current.id) > VM_LIMITS.label - 4) warn(where, `ligne ${num} : libellé de plus de ${VM_LIMITS.label - 4} octets, coupé dans la VM`);
+        return;
+      }
+      const kv = /^(cmd|commande|attendu|expect)\s*:\s?(.*)$/i.exec(line);
+      if (!kv) return err(where, `ligne ${num} : « ${line.slice(0, 60)} » n'est ni un [libellé], ni « cmd: », ni « attendu: »`);
+      if (!current) return err(where, `ligne ${num} : « ${kv[1]}: » doit suivre un [libellé]`);
+      const key = kv[1].toLowerCase();
+      const value = kv[2].trim();
+      if (key === 'cmd' || key === 'commande') {
+        if (!value) err(where, `ligne ${num} : commande vide`);
+        else if (Buffer.byteLength(value) > VM_LIMITS.cmd) err(where, `ligne ${num} : commande de plus de ${VM_LIMITS.cmd} caractères`);
+        else if (current.cmd) err(where, `ligne ${num} : une seule commande par bloc (enchaîner avec ; ou &&)`);
+        else {
+          current.cmd = value;
+          const hit = vmMutating(value);
+          if (hit) warn(where, `[${current.id}] : « ${hit} » modifie peut-être la VM (commande lancée en root dans la VM de l'élève) ; une vérification doit être en lecture seule`);
+        }
+        return;
+      }
+      const neg = value.startsWith('!');
+      const body = neg ? value.slice(1).trim() : value;
+      if (!body) return err(where, `ligne ${num} : condition « attendu: » vide`);
+      if (/^exit\s*:/i.test(body)) {
+        if (!/^exit\s*:\s*-?\d+$/i.test(body)) err(where, `ligne ${num} : « ${body} » : exit:N attendu (code de sortie entier)`);
+      } else if (/^re:/i.test(body)) {
+        const re = body.slice(3).trim();
+        const problem = re ? vmRegexProblem(re) : 'vide';
+        if (!re) err(where, `ligne ${num} : expression régulière vide`);
+        else if (problem) warn(where, `ligne ${num} : expression régulière refusée par JavaScript (${problem}) ; vérifier qu'elle est valide en PCRE, sinon le pont refuse la création`);
+      } else if (body.toLowerCase() === 'active') {
+        err(where, `ligne ${num} : « attendu: ${value} » ${neg ? 'échoue toujours' : 'réussit aussi sur un service arrêté'} (« inactive » contient « active ») ; écrire « attendu: ${neg ? '!' : ''}re:^active$ » ou « attendu: ${neg ? '!' : ''}exit:0 » (ufw : « Status: active »)`);
+      }
+    });
+    close();
+  }
+
+  // Traces attendues dans l'historique : une par ligne, fragment de commande ou re:regex
+  let expected = 0;
+  if (texts.vmexpected !== undefined) {
+    const where = p(VM_FILES.vmexpected);
+    texts.vmexpected.split('\n').forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) return;
+      if (++expected > VM_LIMITS.expected) return err(where, `ligne ${i + 1} : plus de ${VM_LIMITS.expected} traces attendues`);
+      if (/^re:/i.test(line)) {
+        const re = line.slice(3).trim();
+        if (!re) err(where, `ligne ${i + 1} : expression régulière vide`);
+        else if (vmRegexProblem(re)) warn(where, `ligne ${i + 1} : expression régulière refusée par JavaScript (${vmRegexProblem(re)}) ; vérifier qu'elle est valide en PCRE`);
+      }
+    });
+  }
+
+  // Script d'analyse : bash lancé en root, après les fonctions ok, ko, info et check
+  let scriptBytes = 0;
+  if (texts.vmscript !== undefined && texts.vmscript.trim()) {
+    const where = p(VM_FILES.vmscript);
+    scriptBytes = Buffer.byteLength(texts.vmscript);
+    if (scriptBytes > VM_LIMITS.script) err(where, `${scriptBytes} octets : ${VM_LIMITS.script} au plus (alléger, ou passer des contrôles en vérifications d'état)`);
+    if (!/(^|[\s;&|(])(ok|ko|info|check)\s/m.test(texts.vmscript)) warn(where, 'le script n\'appelle ni ok, ni ko, ni info, ni check : sa sortie est transmise telle quelle à l\'IA, sans point réussi ni échoué');
+    let hits = 0;
+    texts.vmscript.split('\n').forEach((raw, i) => {
+      const line = raw.trim();
+      if (!line || line.startsWith('#')) return;
+      const hit = vmMutating(line);
+      if (hit && hits++ < 3) warn(where, `ligne ${i + 1} : « ${hit} » modifie peut-être la VM (script lancé en root dans la VM de l'élève) ; préférer des commandes en lecture seule`);
+    });
+  }
+  info(a.dir, `vérification VM : ${checks} vérification(s) d'état, ${expected} trace(s) attendue(s), script ${scriptBytes ? `de ${scriptBytes} octets` : 'absent'} ; à activer dans le cours (local_proxmoxvm) par un gestionnaire`);
+}
+
+for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSync(file(x.dir)))) {
+  checkVm(a, (n) => path.join(a.dir, n));
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -7,19 +7,22 @@ defined('MOODLE_INTERNAL') || die();
  * Réglages des plugins de l'établissement qui ne passent pas par le
  * formulaire de l'activité :
  *   - activité surveillée (local_classhours) : condition « supervised », code
- *     de séance, mode examen, date prévue ;
+ *     de séance, mode examen, pas de rattrapage, date prévue ;
  *   - activités à achever d'abord (cœur de Moodle, condition « achèvement d'activité ») : le TP
  *     bonus n'ouvre qu'à ceux qui ont rendu les TP évalués de la séance ;
  *   - durée minimale attendue (local_attemptcheck) ;
- *   - Avancement (block_avancementlapro) : suivi du cours, date de rendu.
+ *   - Avancement (block_avancementlapro) : suivi du cours, date de rendu ;
+ *   - vérification VM de la Correction IA (assignfeedback_ai 2.3.0) : seules ses colonnes
+ *     sont réécrites, après contrôle (vm_settings) ; une erreur de lecture refuse tout.
  * Chaque plugin est optionnel : absent, son réglage est ignoré avec un avertissement.
  */
 class extras_writer {
 
     /**
      * @param int   $cmid   activité brouillon du pont
-     * @param array $extras {supervised?: {planned, sessioncode, exammode}, requires?: [cmid, …],
-     *                       minduration?: secondes, avancement?: {duedate}}
+     * @param array $extras {supervised?: {planned, sessioncode, exammode, nocatchup?}, requires?: [cmid, …],
+     *                       minduration?: secondes, avancement?: {duedate},
+     *                       vm?: {vmcheck, vmwindow, vmchecks, vmexpected, vmscript}}
      * @param bool  $dryrun
      * @return array
      */
@@ -30,9 +33,21 @@ class extras_writer {
         $done = array();
         $warnings = array();
 
+        // En premier : c'est le réglage le plus exposé aux erreurs de saisie, et une erreur
+        // doit tout refuser avant qu'un autre réglage soit écrit.
+        if (isset($extras['vm'])) {
+            if (!is_array($extras['vm'])) {
+                throw new \moodle_exception('error_vmsettings', 'local_aibridge', '',
+                    '« vm » doit être un objet {vmcheck, vmwindow, vmchecks, vmexpected, vmscript}.');
+            }
+            $done['vm'] = vm_settings::apply_to_draft($cm, $extras['vm'], $dryrun, $warnings);
+        }
+
         if (isset($extras['supervised'])) {
             $options = (array)$extras['supervised'];
             $planned = dates::parse($options['planned'] ?? 0, 'supervised.planned');
+            // Absent : le réglage « Pas de rattrapage » de l'activité est gardé tel quel.
+            $nocatchup = array_key_exists('nocatchup', $options) ? !empty($options['nocatchup']) : null;
             if (!class_exists('\local_classhours\gate') || !class_exists('\local_classhours\plan')) {
                 $warnings[] = 'Activité surveillée demandée, mais local_classhours n\'est pas installé.';
             } else if (!\local_classhours\availability_json::condition_enabled('supervised')) {
@@ -45,12 +60,15 @@ class extras_writer {
                             \local_classhours\gate::add_supervised($json));
                     }
                     \local_classhours\plan::save_options($courseid, $cmid, !empty($options['sessioncode']),
-                        !empty($options['exammode']));
+                        !empty($options['exammode']), $nocatchup);
                     \local_classhours\plan::save_dates($courseid, $cmid, $planned ? array(0 => $planned) : array());
                     \local_classhours\availability_json::rebuild($courseid);
                 }
                 $done['supervised'] = array('sessioncode' => !empty($options['sessioncode']),
                     'exammode' => !empty($options['exammode']), 'planned' => $planned ? date('c', $planned) : null);
+                if ($nocatchup !== null) {
+                    $done['supervised']['nocatchup'] = $nocatchup;
+                }
             }
         }
 

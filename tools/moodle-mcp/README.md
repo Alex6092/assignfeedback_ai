@@ -21,7 +21,7 @@ passe de test sont masqués. Chaque appel est inscrit au journal du pont, dans M
 | `moodle_site_info` | Version de Moodle, plugins du projet et leur version, réglages utiles, thème et classes CSS des parcours, état du pont. À appeler en premier. |
 | `moodle_list_courses` | Cours lisibles par le pont, avec filtre texte. |
 | `moodle_get_course` | Réglages du cours, heures de cours, groupes, blocs, plan (sections et activités) avec le résumé des extensions de chaque activité. |
-| `moodle_get_module` | Détail complet d'une activité : instance, note, achèvement, accès, contenu (pages de leçon, structure du test, plugins du devoir, grille…), extensions. |
+| `moodle_get_module` | Détail complet d'une activité : instance, note, achèvement, accès, contenu (pages de leçon, structure du test, plugins du devoir, grille…), extensions. Correction IA avec vérification VM : champs `vmcheck`, `vmwindow`, `vmchecks`, `vmexpected`, `vmscript` dans `config`, et leur lecture par le plugin dans `vm` (nombre de vérifications, de traces attendues, taille du script, erreurs, `local_proxmoxvm` présent, cours activé). |
 | `moodle_get_questions` | Banques, catégories, questions, export Moodle XML (options IA comprises, sans clé). |
 | `moodle_get_efe_competences` | Référentiel EFE (N1, N2, N3) proposé par `local_efenotes`. |
 | `moodle_snapshot_course` | Écrit tout un cours sur le disque (plan `README.md`, JSON, HTML bruts, XML, SCSS du thème) pour le comparer aux fichiers sources d'un parcours. |
@@ -38,12 +38,12 @@ Outils d'écriture, proposés seulement avec `MOODLE_MCP_READONLY=0` (et refusé
 |---|---|
 | `moodle_create_course` | Cours masqué dans une catégorie bac à sable. |
 | `moodle_upsert_section` | Section créée si elle manque (masquée), nom et résumé (`summary_file` : un fichier HTML). |
-| `moodle_create_module` | Activité masquée : `settings` = champs du formulaire Moodle de l'activité ; `settings_files` lit un champ dans un fichier (HTML du skill : contenu entre les marqueurs). |
+| `moodle_create_module` | Activité masquée : `settings` = champs du formulaire Moodle de l'activité ; `settings_files` lit un champ dans un fichier (HTML du skill : contenu entre les marqueurs). Champs `assignfeedback_ai_vm*` d'un devoir contrôlés par le pont (0.5.0) : une erreur de lecture refuse la création, simulation comprise. |
 | `moodle_set_lesson_pages` | Pages d'une leçon depuis `lecon.html` (un bloc entre marqueurs = une page, titre = `<h1>`), avec les images qu'elles citent en relatif (`images/…` : PNG, JPG, GIF, SVG ; 2 Mo par image, 4 Mo par leçon ; pont 0.3.3 au moins). |
 | `moodle_import_questions` | Fichier Moodle XML → catégorie de la banque du cours (`split_ai` : questions IA dans « <catégorie> — IA »). |
 | `moodle_set_quiz_layout` | Questions d'un test vide : fixes par idnumber, ou tirées au hasard dans une catégorie. |
-| `moodle_set_module_extras` | Activité surveillée, activités à achever d'abord (`requires`), durée minimale, Avancement. |
-| `moodle_deploy_module` | Déploie tout un module du skill depuis `module.deploy.json` (réglages de chaque rôle dans `src/roles.js`, images de la leçon comprises, liens `@@CM:clé@@` et `@@CM:cmid@@` remplacés par l'URL des activités), relit et renvoie les écarts. |
+| `moodle_set_module_extras` | Activité surveillée, activités à achever d'abord (`requires`), durée minimale, Avancement, vérification VM d'un devoir (`vm`, `vm_files` ; champs absents gardés ; pont 0.5.0). |
+| `moodle_deploy_module` | Déploie tout un module du skill depuis `module.deploy.json` (réglages de chaque rôle dans `src/roles.js`, images de la leçon comprises, liens `@@CM:clé@@` et `@@CM:cmid@@` remplacés par l'URL des activités ; TP avec `vm` : fichiers `vm-verifications.txt`, `vm-attendues.txt`, `vm-script.sh` de son dossier), relit et renvoie les écarts. |
 | `moodle_delete_draft` | Supprime un brouillon du pont encore masqué (activité, section vide, cours), ou une catégorie de questions du pont dont les questions ne servent plus (`questioncategory`, pont 0.3.4 au moins). |
 
 Tous acceptent `dry_run: true` : Moodle vérifie tout et renvoie ce qu'il ferait, sans rien écrire.

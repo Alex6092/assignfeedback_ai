@@ -38,6 +38,7 @@ compétences).
 - [Heures de cours — activités accessibles seulement en classe](#heures-de-cours--activités-accessibles-seulement-en-classe)
 - [Activités surveillées — ouvertes par l'enseignant, en classe](#activités-surveillées--ouvertes-par-lenseignant-en-classe)
 - [Contrôle des tentatives — hors créneau et tentatives suspectes](#contrôle-des-tentatives--hors-créneau-et-tentatives-suspectes)
+- [Vérification VM — confronter le rapport de TP à la VM de cours](#vérification-vm--confronter-le-rapport-de-tp-à-la-vm-de-cours)
 - [Pont IA — Claude Code et Codex lisent Moodle](#pont-ia--claude-code-et-codex-lisent-moodle)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Feuille de route](#feuille-de-route)
@@ -246,6 +247,8 @@ consulte dans l'administration du load balancer.
    ReportLab. Une copie signalée reçoit au maximum « Maîtrise fragile » (49/100) dans
    la correction IA. Les résultats déjà dans la bande « Maîtrise fragile » ou
    « Maîtrise insuffisante » conservent leur score.
+   Avec la [vérification VM](#vérification-vm--confronter-le-rapport-de-tp-à-la-vm-de-cours),
+   la VM de cours de l'élève est d'abord inspectée, et le rapport est confronté à ce qu'elle contient.
 3. Le load balancer génère le feedback quand un serveur IA est libre et le renvoie par
    callback.
 4. Le feedback structuré est enregistré et **publié automatiquement** à l'étudiant ;
@@ -1297,6 +1300,194 @@ lien vers le rapport. Réglage *Notifier les enseignants* pour la couper.
   grossièrement.
 - Le mode de groupe du cours n'est pas appliqué au rapport : un enseignant qui peut le
   consulter voit tous les élèves.
+
+---
+
+## Vérification VM — confronter le rapport de TP à la VM de cours
+
+Pour les TP faits sur une VM (parcours SécuVM), la Correction IA peut confronter le rapport de
+l'élève à **sa VM de cours** (`local_proxmoxvm`, une VM par élève et par cours) : ce qui y a
+réellement été tapé, et l'état réel de la VM (service installé et configuré, ports en écoute,
+pare-feu, routage…). Elle repère ainsi le rapport copié du cours ou généré par une IA, et les
+captures prises sur une autre machine.
+
+> Une étape du rapport que la VM ne confirme pas est **non prouvée**. Ce n'est pas une preuve
+> de fraude. Les élèves sont root sur leur VM : un élève déterminé peut falsifier la trace.
+
+### Prérequis
+
+- `local_proxmoxvm` **0.7.0** ou ultérieur, avec :
+  - la **vérification des TP activée dans le cours** (page des VM de cours, réservée aux
+    gestionnaires) ;
+  - le **kit de traçabilité** installé dans les VM ;
+  - le rôle Proxmox qui autorise l'agent invité.
+  Voir les sections « Vérification des TP » et « Verrouillage des VM de cours » de son README.
+- Sans ce plugin, les réglages n'apparaissent pas et la correction ne change pas.
+- L'avertissement affiché aux élèves demande **Moodle 4.4+**.
+
+### Réglages du devoir (section Feedback IA)
+
+| Réglage | Rôle |
+|---|---|
+| **Vérifier la VM de cours de l'élève** | Active la vérification. Proposé seulement si le cours l'autorise, ou si le devoir l'a déjà. |
+| **Activité lue** | Heures lues avant la remise. 0 : depuis l'ouverture du devoir, ou 7 jours sans date d'ouverture. La VM sert à plusieurs TP : limitez la période au TP. |
+| **Vérifications d'état** | Commandes exécutées dans la VM, en root, avec leur résultat attendu. |
+| **Commandes attendues** | Une par ligne : un fragment de commande, ou `re:` suivi d'une regex. On indique celles retrouvées dans l'historique. |
+| **Script d'analyse** | Script bash complet exécuté en root dans la VM, avant les vérifications, pour une analyse plus fine (voir plus bas). |
+
+Les vérifications d'état s'écrivent **une par bloc** :
+
+```
+[Pare-feu]
+cmd: ufw status verbose
+attendu: Status: active
+attendu: !23/tcp
+
+[Port 443 en écoute]
+cmd: ss -tlnp
+attendu: re::443\b
+
+[Routage]
+cmd: sysctl -n net.ipv4.ip_forward; ip route
+```
+
+- **Format d'un bloc** :
+  - un libellé entre crochets ;
+  - la commande, sur une ligne `cmd:` ;
+  - zéro, un ou plusieurs `attendu:`, qui doivent tous être vrais.
+- **Formes d'un attendu** :
+  - texte simple : la sortie le contient (casse et espaces ignorés). Attention, « active » est
+    aussi dans « inactive » : écrivez alors `re:^active$` ou `exit:0` ;
+  - `re:` : une regex ;
+  - `exit:N` : le code de sortie ;
+  - `!` devant : inverse la condition.
+- **Sans attendu**, la sortie est seulement transmise à l'IA, pour information.
+- **Exécution** : `bash` sans profil, 15 s au plus par commande, 30 blocs au plus.
+- **Erreurs** : les lignes non comprises sont signalées dans le formulaire et sur la page de
+  gestion.
+
+Le **script d'analyse** sert quand une commande seule ne suffit pas : boucles, conditions,
+lecture de plusieurs fichiers. Il dispose de quatre fonctions :
+
+| Fonction | Effet |
+|---|---|
+| `ok "libellé" ["détail"]` | point réussi |
+| `ko "libellé" ["détail"]` | point échoué |
+| `info "libellé" "texte"` | information pour l'IA |
+| `check "libellé" commande` | réussi si la commande renvoie 0 ; sa sortie devient le détail. Entre guillemets, la commande peut contenir des tubes et des `&&`. |
+
+```bash
+check "fail2ban actif" systemctl is-active --quiet fail2ban
+
+v=$(sshd -T 2>/dev/null | awk '/^permitrootlogin/ {print $2}')
+[ "$v" = "no" ] && ok "Root SSH interdit" || ko "Root SSH interdit" "permitrootlogin $v"
+
+for port in 22 80 443; do
+  ss -tln | grep -q ":$port " && ok "Port $port en écoute" || ko "Port $port en écoute"
+done
+
+info "Règles UFW" "$(ufw status numbered)"
+echo "--- Routes ---"; ip route
+```
+
+- **Résultats** : chaque `ok`, `ko` ou `info` devient une ligne du panneau enseignant. Les `ok`
+  et `ko` comptent comme des vérifications, pour le badge comme pour l'IA. Le reste de la
+  sortie est transmis à l'IA tel quel.
+- **Limites** : 12 000 octets de script, 60 s d'exécution, 32 Ko de sortie lus. Le script passe
+  avant les vérifications, hors de leur budget de temps.
+- **Prérequis** : `local_proxmoxvm` à jour (version 2026120701). Une version plus ancienne ignore
+  le script, qui apparaît alors « non exécuté ».
+
+### Déroulement
+
+1. **À la remise**, la ligne passe à « Inspection de la VM en cours » et une tâche ad hoc
+   appelle `local_proxmoxvm`. Celui-ci :
+   - allume la VM si elle est éteinte, l'élève restant fermé, console comprise ;
+   - lit la trace et exécute les vérifications par l'agent invité ;
+   - rééteint la VM.
+   L'activité lue va du début de la période à 5 minutes après la remise.
+2. **Pas de créneau de réveil libre** : nouvel essai chaque minute, pendant 2 h. Après 3 h sans
+   preuve, la correction part sans elle (statut « non terminée à temps »).
+3. **Preuve figée.** La preuve est enregistrée avec la remise :
+   - les relances de la page de gestion la **réutilisent** ;
+   - **Revérifier la VM** (un élève, ou tous) inspecte la VM maintenant, puis relance la
+     correction ;
+   - une nouvelle remise déclenche une nouvelle inspection.
+
+### Effet sur la correction
+
+- **Comparaison déterministe**, faite avant l'IA, sur le texte du rapport (OCR compris) :
+  - commandes citées (invites `user@hôte:~$`, lignes `$` ou `#`, lignes de commande) cherchées
+    dans l'historique : retrouvée, proche, seulement dans l'historique non horodaté, ou absente ;
+  - commandes attendues ;
+  - vérifications réussies ou échouées ;
+  - écarts d'identité : invite d'une autre machine, compte absent de la VM, IP de la VM absente
+    du rapport ;
+  - profil d'activité ;
+  - indicateurs : kit absent, historique désactivé, journal non persistant…
+- **Le prompt** reçoit deux blocs de données (trace, vérifications) et une consigne :
+  - une étape non confirmée par la trace, ou une configuration contredite par une vérification
+    échouée, est **non prouvée et pèse sur la note** ;
+  - une capture prise sur une autre machine n'est pas une preuve de l'élève ;
+  - les tests menés depuis une autre machine ne sont pas pénalisés ;
+  - si la VM n'a pas pu être inspectée, le verdict est « indéterminé », **sans pénalité** ;
+  - le feedback de l'élève reste factuel ; un soupçon va dans le signalement.
+- **La réponse** de l'IA comporte `verification_vm` : verdict concordant, partiel, discordant
+  ou indéterminé, commentaire, éléments non prouvés. Les devoirs sans vérification VM gardent
+  exactement le schéma précédent.
+
+### Ce que voient l'enseignant et l'élève
+
+- **Grille de notation** : badge `VM…` pendant l'inspection, `VM ?` si la VM n'a pas pu être
+  inspectée, sinon `VM 3/4` (vérifications réussies), coloré selon le verdict de l'IA. Le
+  survol donne les commandes du rapport retrouvées.
+- **Panneau « Vérification de la VM de cours »**, sous le feedback :
+  - statut, date, période, VM démarrée ou non ;
+  - verdict de l'IA et éléments non prouvés ;
+  - écarts d'identité ;
+  - vérifications avec leur sortie ;
+  - commandes citées et attendues ;
+  - chronologie ;
+  - lien vers l'inspection complète dans `local_proxmoxvm`.
+- **Page de gestion** : colonne « VM de cours » et boutons « Revérifier ».
+- **Élève** : ni badge, ni panneau, ni `verification_vm`. La page du devoir l'avertit que ses
+  commandes sont enregistrées et que l'état de sa VM est vérifié à la correction. Sur les VM de
+  cours, snapshots et réinitialisation lui sont retirés.
+
+### Sauvegarde et données
+
+- Les réglages suivent la duplication, la sauvegarde et la restauration du devoir. La preuve
+  figée suit les données utilisateur.
+- La preuve est stockée dans `assignfeedback_ai_grade.vmtrace`. Chaque inspection est aussi
+  journalisée par `local_proxmoxvm`, avec une purge réglable.
+
+### Limites connues
+
+- Élèves root : la trace et la sortie des vérifications peuvent être falsifiées. Une trace vide
+  face à un rapport complet est signalée.
+- Les vérifications tournent **en root** dans les VM : écrivez des commandes en lecture seule.
+  Seuls les cours activés par un gestionnaire les exécutent.
+- Pendant un réveil, la VM est joignable sur le réseau quelques minutes.
+- L'état vérifié est celui de la remise, pas celui de la date limite.
+- La reconnaissance des commandes du rapport est heuristique. Une commande visible seulement
+  dans une image n'est comparée que si l'OCR l'a extraite.
+- Le prompt grossit de quelques milliers de jetons.
+- `assignfeedback_ai` ne déclare pas encore de fournisseur de vie privée : ni export ni
+  effacement RGPD automatiques de ses données.
+
+### Déploiement par le pont et le skill
+
+- `local_aibridge` 0.5.0 lit les champs (`moodle_get_module` : `config.vm*`, et leur lecture par le
+  plugin dans `vm` : vérifications, traces attendues, taille du script, erreurs, cours activé) et les
+  **contrôle avant toute écriture**, simulation comprise : une erreur de lecture refuse la création,
+  alors que le formulaire se contente de l'ignorer. Il signale aussi le piège « active » ⊂
+  « inactive » et les commandes qui modifieraient la VM. `moodle_set_module_extras` (clé `vm`)
+  corrige la vérification d'un brouillon sans le recréer.
+- Le skill « moodle-ciel » décrit les formats, des modèles SécuVM et les pièges
+  ([`references/verification-vm.md`](skills/moodle-ciel/references/verification-vm.md)). Un TP
+  porte `"vm": true` (ou `{ "window_hours": 4 }`) dans son manifeste, et ses fichiers
+  `vm-verifications.txt`, `vm-attendues.txt`, `vm-script.sh` ; `make-tpe.mjs` les génère et
+  `check-module.mjs` les contrôle.
 
 ---
 

@@ -88,6 +88,26 @@ test('moodle_create_module envoie les réglages en JSON, champs lus dans les fic
   });
 });
 
+test('moodle_set_module_extras : vérification VM, champs lus dans les fichiers (fins de ligne Unix)', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'moodle-mcp-vm-'));
+  const script = path.join(dir, 'vm-script.sh');
+  await fs.writeFile(script, '﻿check "sshd valide" sshd -t\r\nok "fin"\r\n\r\n');
+  const { client, calls } = await connect({ readonly: false });
+  const result = await client.callTool({
+    name: 'moodle_set_module_extras',
+    arguments: {
+      cmid: 3001, avancement: false, dry_run: true,
+      vm: { vmcheck: true, vmwindow: 24, vmchecks: '[a]\ncmd: true' },
+      vm_files: { vmscript: script },
+    },
+  });
+  assert.ok(!result.isError, result.content?.[0]?.text);
+  assert.equal(calls[0].fn, 'local_aibridge_set_module_extras');
+  assert.deepEqual(JSON.parse(calls[0].params.extras), {
+    vm: { vmcheck: 1, vmwindow: 24, vmchecks: '[a]\ncmd: true', vmscript: 'check "sshd valide" sshd -t\nok "fin"' },
+  });
+});
+
 test('moodle_create_course convertit la date de début en horodatage', async () => {
   const { client, calls } = await connect({ readonly: false });
   await client.callTool({

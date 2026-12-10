@@ -115,6 +115,31 @@ function efe(activity, manifest) {
 
 const WEBSEARCH = { none: 0, web: 1, material: 2 };
 
+/**
+ * Vérification VM de la Correction IA (assignfeedback_ai 2.3.0, local_proxmoxvm 0.7.0) : fichiers facultatifs
+ * du dossier du TP, chacun pour un champ du devoir.
+ */
+export const VM_FILES = {
+  vmchecks: 'vm-verifications.txt',
+  vmexpected: 'vm-attendues.txt',
+  vmscript: 'vm-script.sh',
+};
+
+/**
+ * Champs de la vérification VM : « vm » vaut true, ou { "window_hours": N } (trace des N dernières heures ;
+ * 0 ou absent : depuis l'ouverture des remises). Absent ou false : aucun champ VM n'est envoyé.
+ */
+function vm(activity) {
+  if (!activity.vm) {
+    return {};
+  }
+  const window = activity.vm === true ? 0 : (activity.vm.window_hours ?? 0);
+  if (!Number.isInteger(window) || window < 0 || window > 8760) {
+    throw new Error(`${activity.key} : vm.window_hours doit être un nombre entier d'heures entre 0 et 8760.`);
+  }
+  return { assignfeedback_ai_vmcheck: 1, assignfeedback_ai_vmwindow: window };
+}
+
 /** TP : devoir avec Correction IA, Tuteur IA et EFE ; 2 tentatives, réouverture à la main. */
 function tp(activity, manifest) {
   const submission = activity.submission ?? { type: 'onlinetext' };
@@ -143,6 +168,7 @@ function tp(activity, manifest) {
     aichatenabled: 1, aichatincludeintro: 0, aichatincludebrief: 1,
     aichatwebsearch: WEBSEARCH[tutor.websearch] ?? 0,
     ...(tutor.sites ? { aichatwebsearchsites: tutor.sites.join('\n') } : {}),
+    ...vm(activity),
     ...efe(activity, manifest),
   };
 }
