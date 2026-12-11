@@ -1145,7 +1145,8 @@ Lien dans la navigation du cours.
 - **Choisir les activités surveillées** : une case par devoir ou test (ou toute activité qui
   porte déjà la condition). Cocher pose la condition, fermée ; décocher la retire et
   l'activité redevient libre. La condition s'ajoute aussi depuis la restriction d'accès d'une
-  activité.
+  activité. Une colonne **Pas de rattrapage** règle cette option pour toutes les activités
+  surveillées du cours en une fois (elle reste aussi dans les réglages de chaque activité).
 - **Historique** : les 20 dernières ouvertures.
 
 ### Code de séance, tiers-temps, mode examen

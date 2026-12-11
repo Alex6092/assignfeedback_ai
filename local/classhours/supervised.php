@@ -6,7 +6,8 @@
  *   - élèves à rattraper, avec « Ouvrir pour lui » ;
  *   - réglages de chaque activité : date prévue, code de séance, mode
  *     examen, pas de rattrapage, activités fermées pendant la séance ;
- *   - tiers-temps des élèves, choix des activités surveillées, historique ;
+ *   - tiers-temps des élèves, choix des activités surveillées (avec « Pas de
+ *     rattrapage », pour régler tout le cours d'un coup), historique ;
  *   - affichage en grand (vidéoprojecteur) : code, compte à rebours,
  *     compteurs (?display=cmid).
  *
@@ -186,6 +187,7 @@ if ($action !== '') {
         require_capability('local/classhours:manage', $context);
         $listed = optional_param_array('listed', array(), PARAM_INT);
         $wanted = optional_param_array('supervise', array(), PARAM_BOOL);
+        $nocatchup = optional_param_array('nocatchup', array(), PARAM_BOOL);
         $allcms = get_fast_modinfo($course)->get_cms();
         $canadd = availability_json::condition_enabled(gate::TYPE);
         $changed = false;
@@ -206,6 +208,16 @@ if ($action !== '') {
                 availability_json::store($courseid, $cmid, gate::remove_supervised($json));
                 gate::close($courseid, $cmid, null, (int)$USER->id, false);
                 $changed = true;
+            }
+            // Pas de rattrapage : seulement pour une activité qui est ou devient surveillée, et
+            // seulement s'il change (les autres options de l'activité sont gardées).
+            if ($want && ($has || $canadd)) {
+                $options = plan::options($courseid, $cmid);
+                $nocatch = !empty($nocatchup[$cmid]);
+                if ($nocatch !== !empty($options->nocatchup)) {
+                    plan::save_options($courseid, $cmid, !empty($options->sessioncode), !empty($options->exammode),
+                        $nocatch);
+                }
             }
         }
         if ($changed) {
@@ -549,7 +561,8 @@ if ($canmanage) {
     echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()));
     echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'action', 'value' => 'saveselection'));
     $table = new html_table();
-    $table->head = array(get_string('activity'), get_string('supervised_supervise', 'local_classhours'), '');
+    $table->head = array(get_string('activity'), get_string('supervised_supervise', 'local_classhours'),
+        get_string('option_nocatchup', 'local_classhours'), '');
     $table->attributes['class'] = 'generaltable';
     $listed = 0;
     foreach (get_fast_modinfo($course)->get_cms() as $cm) {
@@ -562,10 +575,16 @@ if ($canmanage) {
             continue;
         }
         $box = html_writer::empty_tag('input', array('type' => 'checkbox', 'name' => 'supervise[' . $cmid . ']',
-            'value' => 1, 'class' => 'form-check-input',
+            'value' => 1, 'class' => 'form-check-input', 'id' => 'supervise-' . $cmid,
             'aria-label' => get_string('supervised_supervise', 'local_classhours'))
             + ($has ? array('checked' => 'checked') : array())
             + (!$canadd && !$has ? array('disabled' => 'disabled') : array()));
+        // Grisée tant que l'activité n'est pas cochée « Surveillée » (script plus bas).
+        $nocatchbox = html_writer::empty_tag('input', array('type' => 'checkbox', 'name' => 'nocatchup[' . $cmid . ']',
+            'value' => 1, 'class' => 'form-check-input', 'data-nocatchup-for' => $cmid,
+            'aria-label' => get_string('option_nocatchup', 'local_classhours'))
+            + ($has && !empty(plan::options($courseid, $cmid)->nocatchup) ? array('checked' => 'checked') : array())
+            + (!$has ? array('disabled' => 'disabled') : array()));
         $notes = '';
         if (availability_json::has_root_condition($cm->availability)) {
             $notes = html_writer::span(get_string('menu', 'local_classhours'), 'badge bg-info text-dark');
@@ -574,10 +593,24 @@ if ($canmanage) {
             supervised_view::cm_link($cm)
                 . html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'listed[]', 'value' => $cmid)),
             $box,
+            $nocatchbox,
             $notes,
         );
         $listed++;
     }
+    // « Pas de rattrapage » suit la case « Surveillée » de sa ligne.
+    $PAGE->requires->js_amd_inline("
+        document.querySelectorAll('[data-nocatchup-for]').forEach(function(box) {
+            var supervise = document.getElementById('supervise-' + box.getAttribute('data-nocatchup-for'));
+            if (!supervise) {
+                return;
+            }
+            var sync = function() {
+                box.disabled = !supervise.checked;
+            };
+            supervise.addEventListener('change', sync);
+            sync();
+        });");
     if ($listed) {
         echo html_writer::table($table);
         echo html_writer::empty_tag('input', array('type' => 'submit', 'value' => get_string('savechanges'),
