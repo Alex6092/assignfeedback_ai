@@ -9,8 +9,14 @@ defined('MOODLE_INTERNAL') || die();
  * @param context $context
  */
 function local_aifeedback_extend_settings_navigation(settings_navigation $settingsnav, $context) {
-    global $DB, $PAGE;
-    if (!($context instanceof context_module) || empty($PAGE->cm) || $PAGE->cm->modname !== 'quiz') {
+    global $DB;
+    if (!($context instanceof context_module)) {
+        return;
+    }
+    // Pas de empty()/isset() sur $PAGE->cm : moodle_page l'expose par __get()
+    // sans __isset(), empty() y vaut donc toujours true.
+    $cm = $settingsnav->get_page()->cm;
+    if (!$cm || $cm->modname !== 'quiz' || (int)$cm->id !== (int)$context->instanceid) {
         return;
     }
     if (!has_capability('mod/quiz:grade', $context)) {
@@ -21,7 +27,7 @@ function local_aifeedback_extend_settings_navigation(settings_navigation $settin
           FROM {local_aifeedback_qgrading} g
           JOIN {question_attempts} qa ON qa.id = g.questionattemptid
           JOIN {quiz_attempts} qza ON qza.uniqueid = qa.questionusageid
-         WHERE qza.quiz = :quizid", array('quizid' => (int)$PAGE->cm->instance));
+         WHERE qza.quiz = :quizid", array('quizid' => (int)$cm->instance));
     if (!$hasgradings) {
         return;
     }
@@ -31,7 +37,7 @@ function local_aifeedback_extend_settings_navigation(settings_navigation $settin
     }
     $node->add(
         get_string('regrade_nav', 'local_aifeedback'),
-        new moodle_url('/local/aifeedback/regrade.php', array('cmid' => (int)$PAGE->cm->id)),
+        new moodle_url('/local/aifeedback/regrade.php', array('cmid' => (int)$cm->id)),
         navigation_node::TYPE_SETTING,
         null,
         'localaifeedbackregrade',
