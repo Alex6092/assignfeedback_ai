@@ -295,6 +295,12 @@ existants, et ceux créés par les Missions IA, restent en mode automatique.
 > génération ». En cas d'échec après plusieurs tentatives, la copie reste en
 > « à noter manuellement » côté enseignant.
 
+Pour refaire la correction d'un test déjà rendu (correctif, corrigé ou prompt modifié,
+serveur IA en panne), le menu du test propose **« Relancer la correction IA »**
+(`local/aifeedback/regrade.php`, droit `mod/quiz:grade`) : on choisit les questions,
+puis toutes les copies ou seulement les corrections en échec. Une note posée à la main
+sur ces questions est remplacée.
+
 ---
 
 ## Support de la vision (images)
@@ -1594,6 +1600,7 @@ local/aifeedback/                  Bibliothèque partagée
 ├── servers.php                    État du serveur IA (API du load balancer + jobs Moodle)
 ├── settings.php                   Tous les réglages globaux
 ├── retry.php                      Relance manuelle d'une correction IA
+├── regrade.php                    Relance de la correction IA de tout un test
 ├── tests/                         PHPUnit : signature, réponses et flux SSE, file de jobs
 └── version.php
 

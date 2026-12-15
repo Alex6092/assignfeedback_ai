@@ -173,6 +173,24 @@ $string['retry_confirm_body']   = 'Confirmer la relance de la correction IA pour
 $string['retry_confirm_button'] = 'Confirmer la relance';
 $string['retry_lasterror']      = 'Dernière erreur :';
 
+// Relance de la correction IA d'un test
+$string['regrade_nav']          = 'Relancer la correction IA';
+$string['regrade_pagetitle']    = 'Relancer la correction IA du test';
+$string['regrade_intro']        = 'Choisissez les questions corrigées par IA dont la correction doit être refaite. Chaque copie concernée est remise en file d\'attente sur le serveur IA ; sa nouvelle note et son nouveau commentaire remplacent les précédents dès que sa correction arrive, et la note du test est recalculée.';
+$string['regrade_warning']      = 'Une note ou un commentaire modifié à la main sur ces questions sera remplacé par la nouvelle correction IA.';
+$string['regrade_question']     = 'Question';
+$string['regrade_slot']         = 'Question {$a}';
+$string['regrade_generated']    = 'Corrigées';
+$string['regrade_failed']       = 'En échec';
+$string['regrade_pending']      = 'En cours';
+$string['regrade_scope']        = 'Copies à recorriger';
+$string['regrade_scope_all']    = 'Toutes les copies des questions choisies';
+$string['regrade_scope_failed'] = 'Seulement les corrections en échec';
+$string['regrade_submit']       = 'Relancer la correction';
+$string['regrade_none']         = 'Aucune question de ce test n\'a encore été corrigée par IA.';
+$string['regrade_noselection']  = 'Aucune question choisie : rien n\'a été relancé.';
+$string['regrade_queued']       = 'Corrections IA relancées : {$a}. Elles seront traitées sous peu.';
+
 // Correction des questions (base partagée quiz_grader / feedback_card)
 $string['emptyresponse']          = '(Aucune réponse fournie)';
 $string['questionattemptmissing'] = 'La tentative de question liée à ce job IA est introuvable.';
