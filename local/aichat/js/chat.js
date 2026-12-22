@@ -201,7 +201,7 @@
             body.appendChild(el('div', 'local-aichat-usertext', text));
         }
         renderAttachments(body, items);
-        scrollDown();
+        scrollDown(true); // message de l'élève : on revient en bas
         return body;
     }
 
@@ -234,9 +234,65 @@
         }
     }
 
-    function scrollDown() {
-        list.scrollTop = list.scrollHeight;
+    // Suivi du bas de la conversation : la réponse en cours défile tant que
+    // l'élève est en bas. S'il remonte pour relire, sa position n'est plus
+    // touchée jusqu'à ce qu'il revienne en bas, ou qu'il envoie un message.
+    var follow = true;
+    var lastTop = 0;
+    var lastHeight = 0;
+    var touchY = null;
+
+    function nearBottom() {
+        return list.scrollHeight - list.scrollTop - list.clientHeight < 24;
     }
+
+    function scrollDown(force) {
+        if (force) {
+            follow = true;
+        }
+        if (follow) {
+            list.scrollTop = list.scrollHeight;
+        }
+    }
+
+    // Intention de remonter repérée AVANT le défilement : sinon le fragment de
+    // texte suivant ramènerait en bas avant que l'événement scroll n'arrive.
+    list.addEventListener('wheel', function (event) {
+        if (event.deltaY < 0) {
+            follow = false;
+        }
+    }, {passive: true});
+    list.addEventListener('touchstart', function (event) {
+        touchY = event.touches.length ? event.touches[0].clientY : null;
+    }, {passive: true});
+    list.addEventListener('touchmove', function (event) {
+        if (touchY !== null && event.touches.length && event.touches[0].clientY > touchY + 2) {
+            follow = false; // le doigt descend : le contenu remonte
+        }
+    }, {passive: true});
+    list.addEventListener('pointerdown', function (event) {
+        if (event.target === list) {
+            follow = false; // prise de la barre de défilement
+        }
+    });
+    list.addEventListener('pointerup', function () {
+        if (nearBottom()) {
+            follow = true; // simple clic sur la barre, resté en bas
+        }
+    });
+    list.addEventListener('scroll', function () {
+        var top = list.scrollTop;
+        var height = list.scrollHeight;
+        if (top < lastTop - 2 && height >= lastHeight) {
+            follow = false;  // remontée (clavier, barre de défilement…)
+        } else if (top >= lastTop && nearBottom()) {
+            follow = true;   // revenu en bas : le suivi reprend
+        }
+        // Contenu raccourci (mise en forme finale de la réponse) : le navigateur
+        // a lui-même ramené la position, ce n'est pas une remontée de l'élève.
+        lastTop = top;
+        lastHeight = height;
+    }, {passive: true});
 
     function setStatus(text, kind) {
         if (!text) {
@@ -789,7 +845,7 @@
             (data.messages || []).forEach(renderMessage);
             showWelcome();
             setQuota(data.quota);
-            scrollDown();
+            scrollDown(true);
             // Une réponse était en cours (rechargement de page, autre onglet).
             if (data.busymessageid) {
                 currentMessageId = data.busymessageid;

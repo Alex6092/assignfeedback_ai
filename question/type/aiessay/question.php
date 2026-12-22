@@ -66,7 +66,15 @@ class qtype_aiessay_question extends question_with_responses {
 
     public function summarise_response(array $response) {
         $text = isset($response['answer']) ? (string)$response['answer'] : '';
-        return shorten_text(html_to_text($text, 0, false), 200);
+        // Texte brut gardé tel quel : html_to_text() et shorten_text() effacent
+        // ce qui suit ou contient un « < » (code, pseudo-code « a <- Lire() »…).
+        $text = \local_aifeedback\quiz_grader::response_to_text($text,
+            isset($response['answerformat']) ? $response['answerformat'] : null);
+        $text = trim(preg_replace('/\s+/u', ' ', $text));
+        if (core_text::strlen($text) > 200) {
+            $text = rtrim(core_text::substr($text, 0, 197)) . '...';
+        }
+        return $text;
     }
 
     public function un_summarise_response(string $summary) {

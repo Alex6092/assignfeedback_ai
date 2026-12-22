@@ -48,22 +48,8 @@ $PAGE->set_heading(get_string('retry_pagetitle', 'local_aifeedback'));
 // === Exécution (POST avec sesskey) ===
 if (data_submitted() && confirm_sesskey()) {
 
-    // Réinitialise la ligne pour une correction entièrement fraîche.
-    $row->status        = 'pending';
-    $row->attempts      = 0;
-    $row->error_message = null;
-    $row->aifeedback    = null;
-    $row->mark          = null;
-    $row->timemodified  = time();
-    $DB->update_record('local_aifeedback_qgrading', $row);
-
-    // Remise en file via le handler du composant propriétaire (une correction
-    // encore en cours au load balancer est remplacée).
-    $handlerclass = '\\' . $row->component . '\\job_handler';
-    if (class_exists($handlerclass)
-            && is_subclass_of($handlerclass, '\\local_aifeedback\\quiz_grader')) {
-        \local_aifeedback\jobs::restart((string)$row->component, (object)array('rowid' => (int)$row->id));
-    }
+    // Correction entièrement fraîche, remise en file par le handler du composant.
+    \local_aifeedback\quiz_grader::requeue($row);
 
     redirect(new moodle_url('/mod/quiz/review.php', array('attempt' => (int)$qza->id)),
         get_string('retry_queued', 'local_aifeedback'), null,

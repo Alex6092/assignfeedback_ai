@@ -136,6 +136,33 @@ abstract class quiz_grader implements \local_aifeedback\async_handler {
         return null;
     }
 
+    /**
+     * Relance une correction depuis zéro : la ligne repasse « pending » sans
+     * résultat ni note en cache (le modèle est rappelé), et le job est remis en
+     * file par le handler du composant (un job encore en cours au load balancer
+     * est remplacé).
+     *
+     * @param \stdClass $row ligne de {local_aifeedback_qgrading}
+     * @return bool false si le composant n'a plus de handler de correction
+     */
+    public static function requeue(\stdClass $row): bool {
+        global $DB;
+        $row->status        = 'pending';
+        $row->attempts      = 0;
+        $row->error_message = null;
+        $row->aifeedback    = null;
+        $row->mark          = null;
+        $row->timemodified  = time();
+        $DB->update_record(self::TABLE, $row);
+
+        $handlerclass = '\\' . $row->component . '\\job_handler';
+        if (!class_exists($handlerclass) || !is_subclass_of($handlerclass, '\\local_aifeedback\\quiz_grader')) {
+            return false;
+        }
+        \local_aifeedback\jobs::restart((string)$row->component, (object)array('rowid' => (int)$row->id));
+        return true;
+    }
+
     public function fail(\stdClass $payload, string $error, bool $permanent): ?int {
         global $DB;
         $rowid = isset($payload->rowid) ? (int)$payload->rowid : 0;
@@ -227,7 +254,8 @@ abstract class quiz_grader implements \local_aifeedback\async_handler {
 
         $response = $qa->get_last_qt_data();
         $answer   = isset($response['answer']) ? (string)$response['answer'] : '';
-        $answer   = trim(html_to_text($answer, 0, false));
+        $answer   = self::response_to_text($answer,
+            isset($response['answerformat']) ? $response['answerformat'] : null);
         if ($answer === '') {
             $answer = get_string('emptyresponse', 'local_aifeedback');
         }
@@ -246,6 +274,32 @@ abstract class quiz_grader implements \local_aifeedback\async_handler {
             array('role' => 'system', 'content' => $system),
             array('role' => 'user',   'content' => implode("\n\n", $parts)),
         );
+    }
+
+    /**
+     * Texte d'une réponse d'élève, tel qu'il l'a saisi.
+     *
+     * Seule une réponse venue de l'éditeur HTML est du HTML : l'éditeur y
+     * échappe les « < » tapés en &lt;, html_to_text() la convertit sans perte.
+     * Une réponse en texte brut (zone de texte simple, police à chasse fixe,
+     * réponse courte) n'a pas de format enregistré et reste telle quelle :
+     * html_to_text() appelle strip_tags(), qui prend chaque « < » pour le début
+     * d'une balise et efface tout ce qui suit (« a <- Lire() » devenait « a »,
+     * de même « if a<b », « #include <stdio.h> »…), et il écraserait aussi
+     * l'indentation du code.
+     *
+     * @param string $answer réponse enregistrée (qt var « answer »)
+     * @param mixed $format qt var « answerformat », null si absente (texte brut)
+     * @return string texte sans espaces de début ni de fin
+     */
+    public static function response_to_text(string $answer, $format): string {
+        if ($format === null || $format === '' || (int)$format === (int)FORMAT_PLAIN) {
+            return trim(str_replace(array("\r\n", "\r"), "\n", $answer));
+        }
+        if ((int)$format === (int)FORMAT_MARKDOWN) {
+            $answer = markdown_to_html($answer);
+        }
+        return trim(html_to_text($answer, 0, false));
     }
 
     /**

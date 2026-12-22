@@ -173,6 +173,24 @@ $string['retry_confirm_body']   = 'Confirm re-running the AI grading for this at
 $string['retry_confirm_button'] = 'Confirm re-run';
 $string['retry_lasterror']      = 'Last error:';
 
+// Re-run the AI grading of a quiz
+$string['regrade_nav']          = 'Re-run AI grading';
+$string['regrade_pagetitle']    = 'Re-run the AI grading of the quiz';
+$string['regrade_intro']        = 'Choose the AI-graded questions whose grading must be redone. Each affected attempt is re-queued on the AI server; its new mark and comment replace the previous ones as soon as its grading arrives, and the quiz grade is recomputed.';
+$string['regrade_warning']      = 'A mark or comment changed by hand on these questions will be replaced by the new AI grading.';
+$string['regrade_question']     = 'Question';
+$string['regrade_slot']         = 'Question {$a}';
+$string['regrade_generated']    = 'Graded';
+$string['regrade_failed']       = 'Failed';
+$string['regrade_pending']      = 'In progress';
+$string['regrade_scope']        = 'Attempts to regrade';
+$string['regrade_scope_all']    = 'All attempts of the chosen questions';
+$string['regrade_scope_failed'] = 'Only failed gradings';
+$string['regrade_submit']       = 'Re-run the grading';
+$string['regrade_none']         = 'No question of this quiz has been graded by AI yet.';
+$string['regrade_noselection']  = 'No question chosen: nothing was re-run.';
+$string['regrade_queued']       = 'AI gradings re-run: {$a}. They will be processed shortly.';
+
 // Question grading (shared quiz_grader / feedback_card base)
 $string['emptyresponse']          = '(No response provided)';
 $string['questionattemptmissing'] = 'The question attempt linked to this AI job cannot be found.';

@@ -275,6 +275,25 @@ pas reportée** : c'est l'enseignant qui la saisit.
 Le **report EFE** ne dépend pas de cette case : il suit l'attribution de la note,
 qu'elle vienne de l'IA ou de l'enseignant.
 
+#### Devoir noté avec une grille d'évaluation
+
+Quand le devoir utilise une **grille d'évaluation** Moodle (« rubric ») prête à l'emploi,
+l'IA choisit un niveau et rédige une remarque **pour chaque critère**. Moodle calcule la
+note à partir de la grille ; l'IA ne donne plus de score global.
+
+| Situation | Résultat |
+|---|---|
+| Case cochée | La grille est remplie et la note attribuée |
+| Case décochée | La grille est pré-remplie dans le formulaire de notation ; l'élève ne voit ni la grille ni la note avant l'enregistrement par l'enseignant |
+| PDF signalé comme produit par un générateur | Grille pré-remplie seulement, même si la case est cochée |
+| Grille déjà enregistrée par un enseignant | Elle est conservée ; la proposition de l'IA s'affiche à côté |
+| Critère manquant ou niveau inconnu dans la réponse de l'IA | Réponse refusée, correction relancée |
+
+Sur une grille pré-remplie, Moodle peut afficher « la définition de la grille a été
+modifiée » : ce message est sans objet ici, l'encart de l'IA le précise. Le **guide
+d'évaluation** (« marking guide ») n'est pas pris en charge : l'IA donne alors une note
+globale, comme sans grille.
+
 L'option suit le devoir à la duplication, la sauvegarde et la restauration. Les devoirs
 existants, et ceux créés par les Missions IA, restent en mode automatique.
 
@@ -294,6 +313,12 @@ existants, et ceux créés par les Missions IA, restent en mode automatique.
 > Tant que le job n'est pas traité, l'étudiant voit un message « feedback en cours de
 > génération ». En cas d'échec après plusieurs tentatives, la copie reste en
 > « à noter manuellement » côté enseignant.
+
+Pour refaire la correction d'un test déjà rendu (correctif, corrigé ou prompt modifié,
+serveur IA en panne), le menu du test propose **« Relancer la correction IA »**
+(`local/aifeedback/regrade.php`, droit `mod/quiz:grade`) : on choisit les questions,
+puis toutes les copies ou seulement les corrections en échec. Une note posée à la main
+sur ces questions est remplacée.
 
 ---
 
@@ -1594,6 +1619,7 @@ local/aifeedback/                  Bibliothèque partagée
 ├── servers.php                    État du serveur IA (API du load balancer + jobs Moodle)
 ├── settings.php                   Tous les réglages globaux
 ├── retry.php                      Relance manuelle d'une correction IA
+├── regrade.php                    Relance de la correction IA de tout un test
 ├── tests/                         PHPUnit : signature, réponses et flux SSE, file de jobs
 └── version.php
 

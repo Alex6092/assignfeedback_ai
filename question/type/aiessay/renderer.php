@@ -39,9 +39,18 @@ class qtype_aiessay_renderer extends qtype_renderer {
         $name    = $qa->get_qt_field_name('answer');
 
         if ($options->readonly) {
-            // À la review on affiche la réponse en lecture seule.
+            // À la review on affiche la réponse en lecture seule. Sans format
+            // enregistré, c'est du texte brut : l'afficher comme tel (FORMAT_MOODLE
+            // par défaut lirait « a<b » comme une balise), comme le voit la correction IA.
+            $class = 'qtype_aiessay_response readonly';
+            if ($format === null || $format === '') {
+                $format = FORMAT_PLAIN;
+                if ($question->responseformat === 'monospaced') {
+                    $class .= ' font-monospace';
+                }
+            }
             $html = $current !== null ? format_text($current, $format, array('context' => $options->context)) : '';
-            return html_writer::div($html, 'qtype_aiessay_response readonly');
+            return html_writer::div($html, $class);
         }
 
         if ($question->responseformat === 'editor' || $question->responseformat === 'editorfilepicker') {

@@ -30,11 +30,24 @@ $string['autograde_help']       = 'Ticked: the AI assesses the submission and it
 
 Unticked: the AI still assesses the submission and writes its feedback, but you enter the grade. The grade the AI proposes is shown to you in the grading interface without being applied. Students see the feedback (strengths, improvements, comments) but neither the level nor the score proposed by the AI: your grade is the one that counts.
 
+If the assignment is graded with a rubric (Advanced grading), the AI fills in the rubric: one level and one remark per criterion. Ticked, this rubric gives the grade. Unticked, it is filled in for you and you have to save it. A rubric you have filled in is never replaced.
+
 EFE reporting does not depend on this setting: it happens as soon as a grade is given, by the AI or by you.';
 $string['autograde_proposed']   = 'Grade proposed by the AI: {$a}. It is not applied automatically: enter the grade yourself.';
 $string['autograde_off']        = 'The grade is not applied automatically for this assignment: enter it yourself.';
 $string['autograde_off_badge']  = 'grade to enter';
 $string['verdict_by_teacher']   = 'Graded by your teacher';
+
+// === Moodle rubric filled in by the AI (2.4.0) ===
+$string['gridcriterion']        = 'Criterion';
+$string['gridlevel']            = 'Proposed level';
+$string['grid_badge']           = 'rubric to confirm';
+$string['grid_prefilled']       = 'The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees neither the rubric nor the grade. Moodle may say that the rubric definition was changed: ignore this message.';
+$string['grid_held']            = 'A submitted PDF comes from a known generator: the grade is not applied. The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Moodle may say that the rubric definition was changed: ignore this message.';
+$string['grid_kept']            = 'You have already filled in the rubric for this submission: it is kept. This is what the AI proposes, for information.';
+$string['grid_validated']       = 'A teacher has saved the rubric. This is what the AI had proposed: {$a}.';
+$string['gridmismatch']         = 'The AI\'s answer does not match the assignment\'s rubric (missing criterion, or rubric changed during the correction).';
+$string['gradenotsaved']        = 'Moodle refused the grade calculated from the rubric.';
 
 // === Vision ===
 $string['vision_heading']               = 'Vision (image reading)';
