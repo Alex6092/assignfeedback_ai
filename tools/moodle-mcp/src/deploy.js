@@ -619,7 +619,7 @@ async function verify(client, manifest, report, rubrics) {
         const expected = rubricLines(rubrics.get(activity.key).criteria);
         const actual = rubricLines(grading?.definition?.criteria);
         diff('critères de la grille', expected.length, actual.length);
-        // Sans report EFE, Moodle n'a nulle part où garder les compétences des critères.
+        // Sans clé « efe », Moodle n'a nulle part où garder les compétences des critères.
         const plain = (line) => (activity.efe ? line : line?.replace(/ \[[^\]]*\](?= \| |$)/, ''));
         expected.forEach((line, i) => diff(`grille, critère ${i + 1}`, plain(line), plain(actual[i])));
       }

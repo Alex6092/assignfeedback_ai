@@ -259,6 +259,8 @@ function registerWriteTools(server, client, safe) {
     description: 'Crée une activité MASQUÉE (page, label, url, lesson, quiz, assign) dans une section d\'un cours bac à '
       + 'sable. « settings » reçoit les champs du formulaire de l\'activité (noms des champs Moodle : attempts, delay1, '
       + 'duedate, assignsubmission_onlinetext_enabled, aichatenabled, efenotes_enabled, efenotes_competence...). '
+      + 'Compétences : efenotes_competence (codes EFE N2 ou N3), efenotes_enabled = 1 si la note est reportée dans EFE '
+      + '(« évaluée »), 0 sinon (« travaillée ») ; c\'est là que la Correction IA et le tuteur les lisent. '
       + 'Dates au format AAAA-MM-JJTHH:MM (heure de Paris) ; « grade »: {"scale": "Barème officiel"} pour un barème ; '
       + '« activity » pour les instructions d\'un devoir. « settings_files » lit un champ dans un fichier (HTML : '
       + 'contenu entre les marqueurs). Vérification VM de la Correction IA (devoir) : assignfeedback_ai_vmcheck, '

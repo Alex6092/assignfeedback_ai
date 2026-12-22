@@ -71,7 +71,7 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 
 | Champ | Valeur | Pourquoi |
 |---|---|---|
-| `intro` (description) | vide : le plugin EFE y ajoute le bloc « Compétence évaluée » | |
+| `intro` (description) | vide : le plugin EFE y ajoute le bloc « Compétence évaluée » (reportée) ou « Compétence travaillée » (sans report) | |
 | `activity` (Instructions de l'activité) | **la consigne élève** (HTML, `activityformat = 1`) | |
 | `alwaysshowdescription` | 0 | |
 | Remise | fichier PDF, 1 fichier (`assignsubmission_file`, `filetypeslist = .pdf`, `maxfilesubmissions = 1`), **ou** texte en ligne (`assignsubmission_onlinetext`) selon le livrable | |
