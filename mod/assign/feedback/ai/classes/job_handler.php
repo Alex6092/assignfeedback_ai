@@ -12,7 +12,7 @@ defined('MOODLE_INTERNAL') || die();
  * revient par callback et est appliqué par complete(). Un devoir configuré
  * sur une API externe est corrigé directement par celle-ci.
  */
-class job_handler implements \local_aifeedback\async_handler {
+class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\stuck_source {
 
     /** Nombre max de tentatives avant de basculer une ligne en status=failed. */
     const MAX_ATTEMPTS = 3;
@@ -85,6 +85,81 @@ class job_handler implements \local_aifeedback\async_handler {
             $out[] = (object)array('rowid' => (int)$id);
         }
         return $out;
+    }
+
+    // === Page « Corrections IA en échec » (stuck_source) ===================
+
+    public function stuck_rows(int $before, int $courseid = 0): array {
+        global $DB;
+        self::load_plugin_class();
+
+        // Seulement la dernière remise de l'élève, dans un devoir où la
+        // correction IA est toujours active. L'inspection d'une VM de cours a
+        // ses propres délais : elle n'est pas une attente anormale.
+        $rows = $DB->get_records_sql("
+            SELECT fb.id, fb.userid, fb.status, fb.error_message, fb.timemodified,
+                   cm.id AS cmid, cm.course AS courseid, ag.grade, ag.grader,
+                   a.id AS assignid, a.blindmarking, a.revealidentities
+              FROM {" . \assign_feedback_ai::TABLE_GRADE . "} fb
+              JOIN {assign_grades} ag ON ag.id = fb.grade
+              JOIN {assign} a ON a.id = fb.assignment
+              JOIN {assign_submission} s ON s.assignment = a.id AND s.userid = fb.userid
+                   AND s.attemptnumber = ag.attemptnumber AND s.latest = 1 AND s.status = :submitted
+              JOIN {course_modules} cm ON cm.instance = a.id
+              JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
+             WHERE (fb.status = :failed
+                    OR (fb.status = :pending AND fb.timemodified < :before
+                        AND (fb.vmstatus IS NULL OR fb.vmstatus <> :collecting)))
+               AND EXISTS (SELECT 1
+                             FROM {assign_plugin_config} pc
+                            WHERE pc.assignment = a.id AND pc.plugin = 'ai' AND pc.subtype = 'assignfeedback'
+                              AND pc.name = 'enabled' AND " . $DB->sql_compare_text('pc.value') . " = '1')"
+            . ($courseid ? ' AND cm.course = :courseid' : ''),
+            array(
+                'submitted'  => 'submitted',
+                'failed'     => \assign_feedback_ai::STATUS_FAILED,
+                'pending'    => \assign_feedback_ai::STATUS_PENDING,
+                'before'     => $before,
+                'collecting' => \assign_feedback_ai::VM_COLLECTING,
+            ) + ($courseid ? array('courseid' => $courseid) : array()));
+
+        $out = array();
+        foreach ($rows as $r) {
+            // Correction anonyme : ni le nom ni le lien ne révèlent l'élève.
+            $blind = $r->blindmarking && !$r->revealidentities;
+            $out[] = (object)array(
+                'id'       => (int)$r->id,
+                'cmid'     => (int)$r->cmid,
+                'courseid' => (int)$r->courseid,
+                'userid'   => (int)$r->userid,
+                'status'   => $r->status,
+                'error'    => (string)$r->error_message,
+                'since'    => (int)$r->timemodified,
+                'graded'   => $r->grade !== null && (float)$r->grade >= 0 && (int)$r->grader > 0,
+                'item'     => '',
+                'alias'    => $blind ? get_string('hiddenuser', 'assign')
+                    . \assign::get_uniqueid_for_user_static((int)$r->assignid, (int)$r->userid) : '',
+                'url'      => new \moodle_url('/mod/assign/view.php', array('id' => (int)$r->cmid)
+                    + ($blind ? array('action' => 'grading')
+                        : array('action' => 'grader', 'userid' => (int)$r->userid))),
+            );
+        }
+        return $out;
+    }
+
+    public function can_requeue(\context_module $context): bool {
+        return has_all_capabilities(array('mod/assign:grade', 'assignfeedback/ai:generate'), $context);
+    }
+
+    public function requeue_stuck(int $rowid): bool {
+        global $DB;
+        self::load_plugin_class();
+        $row = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => $rowid));
+        if (!$row) {
+            return false;
+        }
+        \assign_feedback_ai::enqueue_for_grade((int)$row->assignment, (int)$row->userid, (int)$row->grade, true);
+        return true;
     }
 
     /**

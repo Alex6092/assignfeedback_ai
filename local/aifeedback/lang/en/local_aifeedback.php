@@ -191,6 +191,30 @@ $string['regrade_none']         = 'No question of this quiz has been graded by A
 $string['regrade_noselection']  = 'No question chosen: nothing was re-run.';
 $string['regrade_queued']       = 'AI gradings re-run: {$a}. They will be processed shortly.';
 
+// "Failed AI corrections" page (failures.php, 2.3.0)
+$string['failures_page']          = 'Failed AI corrections';
+$string['failures_nav']           = 'Failed AI corrections ({$a})';
+$string['failures_intro']         = 'Work the AI could not correct, and work that has been waiting for more than an hour, in the activities you can grade. A relaunched correction starts from scratch with the current model; its grade is applied according to the activity settings.';
+$string['failures_allcourses']    = 'See all my courses';
+$string['failures_none']          = 'No failed or stuck AI correction.';
+$string['failures_work']          = 'Work';
+$string['failures_student']       = 'Student';
+$string['failures_cause']         = 'Problem';
+$string['failures_waiting']       = 'Waiting';
+$string['failures_details']       = 'Technical message';
+$string['failures_graded']        = 'A teacher has already graded this work: relaunching may replace that grade.';
+$string['failures_select']        = 'Relaunch {$a->student}, {$a->activity}';
+$string['failures_submit']        = 'Relaunch selected';
+$string['failures_noselection']   = 'No correction selected: nothing was relaunched.';
+$string['failures_partial']       = 'Corrections relaunched: {$a->queued}. Not relaunched: {$a->refused} (work not ready yet, or question type uninstalled).';
+$string['failures_noworker']      = 'No AI server is available for: {$a}. Relaunched corrections will keep waiting until this model is restored or redirected.';
+$string['failures_lbdown']        = 'The AI server (load balancer) does not respond: relaunched corrections will keep waiting.';
+$string['failures_cause_timeout'] = 'No AI server took the correction in time.';
+$string['failures_cause_filter']  = 'The model refused to answer (content filter).';
+$string['failures_cause_context'] = 'Work too long for the model used: relaunching only succeeds if the current model accepts more text.';
+$string['failures_cause_model']   = 'Model unknown to the AI server: check the chosen model before relaunching.';
+$string['failures_cause_json']    = 'Unreadable answer from the model.';
+
 // Question grading (shared quiz_grader / feedback_card base)
 $string['emptyresponse']          = '(No response provided)';
 $string['questionattemptmissing'] = 'The question attempt linked to this AI job cannot be found.';

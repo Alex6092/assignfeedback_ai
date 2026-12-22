@@ -198,4 +198,13 @@ if ($hassiteconfig) {
         new moodle_url('/local/aifeedback/servers.php'),
         'moodle/site:config'
     ));
+
+    // Corrections IA en échec, tous cours confondus. La page est aussi ouverte
+    // aux enseignants, depuis le menu de leurs cours.
+    $ADMIN->add('reports', new admin_externalpage(
+        'local_aifeedback_failures',
+        new lang_string('failures_page', 'local_aifeedback'),
+        new moodle_url('/local/aifeedback/failures.php'),
+        'moodle/site:config'
+    ));
 }
