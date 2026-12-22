@@ -30,11 +30,24 @@ $string['autograde_help']       = 'Coché : l\'IA évalue la remise et sa note e
 
 Décoché : l\'IA évalue toujours la remise et rédige son feedback, mais c\'est vous qui saisissez la note. La note proposée par l\'IA vous est affichée dans l\'interface de notation, sans être reportée. L\'élève voit le feedback (points forts, points à améliorer, commentaire), mais ni le niveau ni le score proposés par l\'IA : c\'est votre note qui fait foi.
 
+Si le devoir est noté avec une grille d\'évaluation (Notation avancée), l\'IA remplit la grille : un niveau et une remarque par critère. Coché, cette grille fait la note. Décoché, elle est pré-remplie et c\'est à vous de l\'enregistrer. Une grille que vous avez remplie n\'est jamais remplacée.
+
 Le report EFE ne dépend pas de ce réglage : il se fait dès qu\'une note est attribuée, par l\'IA ou par vous.';
 $string['autograde_proposed']   = 'Note proposée par l\'IA : {$a}. Elle n\'est pas reportée automatiquement : saisissez la note vous-même.';
 $string['autograde_off']        = 'La note n\'est pas reportée automatiquement pour ce devoir : saisissez-la vous-même.';
 $string['autograde_off_badge']  = 'note à saisir';
 $string['verdict_by_teacher']   = 'Note attribuée par ton enseignant';
+
+// === Grille d'évaluation Moodle remplie par l'IA (2.4.0) ===
+$string['gridcriterion']        = 'Critère';
+$string['gridlevel']            = 'Niveau proposé';
+$string['grid_badge']           = 'grille à valider';
+$string['grid_prefilled']       = 'L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille ni la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
+$string['grid_held']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
+$string['grid_kept']            = 'Vous avez déjà rempli la grille de cette copie : elle est conservée. Voici ce que l\'IA propose, à titre indicatif.';
+$string['grid_validated']       = 'La grille a été enregistrée par un enseignant. Voici ce que l\'IA avait proposé : {$a}.';
+$string['gridmismatch']         = 'La réponse de l\'IA ne correspond pas à la grille d\'évaluation du devoir (critère manquant, ou grille modifiée pendant la correction).';
+$string['gradenotsaved']        = 'Moodle a refusé la note calculée à partir de la grille d\'évaluation.';
 
 // === Vision ===
 $string['vision_heading']               = 'Vision (lecture d\'images)';

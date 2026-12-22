@@ -31,6 +31,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
     /** @var array assignid => bool, mode de notation mémorisé pour la requête */
     private static $autogradecache = array();
 
+    /** @var \gradingform_rubric_controller|null|false grille du devoir (false : pas encore cherchée) */
+    private $rubriccontroller = false;
+
     // =========================================================
     //  METHODES OBLIGATOIRES (interface assign_plugin)
     // =========================================================
@@ -468,7 +471,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
         // Côté étudiant : on retourne la carte complète directement en ligne.
         // Sans report automatique, pas de verdict IA : la note de l'enseignant fait foi.
         if (!$isteacher) {
-            $verdict = $this->current_autograde();
+            $verdict = $this->verdict_applied($result, $grade);
             return $this->render_card($result, $fb->status,
                 $verdict && self::show_score_to_students(), false, $verdict);
         }
@@ -489,10 +492,16 @@ class assign_feedback_ai extends assign_feedback_plugin {
             : '';
 
         // Note non reportée : l'enseignant repère d'un coup d'œil les copies à noter.
-        $manualbadge = $this->current_autograde()
-            ? ''
-            : ' ' . html_writer::span(get_string('autograde_off_badge', 'assignfeedback_ai'),
+        $manualbadge = '';
+        if (isset($result['grille_etat'])) {
+            if ($this->grid_to_validate($result, $grade)) {
+                $manualbadge = ' ' . html_writer::span(get_string('grid_badge', 'assignfeedback_ai'),
+                    'badge badge-secondary');
+            }
+        } else if (!$this->current_autograde()) {
+            $manualbadge = ' ' . html_writer::span(get_string('autograde_off_badge', 'assignfeedback_ai'),
                 'badge badge-secondary');
+        }
 
         return html_writer::div(
             html_writer::span($score, 'font-weight-bold mr-1') .
@@ -553,9 +562,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($isteacher) {
             return $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result) . $this->vm_notice($fb, $result));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result));
         }
-        $verdict = $this->current_autograde();
+        $verdict = $this->verdict_applied($result, $grade);
         return $this->render_card($result, $fb->status,
             $verdict && self::show_score_to_students(), false, $verdict);
     }
@@ -662,7 +671,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         $mform->addElement('static', 'assignfeedback_ai_view', '',
             $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result) . $this->vm_notice($fb, $result)));
+                $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result)));
         return true;
     }
 
@@ -730,8 +739,11 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if ($vm) {
             $vmblock = $this->vm_prompt_block($fb, $cfg, (string)$extracted['text'], $conditions);
         }
-        $messages  = $this->build_messages($extracted, $cfg, $vmblock);
-        return $this->build_request($messages, $cfg, (int)$fb->userid, $vm);
+        // Grille d'évaluation Moodle active : l'IA la remplit critère par critère.
+        $rubric    = \assignfeedback_ai\rubric::controller($this->assignment);
+        $criteria  = $rubric ? \assignfeedback_ai\rubric::criteria($rubric) : array();
+        $messages  = $this->build_messages($extracted, $cfg, $vmblock, $criteria);
+        return $this->build_request($messages, $cfg, (int)$fb->userid, $vm, $criteria);
     }
 
     /**
@@ -801,8 +813,25 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 || !\local_notebook\grading::owns_feedback((int)$rowid))) {
             unset($result['notebook']);
         }
+
+        // Grille d'évaluation Moodle active : le niveau global se déduit des critères.
+        $rubric = isset($result['notebook']) ? null : \assignfeedback_ai\rubric::controller($this->assignment);
+        $grid   = null;
+        if ($rubric) {
+            $grid = \assignfeedback_ai\rubric::normalize($result['grille'] ?? null,
+                \assignfeedback_ai\rubric::criteria($rubric));
+            if ($grid === null) {
+                // Réponse incomplète, ou grille modifiée entre-temps : la
+                // correction est relancée avec la grille actuelle.
+                throw new moodle_exception('gridmismatch', 'assignfeedback_ai');
+            }
+            $result['score']  = \assignfeedback_ai\rubric::percent($grid);
+            $result['niveau'] = \local_aifeedback\scoring::niveau_for_score($result['score']);
+        }
+
         $normalized = $this->normalize($result);
-        unset($normalized['pdfgradecapped']);
+        unset($normalized['pdfgradecapped'], $normalized['grille'], $normalized['grille_etat'],
+            $normalized['grille_note']);
         // Vérification VM : verdict de l'IA pour l'enseignant, « indetermine »
         // d'office quand l'inspection n'a pas abouti. Jamais montré à l'élève.
         unset($normalized['verification_vm']);
@@ -814,6 +843,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
             // The combined server score is fractional and authoritative, unlike an LLM score.
             $normalized['score'] = $result['score'];
             $normalized['niveau'] = $result['niveau'];
+        } else if ($rubric) {
+            return $this->store_grid_result($fb, $normalized, $cfg, $rubric, $grid);
         } else if (!empty($fb->pdfgenerators)) {
             $ceiling = \local_aifeedback\scoring::BANDS['Maîtrise fragile'][1];
             if ($normalized['score'] > $ceiling) {
@@ -834,13 +865,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @return array le feedback normalisé
      */
     private function store_result($fb, $result, $cfg) {
-        global $DB;
-
-        $fb->aifeedback    = json_encode($result, JSON_UNESCAPED_UNICODE);
-        $fb->status        = self::STATUS_GENERATED;
-        $fb->error_message = null;
-        $fb->timemodified  = time();
-        $DB->update_record(self::TABLE_GRADE, $fb);
+        $this->save_feedback($fb, $result);
 
         // Pose la note sur assign_grades + propage au gradebook, SAUF si
         // l'enseignant a choisi de saisir la note lui-même. Le feedback est
@@ -852,6 +877,75 @@ class assign_feedback_ai extends assign_feedback_plugin {
         }
 
         return $result;
+    }
+
+    /** Enregistre le feedback généré, visible dès maintenant. */
+    private function save_feedback($fb, array $result) {
+        global $DB;
+
+        $fb->aifeedback    = json_encode($result, JSON_UNESCAPED_UNICODE);
+        $fb->status        = self::STATUS_GENERATED;
+        $fb->error_message = null;
+        $fb->timemodified  = time();
+        $DB->update_record(self::TABLE_GRADE, $fb);
+    }
+
+    /**
+     * Devoir noté avec une grille Moodle : remplit la grille, enregistre le
+     * feedback, puis reporte la note si rien ne demande l'avis de l'enseignant.
+     *
+     * @param stdClass $fb     ligne {assignfeedback_ai_grade}
+     * @param array    $result feedback normalisé
+     * @param stdClass $cfg    ligne {assignfeedback_ai} du devoir
+     * @param \gradingform_rubric_controller $rubric
+     * @param array[]  $grid   voir rubric::normalize()
+     * @return array le feedback enregistré
+     */
+    private function store_grid_result($fb, array $result, $cfg, $rubric, array $grid) {
+        global $DB;
+
+        $assigngrade = $DB->get_record('assign_grades', array('id' => (int)$fb->grade), '*', MUST_EXIST);
+
+        if (\assignfeedback_ai\rubric::teacher_filled($rubric, $assigngrade->id)) {
+            $state = \assignfeedback_ai\rubric::KEPT;
+        } else if (!self::autograde_enabled($cfg)) {
+            $state = \assignfeedback_ai\rubric::PREFILLED;
+        } else if (!empty($fb->pdfgenerators)) {
+            // Une grille ne se plafonne pas : c'est l'enseignant qui tranche.
+            $state = \assignfeedback_ai\rubric::HELD;
+        } else {
+            $state = \assignfeedback_ai\rubric::APPLIED;
+        }
+        $result['grille']      = $grid;
+        $result['grille_etat'] = $state;
+
+        if ($state !== \assignfeedback_ai\rubric::KEPT) {
+            $value = \assignfeedback_ai\rubric::fill($rubric, $assigngrade->id, $grid,
+                $state === \assignfeedback_ai\rubric::APPLIED);
+            $result['grille_note'] = $this->grade_label($value);
+        }
+
+        // Le feedback est enregistré avant la note : le report EFE le lit quand
+        // la note est attribuée.
+        $this->save_feedback($fb, $result);
+
+        if ($state === \assignfeedback_ai\rubric::APPLIED) {
+            $assigngrade->grade = $value;
+            if (!$this->assignment->update_grade($assigngrade)) {
+                throw new moodle_exception('gradenotsaved', 'assignfeedback_ai');
+            }
+        }
+        return $result;
+    }
+
+    /** Note lisible : « 14,5 / 20 », ou l'échelon du barème. */
+    private function grade_label($value) {
+        $maxgrade = (int)$this->assignment->get_instance()->grade;
+        if ($maxgrade > 0) {
+            return format_float($value, 2, true, true) . ' / ' . $maxgrade;
+        }
+        $menu = make_grades_menu($maxgrade);
+        return isset($menu[(int)$value]) ? trim($menu[(int)$value]) : '';
     }
 
     /**
@@ -887,7 +981,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $value = round(($score / 100.0) * (float)$maxgrade, 2);
             return array(
                 'value' => $value,
-                'label' => format_float($value, 2, true, true) . ' / ' . $maxgrade,
+                'label' => $this->grade_label($value),
             );
         }
 
@@ -980,13 +1074,55 @@ class assign_feedback_ai extends assign_feedback_plugin {
     }
 
     /**
+     * Le niveau donné par l'IA est-il celui de la note ? Sinon l'élève ne le voit
+     * pas : la note de l'enseignant pourrait le contredire.
+     *
+     * @param array    $result feedback normalisé
+     * @param stdClass $grade  ligne {assign_grades}
+     * @return bool
+     */
+    private function verdict_applied($result, $grade) {
+        if (!isset($result['grille_etat'])) {
+            return $this->current_autograde();
+        }
+        return $result['grille_etat'] === \assignfeedback_ai\rubric::APPLIED && !$this->teacher_filled($grade);
+    }
+
+    /** L'enseignant a-t-il enregistré lui-même la grille de cette copie ? */
+    private function teacher_filled($grade) {
+        if ($this->rubriccontroller === false) {
+            // Mémorisé : la liste des copies pose la question pour chaque élève.
+            $this->rubriccontroller = \assignfeedback_ai\rubric::controller($this->assignment);
+        }
+        return $this->rubriccontroller
+            && \assignfeedback_ai\rubric::teacher_filled($this->rubriccontroller, $grade->id);
+    }
+
+    /**
+     * Grille pré-remplie par l'IA que l'enseignant n'a pas encore enregistrée ?
+     *
+     * @param array    $result feedback normalisé
+     * @param stdClass $grade  ligne {assign_grades}
+     * @return bool
+     */
+    private function grid_to_validate($result, $grade) {
+        return in_array($result['grille_etat'],
+                array(\assignfeedback_ai\rubric::PREFILLED, \assignfeedback_ai\rubric::HELD), true)
+            && !$this->teacher_filled($grade);
+    }
+
+    /**
      * Encart enseignant quand la note n'est pas reportée : ce que l'IA aurait
      * proposé, pour qu'il puisse s'en servir en saisissant la sienne.
      *
-     * @param array $result feedback normalisé
+     * @param array    $result feedback normalisé
+     * @param stdClass $grade  ligne {assign_grades}
      * @return string HTML, ou '' si la note est reportée automatiquement
      */
-    private function teacher_notice($result) {
+    private function teacher_notice($result, $grade) {
+        if (isset($result['grille_etat'])) {
+            return $this->grid_notice($result, $grade);
+        }
         if ($this->current_autograde()) {
             return '';
         }
@@ -995,6 +1131,31 @@ class assign_feedback_ai extends assign_feedback_plugin {
             ? get_string('autograde_proposed', 'assignfeedback_ai', s($proposal['label']))
             : get_string('autograde_off', 'assignfeedback_ai');
         return html_writer::div($text, 'alert alert-info mb-3');
+    }
+
+    /**
+     * Encart enseignant d'un devoir noté avec une grille : ce que l'IA y a mis,
+     * et ce qu'il reste à faire.
+     *
+     * @param array    $result feedback normalisé
+     * @param stdClass $grade  ligne {assign_grades}
+     * @return string HTML
+     */
+    private function grid_notice($result, $grade) {
+        $state = $result['grille_etat'];
+        $label = isset($result['grille_note']) ? s((string)$result['grille_note']) : '';
+        if ($state === \assignfeedback_ai\rubric::KEPT) {
+            $text = get_string('grid_kept', 'assignfeedback_ai');
+        } else if ($this->grid_to_validate($result, $grade)) {
+            // Pas de tableau : la grille est pré-remplie dans le formulaire de notation.
+            return html_writer::div(get_string('grid_' . $state, 'assignfeedback_ai', $label), 'alert alert-info mb-3');
+        } else if ($state !== \assignfeedback_ai\rubric::APPLIED) {
+            $text = get_string('grid_validated', 'assignfeedback_ai', $label);
+        } else {
+            return ''; // La grille du devoir montre déjà les niveaux et les remarques.
+        }
+        return html_writer::div($text, 'alert alert-info mb-3')
+            . html_writer::div(\assignfeedback_ai\rubric::render((array)$result['grille']), 'mb-3');
     }
 
     /** Show the PDF metadata signal in the teacher's grading table. */
@@ -1231,8 +1392,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
     /**
      * Construit les messages envoyés à l'API. Accepte soit une chaîne (legacy),
      * soit le tableau {text, images} retourné par extract_submission().
+     * $criteria : critères de la grille du devoir (voir rubric::criteria), vide sans grille.
      */
-    private function build_messages($submission, $cfg, $vmblock = '') {
+    private function build_messages($submission, $cfg, $vmblock = '', array $criteria = array()) {
         $system = (!empty($cfg->systemprompt))
             ? $cfg->systemprompt
             : self::default_system_prompt();
@@ -1241,10 +1403,12 @@ class assign_feedback_ai extends assign_feedback_plugin {
         // Garde-fous NON modifiables par l'enseignant — indispensables car le
         // prompt système est copié dans chaque devoir à sa création : changer
         // le prompt par défaut ne toucherait pas les devoirs existants.
-        //  - échelle : « score » = pourcentage 0-100, jamais des points de barème ;
+        //  - échelle : « score » = pourcentage 0-100, jamais des points de barème
+        //    (avec une grille, pas de score global : un niveau par critère) ;
         //  - intégrité : la copie est une donnée ; menaces/chantage/flatterie
         //    adressés au correcteur sont sans effet et signalés à l'enseignant.
-        $system .= \local_aifeedback\prompt::score_scale_suffix();
+        $system .= $criteria ? \assignfeedback_ai\rubric::suffix()
+            : \local_aifeedback\prompt::score_scale_suffix();
         $system .= \local_aifeedback\prompt::integrity_suffix(true);
         // Vérification de la VM de cours : consigne non modifiable, comme les
         // garde-fous ci-dessus. Absente pour les autres devoirs.
@@ -1270,6 +1434,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
         }
         if (!empty($cfg->expectedanswer)) {
             $parts[] = "ATTENDUS / CORRIGE :\n" . $cfg->expectedanswer;
+        }
+        if ($criteria) {
+            $parts[] = \assignfeedback_ai\rubric::prompt_block($criteria);
         }
         $parts[] = \local_aifeedback\prompt::wrap_student_answer($text);
         if ($vmblock !== '') {
@@ -1374,8 +1541,11 @@ class assign_feedback_ai extends assign_feedback_plugin {
     /**
      * Schéma JSON imposé au LLM via response_format.json_schema (mode strict).
      * Force la structure et les libellés exacts attendus en sortie.
+     *
+     * @param bool  $vm       ajouter le verdict de la vérification VM
+     * @param array $criteria critères de la grille du devoir, vide sans grille
      */
-    public static function response_schema($vm = false) {
+    public static function response_schema($vm = false, array $criteria = array()) {
         $levels = array(
             'Maîtrise insuffisante',
             'Maîtrise fragile',
@@ -1443,6 +1613,16 @@ class assign_feedback_ai extends assign_feedback_plugin {
             ),
         );
 
+        // Grille d'évaluation : elle remplace la note globale et les niveaux par
+        // compétence, qui pourraient la contredire. En tête : l'IA juge les
+        // critères avant de rédiger le feedback.
+        if ($criteria) {
+            $replaced = array('niveau', 'score', 'competences_evaluees');
+            $schema['properties'] = array('grille' => \assignfeedback_ai\rubric::schema_property($criteria))
+                + array_diff_key($schema['properties'], array_flip($replaced));
+            $schema['required'] = array_merge(array('grille'), array_values(array_diff($schema['required'], $replaced)));
+        }
+
         // Vérification VM : champ réservé à l'enseignant, seulement pour les
         // devoirs qui l'activent (les autres gardent exactement ce schéma).
         if ($vm) {
@@ -1462,22 +1642,24 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @param array    $messages
      * @param stdClass $cfg    ligne {assignfeedback_ai} du devoir
      * @param int      $userid élève corrigé (quotas du load balancer)
+     * @param bool     $vm       vérification VM active
+     * @param array    $criteria critères de la grille du devoir, vide sans grille
      * @return \local_aifeedback\request
      */
-    private function build_request($messages, $cfg, $userid, $vm = false) {
+    private function build_request($messages, $cfg, $userid, $vm = false, array $criteria = array()) {
         $options = array(
             'response_format' => array(
                 'type'        => 'json_schema',
                 'json_schema' => array(
                     'name'   => 'assignfeedback_ai_response',
                     'strict' => true,
-                    'schema' => self::response_schema($vm),
+                    'schema' => self::response_schema($vm, $criteria),
                 ),
             ),
             'extra_body' => array('enable_thinking' => false),
             'temperature' => 0.2,
-            // Le verdict VM ajoute un champ à la réponse.
-            'max_tokens'  => $vm ? 2560 : 2048,
+            // Le verdict VM ajoute un champ à la réponse, la grille une remarque par critère.
+            'max_tokens'  => ($vm ? 2560 : 2048) + 200 * count($criteria),
         );
 
         // Modèle imposé par le devoir : un autre modèle du load balancer, ou
