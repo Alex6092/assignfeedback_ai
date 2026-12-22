@@ -121,6 +121,7 @@ $string['statusgenerated']       = 'Generated';
 $string['statusfailed']          = 'Failed';
 $string['nofbrow']               = 'No row';
 $string['nosubmissions']         = 'No submitted submissions for this assignment.';
+$string['failuresall']           = 'See the failed AI corrections in all my courses';
 $string['requeuefailed']         = 'Retry failed';
 $string['requeueall']            = 'Regenerate all';
 $string['requeuemissing']        = 'Generate for submissions without feedback';

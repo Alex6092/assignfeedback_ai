@@ -25,7 +25,7 @@ defined('MOODLE_INTERNAL') || die();
  * Toutes les lignes de travail vivent dans la table partagée
  * {local_aifeedback_qgrading}, discriminées par la colonne `component`.
  */
-abstract class quiz_grader implements \local_aifeedback\async_handler {
+abstract class quiz_grader implements \local_aifeedback\async_handler, \local_aifeedback\stuck_source {
 
     /** Tentatives techniques avant abandon. */
     const MAX_ATTEMPTS = 3;
@@ -181,6 +181,61 @@ abstract class quiz_grader implements \local_aifeedback\async_handler {
             $out[] = (object)array('rowid' => (int)$id);
         }
         return $out;
+    }
+
+    // === Page « Corrections IA en échec » (stuck_source) ===================
+
+    public function stuck_rows(int $before, int $courseid = 0): array {
+        global $DB;
+        // Les aperçus d'enseignant sont ignorés ; les tentatives supprimées
+        // disparaissent d'elles-mêmes (jointures).
+        $rows = $DB->get_records_sql("
+            SELECT g.id, g.userid, g.status, g.error_message, g.timemodified,
+                   cm.id AS cmid, cm.course AS courseid, qa.slot, q.name, qza.id AS attemptid, st.state
+              FROM {" . self::TABLE . "} g
+              JOIN {question_attempts} qa ON qa.id = g.questionattemptid
+              JOIN {question_attempt_steps} st ON st.questionattemptid = qa.id
+                   AND st.sequencenumber = (SELECT MAX(s2.sequencenumber)
+                                              FROM {question_attempt_steps} s2
+                                             WHERE s2.questionattemptid = qa.id)
+              JOIN {quiz_attempts} qza ON qza.uniqueid = qa.questionusageid AND qza.preview = 0
+              JOIN {course_modules} cm ON cm.instance = qza.quiz
+              JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
+         LEFT JOIN {question} q ON q.id = g.questionid
+             WHERE g.component = :component
+               AND (g.status = 'failed' OR (g.status = 'pending' AND g.timemodified < :before))"
+            . ($courseid ? ' AND cm.course = :courseid' : ''),
+            array('component' => static::component_name(), 'before' => $before)
+            + ($courseid ? array('courseid' => $courseid) : array()));
+
+        $out = array();
+        foreach ($rows as $r) {
+            $out[] = (object)array(
+                'id'       => (int)$r->id,
+                'cmid'     => (int)$r->cmid,
+                'courseid' => (int)$r->courseid,
+                'userid'   => (int)$r->userid,
+                'status'   => $r->status,
+                'error'    => (string)$r->error_message,
+                'since'    => (int)$r->timemodified,
+                'graded'   => strpos((string)$r->state, 'mangr') === 0, // noté à la main (question_state)
+                'item'     => get_string('regrade_slot', 'local_aifeedback', (int)$r->slot)
+                    . ((string)$r->name !== '' ? ' — ' . $r->name : ''),
+                'alias'    => '',
+                'url'      => new \moodle_url('/mod/quiz/review.php', array('attempt' => (int)$r->attemptid)),
+            );
+        }
+        return $out;
+    }
+
+    public function can_requeue(\context_module $context): bool {
+        return has_capability('mod/quiz:grade', $context);
+    }
+
+    public function requeue_stuck(int $rowid): bool {
+        global $DB;
+        $row = $DB->get_record(self::TABLE, array('id' => $rowid, 'component' => static::component_name()));
+        return $row && self::requeue($row);
     }
 
     // === Cœur du traitement ===============================================

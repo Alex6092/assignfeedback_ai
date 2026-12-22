@@ -191,6 +191,30 @@ $string['regrade_none']         = 'Aucune question de ce test n\'a encore été 
 $string['regrade_noselection']  = 'Aucune question choisie : rien n\'a été relancé.';
 $string['regrade_queued']       = 'Corrections IA relancées : {$a}. Elles seront traitées sous peu.';
 
+// Page « Corrections IA en échec » (failures.php, 2.3.0)
+$string['failures_page']          = 'Corrections IA en échec';
+$string['failures_nav']           = 'Corrections IA en échec ({$a})';
+$string['failures_intro']         = 'Les travaux que l\'IA n\'a pas pu corriger, et ceux qui attendent depuis plus d\'une heure, dans les activités que vous pouvez noter. Une correction relancée repart de zéro, avec le modèle actuel ; sa note est appliquée selon les réglages de l\'activité.';
+$string['failures_allcourses']    = 'Voir tous mes cours';
+$string['failures_none']          = 'Aucune correction IA en échec ou bloquée.';
+$string['failures_work']          = 'Travail';
+$string['failures_student']       = 'Étudiant';
+$string['failures_cause']         = 'Problème';
+$string['failures_waiting']       = 'En attente';
+$string['failures_details']       = 'Message technique';
+$string['failures_graded']        = 'Un enseignant a déjà noté ce travail : la relance peut remplacer sa note.';
+$string['failures_select']        = 'Relancer {$a->student}, {$a->activity}';
+$string['failures_submit']        = 'Relancer la sélection';
+$string['failures_noselection']   = 'Aucune correction choisie : rien n\'a été relancé.';
+$string['failures_partial']       = 'Corrections relancées : {$a->queued}. Non relancées : {$a->refused} (travail pas encore prêt, ou type de question désinstallé).';
+$string['failures_noworker']      = 'Aucun serveur IA n\'est disponible pour : {$a}. Les corrections relancées resteront en attente tant que ce modèle n\'est pas rétabli ou redirigé.';
+$string['failures_lbdown']        = 'Le serveur IA (load balancer) ne répond pas : les corrections relancées resteront en attente.';
+$string['failures_cause_timeout'] = 'Aucun serveur IA n\'a pris la correction dans le délai.';
+$string['failures_cause_filter']  = 'Le modèle a refusé de répondre (filtre de contenu).';
+$string['failures_cause_context'] = 'Travail trop long pour le modèle utilisé : la relance n\'aboutira que si le modèle actuel accepte plus de texte.';
+$string['failures_cause_model']   = 'Modèle inconnu du serveur IA : vérifiez le modèle choisi avant de relancer.';
+$string['failures_cause_json']    = 'Réponse du modèle illisible.';
+
 // Correction des questions (base partagée quiz_grader / feedback_card)
 $string['emptyresponse']          = '(Aucune réponse fournie)';
 $string['questionattemptmissing'] = 'La tentative de question liée à ce job IA est introuvable.';

@@ -212,6 +212,19 @@ alerte si un modèle configuré dans Moodle en est absent), consommation et quot
 que les jobs Moodle en cours et les dernières erreurs. Le détail par serveur IA se
 consulte dans l'administration du load balancer.
 
+La page **Corrections IA en échec** (`/local/aifeedback/failures.php`) rassemble, pour les
+devoirs et les questions de test, les corrections en échec et celles qui attendent depuis
+plus d'une heure, avec leur cause et une relance groupée. Chacun n'y voit que les activités
+qu'il peut noter (droit `mod/quiz:grade`, ou `mod/assign:grade` avec
+`assignfeedback/ai:generate`) et les élèves de ses groupes. On y accède :
+- depuis le menu d'un cours, quand il contient des corrections à relancer ;
+- depuis la page de gestion de la correction IA d'un devoir ;
+- dans *Administration du site → Rapports*.
+
+Les travaux qu'un enseignant a déjà notés sont signalés et ne sont pas cochés d'office. Une
+alerte s'affiche si plus aucun serveur IA ne sert le modèle des corrections. Un nouveau type
+de correction y apparaît dès que son `job_handler` implémente `stuck_source`.
+
 ### Vision
 - **`vision_enabled`** — autoriser l'envoi d'images au modèle.
 - **`maximagespersubmission`** — nombre max d'images par remise (défaut 5).
@@ -1603,6 +1616,8 @@ local/aifeedback/                  Bibliothèque partagée
 │   ├── lb/signature.php           Vérification HMAC des callbacks
 │   ├── jobs.php                   File de jobs asynchrones : soumission, réception, réconciliation
 │   ├── async_handler.php          Interface des handlers (build_request / complete / fail)
+│   ├── stuck_source.php           Interface facultative : corrections en échec d'un handler
+│   ├── failures.php               Corrections en échec ou bloquées, toutes activités confondues
 │   ├── request.php                Demande de génération (messages, options, modèle, API externe)
 │   ├── models.php                 Modèle par usage (repli : modèle des corrections)
 │   ├── content_extractor.php      Extraction texte/PDF/DOCX/ZIP + images (vision)
@@ -1617,6 +1632,7 @@ local/aifeedback/                  Bibliothèque partagée
 │   └── admin/{encrypted_password,lb_model_setting}.php
 ├── callback.php                   Callbacks signés du load balancer (sans session)
 ├── servers.php                    État du serveur IA (API du load balancer + jobs Moodle)
+├── failures.php                   Corrections IA en échec, tous cours confondus (relance groupée)
 ├── settings.php                   Tous les réglages globaux
 ├── retry.php                      Relance manuelle d'une correction IA
 ├── regrade.php                    Relance de la correction IA de tout un test

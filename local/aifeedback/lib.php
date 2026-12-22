@@ -2,6 +2,32 @@
 defined('MOODLE_INTERNAL') || die();
 
 /**
+ * Ajoute « Corrections IA en échec » au menu du cours quand il y en a, pour qui
+ * peut noter.
+ *
+ * @param navigation_node $parentnode
+ * @param stdClass        $course
+ * @param context_course  $context
+ */
+function local_aifeedback_extend_navigation_course(navigation_node $parentnode, stdClass $course, context_course $context) {
+    if (!has_any_capability(array('mod/assign:grade', 'mod/quiz:grade'), $context)) {
+        return;
+    }
+    $count = count(\local_aifeedback\failures::find((int)$course->id));
+    if (!$count) {
+        return;
+    }
+    $parentnode->add(
+        get_string('failures_nav', 'local_aifeedback', $count),
+        new moodle_url('/local/aifeedback/failures.php', array('courseid' => (int)$course->id)),
+        navigation_node::TYPE_SETTING,
+        null,
+        'localaifeedbackfailures',
+        new pix_icon('i/warning', '')
+    );
+}
+
+/**
  * Ajoute « Relancer la correction IA » au menu d'un test dont des questions
  * ont déjà été corrigées par IA, pour qui peut noter ce test.
  *

@@ -161,6 +161,9 @@ echo $OUTPUT->single_button(
 );
 echo html_writer::end_div();
 
+echo html_writer::tag('p', html_writer::link(new moodle_url('/local/aifeedback/failures.php'),
+    get_string('failuresall', 'assignfeedback_ai')));
+
 // Vérification VM : état des réglages et revérification de toutes les VM.
 $vmcfg    = $DB->get_record(assign_feedback_ai::TABLE_CONFIG, array('assignment' => $assignid));
 $vmactive = assign_feedback_ai::vm_active($vmcfg);

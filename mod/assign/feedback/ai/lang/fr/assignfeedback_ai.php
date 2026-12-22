@@ -123,6 +123,7 @@ $string['nofbrow']               = 'Aucune ligne';
 $string['nosubmissions']         = 'Aucune soumission validée pour ce devoir.';
 $string['requeuefailed']         = 'Relancer les échecs';
 $string['requeueall']            = 'Tout regénérer';
+$string['failuresall']           = 'Voir les corrections IA en échec de tous mes cours';
 $string['requeuemissing']        = 'Générer pour les soumissions sans feedback';
 $string['countgenerated']        = '{$a} généré(s)';
 $string['countpending']          = '{$a} en cours';
