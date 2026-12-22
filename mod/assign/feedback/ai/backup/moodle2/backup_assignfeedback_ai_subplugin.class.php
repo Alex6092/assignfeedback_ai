@@ -65,7 +65,7 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
             'vision_enabled', 'vision_enabled_override',
             'autograde',
             'vmcheck', 'vmwindow', 'vmexpected', 'vmchecks', 'vmscript',
-            'agentmode', 'agentnotes',
+            'agentmode', 'agentnotes', 'agentharmony',
             'timecreated', 'timemodified',
         ));
 

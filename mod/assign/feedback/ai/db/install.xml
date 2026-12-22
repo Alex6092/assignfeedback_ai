@@ -26,6 +26,7 @@
         <FIELD NAME="vmscript"        TYPE="text"               NOTNULL="false" COMMENT="Bash analysis script run as root in the VM (ok / ko / info / check functions)"/>
         <FIELD NAME="agentmode"       TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0" COMMENT="1 = graded by the project review agent (local_projectreview)"/>
         <FIELD NAME="agentnotes"      TYPE="text"               NOTNULL="false" COMMENT="Teacher's hints for the agent: where to look for each criterion"/>
+        <FIELD NAME="agentharmony"    TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="1" COMMENT="1 = the agent's grades wait until the whole class has been compared"/>
         <FIELD NAME="timecreated"     TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"    TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>

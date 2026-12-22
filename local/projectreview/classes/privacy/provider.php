@@ -22,7 +22,7 @@ class provider implements
 
     public static function get_metadata(collection $collection): collection {
         foreach (array('run' => array('userid', 'url', 'people', 'facts'),
-                'finding' => array('observation', 'remark', 'proofs', 'messages')) as $table => $fields) {
+                'finding' => array('observation', 'remark', 'brief', 'proofs', 'messages')) as $table => $fields) {
             $strings = array();
             foreach ($fields as $field) {
                 $strings[$field] = 'privacy:metadata:' . $table . ':' . $field;
@@ -54,13 +54,15 @@ class provider implements
     }
 
     public static function export_user_data(approved_contextlist $contextlist) {
+        global $DB;
         foreach ($contextlist->get_contexts() as $context) {
             foreach (self::runs($context, array($contextlist->get_user()->id)) as $run) {
                 $sheets = array();
-                foreach (review::findings($run) as $finding) {
+                foreach ($DB->get_records(review::FINDING, array('runid' => $run->id), 'position, pass') as $finding) {
                     // Le travail de l'élève est exporté par le devoir ; le déroulement de l'enquête n'en est que l'extrait.
-                    $sheets[] = array('criterion' => $finding->label, 'level' => $finding->level,
+                    $sheets[] = array('criterion' => $finding->label, 'opinion' => (int)$finding->pass, 'level' => $finding->level,
                         'observation' => $finding->observation, 'remark' => $finding->remark,
+                        'gap' => \local_projectreview\harmony::reason($finding), // Le motif seul, jamais les constats des autres copies.
                         'proofs' => json_decode((string)$finding->proofs, true));
                 }
                 writer::with_context($context)->export_data(array(get_string('pluginname', 'local_projectreview')), (object)array(

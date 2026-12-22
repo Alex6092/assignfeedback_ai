@@ -65,11 +65,15 @@ Le principal risque technique est la réutilisation du cache par Strata avec Qwe
         ▼
  3. FAITS       calculés en PHP, sans IA ──────────────► visibles par l'enseignant
         ▼
- 4. ENQUÊTES    une par critère de la grille ◄──► outils de lecture (sur l'archive figée)
+ 4. ENQUÊTES    deux par critère de la grille ◄──► outils de lecture (sur l'archive figée)
         ▼
- 5. SYNTHÈSE    citations vérifiées, grille remplie, commentaire rédigé
+ 5. ARBITRAGE   seulement si les deux avis diffèrent
         ▼
- 6. VALIDATION  l'enseignant relit, ajuste, publie ──► carnet de notes, EFE
+ 6. SYNTHÈSE    citations vérifiées, grille remplie, commentaire rédigé
+        ▼
+ 7. HARMONISATION  toute la classe corrigée : écarts entre copies relevés, puis revérifiés
+        ▼
+ 8. NOTE        appliquée, ou retenue pour l'enseignant ──► carnet de notes, EFE
 ```
 
 | Composant | Rôle |
@@ -197,6 +201,34 @@ Chaque enquête reçoit la consigne, le critère et ses niveaux, le résumé des
 
 Les outils lisent **l'archive figée**, jamais Internet. Ils répondent donc vite, ce qui compte pour le cache (partie 8), et le modèle ne peut contacter aucune adresse.
 
+### Deux avis, puis une décision
+
+Un même travail corrigé deux fois ne recevait pas toujours le même niveau (partie 11). Chaque critère est donc jugé par deux enquêtes qui ne se voient pas.
+
+- **Même dossier** : le premier message est identique, le cache sert aux deux.
+- **Ordre inversé** : la seconde enquête lit les niveaux du plus haut au plus bas. Sinon, le modèle penche deux fois du même côté.
+- **Accord** : la fiche la mieux prouvée est retenue, sans appel de plus.
+- **Désaccord** : une troisième enquête lit les deux avis et leurs preuves, vérifie dans le travail le point qui les sépare, et décide. Elle peut donner tort aux deux.
+
+Les enquêtes d'une copie avancent sur deux lignes, une par serveur : dès qu'une ligne a rendu sa fiche, elle prend la suivante.
+
+### Harmoniser la classe
+
+Les rôles sont séparés, parce que le modèle ne sait pas tout faire aussi bien :
+
+1. **Le modèle range** les copies par situation, d'après les constats. Il ne voit pas les niveaux : quand il devait choisir le bon, il faisait tantôt monter une copie, tantôt baisser les autres.
+2. **Le code repère** les situations à plusieurs niveaux et choisit le niveau commun : le plus fréquent, le plus haut en cas d'égalité. Des notes déjà parties fixent ce niveau à elles seules.
+3. **L'agent rouvre** chaque copie qui n'a pas ce niveau et répond à une seule question : ce travail est-il équivalent aux autres ? Oui, il prend leur niveau. Non, il garde le sien et donne la différence. Il ne rejuge pas le critère : quand on le lui demandait, il refaisait la même erreur.
+
+| Choix | Raison |
+|---|---|
+| Attendre toutes les copies | Les notes d'une séance partent ensemble, et ne bougent plus ensuite |
+| Une demande par critère où les niveaux diffèrent | Trente constats tiennent dans une demande ; un critère jugé pareil partout n'a rien à harmoniser |
+| Copies déjà notées : repères seulement | Un retardataire ne change pas la note de ses camarades |
+| Copies notées par l'enseignant : hors comparaison | Son avis n'est pas à revoir |
+| Aucune répartition visée | Une classe entière peut avoir le même niveau |
+| Si la relecture échoue | La première correction, complète, est appliquée |
+
 ### Bornes
 
 - 5 tours visés par critère, 8 au maximum, puis conclusion forcée.
@@ -284,7 +316,7 @@ Avec plusieurs places par serveur, le load balancer choisit le serveur, mais c'e
 - **Archives** : taille totale, nombre de fichiers et taux de compression plafonnés ; lecture directe dans le ZIP, sans extraction.
 - **Jeton GitHub** en lecture seule, gardé côté serveur, jamais transmis au modèle.
 - **Pseudonymes** : noms et adresses des auteurs remplacés par « Auteur A », « Auteur B » avant l'envoi au modèle.
-- **Validation humaine** : la CNIL demande que l'enseignant [ne délègue pas son pouvoir d'évaluation](https://cnil.fr/fr/node/167316). La note reste donc « proposée » par défaut. Prévoir l'information des élèves et l'échange avec le DPO.
+- **Validation humaine** : la CNIL demande que l'enseignant [ne délègue pas son pouvoir d'évaluation](https://cnil.fr/fr/node/167316). La note de l'agent est appliquée par défaut, sur décision de l'enseignant ; elle est retenue en cas de doute, et chaque dossier reste consultable et modifiable. Décocher la note automatique rend la validation obligatoire. Prévoir l'information des élèves et l'échange avec le DPO.
 - **Règlement européen sur l'IA** : l'évaluation d'élèves fait partie des usages à haut risque, avec des obligations à partir du [2 décembre 2027](https://digital-strategy.ec.europa.eu/en/policies/regulatory-framework-ai). La traçabilité prévue ici (preuves, citations, validation) va dans ce sens.
 - **Modèle local** : le travail des élèves ne quitte pas l'établissement, sauf si le modèle de correction est redirigé vers un service en ligne.
 
@@ -295,7 +327,7 @@ Avec plusieurs places par serveur, le load balancer choisit le serveur, mais c'e
 | **0. Mesurer** | Cache Strata : **fait**. Reste Qwen 4 sur quelques projets déjà notés | On connaît le taux de réutilisation, et l'écart entre les notes de Qwen et les vôtres |
 | **Multicompétence** (indépendante) | Grille remplie par l'IA, une couleur EFE par compétence : **en service** | Un devoir ordinaire corrigé par l'IA remonte plusieurs compétences, sans doublon |
 | **1. Collecter** | Collecte GitHub et tableau des faits : **écrits et testés**. Reste le champ de remise | Vous corrigez un vrai projet avec ce tableau, sans IA |
-| **2. Enquêter** | Agent par critère, synthèse, dossier de l'enseignant : **écrits et testés**. Reste la session dans le load balancer | Une classe entière est corrigée en mode « note proposée » |
+| **2. Enquêter** | Agent par critère, synthèse, dossier de l'enseignant : **écrits et testés**. Double avis et harmonisation : **écrits et testés**. Reste un essai sur une vraie classe | Une classe entière est corrigée et harmonisée |
 | **3. Groupes** | Remises de groupe, fiches individuelles | Un projet d'équipe est corrigé de bout en bout |
 | **4. Exécuter** | Compilation et tests en conteneur isolé | Les résultats des tests alimentent la grille |
 
@@ -307,7 +339,7 @@ La phase 1 est utile même si la phase 0 est décevante. La phase 2 dépend de l
 |---|---|---|
 | Champ « dépôt GitHub » dans la remise | Le lien est lu dans le texte en ligne | Une erreur de lien apparaît à la correction, pas à la remise |
 | Commit figé à la remise | Commit figé quand la correction démarre | Un commit fait entre les deux peut être lu ; les commits postérieurs à l'échéance sont comptés dans les faits |
-| Session et réservation dans le load balancer | Une copie à la fois, réglable, et `strata_prefix` | Avec deux serveurs, deux tours d'une copie peuvent aller sur des serveurs différents : le contexte est alors relu |
+| Session et réservation dans le load balancer | Une copie à la fois, deux enquêtes de front, et `strata_prefix` | Les deux serveurs gardent le même dossier en cache. Seule la suite d'une enquête est relue si elle change de serveur |
 | GraphQL pour les lignes modifiées | API REST, commit par commit | 100 commits détaillés au plus par projet, 10 sans jeton |
 
 ### Essais avec Qwen 4
@@ -323,6 +355,41 @@ Ce qui a bien marché : la règle métier non respectée, l'injection SQL, les t
 
 **Le niveau choisi n'est pas stable quand la grille est ambiguë.** Sur le même critère, « Documentation absente » est sorti 3 fois sur 5 pour un README présent mais repris d'un modèle. L'agent compare maintenant le travail à chaque niveau par écrit : 1 fois sur 4 ensuite. C'est un petit échantillon ; il faut le refaire sur de vrais projets déjà notés.
 
+**Deux avis ne suffisent pas quand le modèle comprend mal la grille.** Le même ZIP a été corrigé quatre fois avec deux avis et arbitrage, sur un seul serveur :
+
+| Passage | Durée | Tokens lus | Points avec un avis | Points après confrontation |
+|---|---|---|---|---|
+| 1 | 132 s | 44 436 | 5 | 5 |
+| 2 | 162 s | 57 268 | 5 | 5 |
+| 3 | 152 s | 51 861 | 7 | 7 |
+| 4 | 145 s | 51 199 | 7 | 7 |
+
+Les deux avis étaient d'accord 19 fois sur 20. Le seul critère instable est « Sécurité des accès à la base » : une requête paramétrée, une autre construite avec la saisie. Les descriptions des niveaux 1 et 2 sont alors vraies toutes les deux, et les deux avis ont choisi ensemble le niveau 1 une fois, et l'arbitrage l'a choisi une autre fois. Deux avis rattrapent une erreur due au hasard, pas une erreur que le modèle fait souvent.
+
+La cause se lit dans ses fiches : « en partie paramétrées : faux, toutes ne le sont pas ». La question rappelle donc comment choisir : partir du niveau le plus haut, et compter une description partielle comme vraie dès qu'une part du travail y répond. Une enquête par essai :
+
+| Critère, niveau attendu | Sans la règle | Avec la règle | Avec la règle et la réflexion du modèle |
+|---|---|---|---|
+| Accès à la base, 2 | 1, à vérifier, 1, 2, 2, 2 | 2, 2, 2, à vérifier, 2, 2, 2, 2 | 2, 2, 2 |
+| Fonctionnalités, 2 | — | 2, 2 | — |
+| Tests, 1 | — | 1, 1 | — |
+| Documentation, 2 | — | 2, 2 | — |
+
+Une enquête dure 16 s environ sans réflexion, et 19 s avec. L'échantillon est petit, et la mesure du tableau précédent est antérieure à cette règle.
+
+**Harmoniser : trois versions avant la bonne.** Quatre copies inventées, dont trois avec le même code SQL. Qwen avait donné 1, 1 et 2 à ces trois copies. Départ des essais : 2, 1, 2 et 3 pour la quatrième, meilleure.
+
+| Ce qu'on demande au modèle | Résultat |
+|---|---|
+| Relever les écarts et proposer un niveau, puis rejuger la copie | L'écart est trouvé, mais la copie garde son niveau, ou les deux autres baissent |
+| Réunir les copies équivalentes de niveaux différents, puis rejuger | Copie corrigée 0 fois sur 6 |
+| Ranger toutes les copies par situation, sans voir les niveaux, puis rejuger | Rangement juste 9 fois sur 9, copie corrigée 1 fois sur 3 |
+| Même rangement, puis « équivalent ou différent ? » | **5 sur 5** |
+
+Contre-essai : quand on réunit exprès deux copies différentes, la relecture répond « différent » 4 fois sur 4 et cite la bonne différence.
+
+La réflexion du modèle n'améliore pas le rangement : 3 sur 3, mais 38 s au lieu de 3 s.
+
 **Écarté :** cloner les dépôts sur le serveur Moodle (Git à installer, disque, surface d'attaque) ; confier la boucle à un agent hébergé en ligne (données d'élèves, coût, alors que l'infrastructure locale existe).
 
 ## 12. Décisions à prendre
@@ -330,7 +397,7 @@ Ce qui a bien marché : la règle métier non respectée, l'injection SQL, les t
 | Décision | Proposition par défaut | À trancher avant |
 |---|---|---|
 | Dépôts publics ou privés | Publics acceptés tout de suite ; privés par une organisation GitHub de promotion | Phase 1 |
-| Note proposée ou appliquée | Proposée | Phase 2 |
+| Note proposée ou appliquée | **Tranché** : appliquée, après harmonisation, sauf doute | — |
 | Serveur réservé aux corrections longues | Non ; à revoir selon les mesures | Phase 2 |
 | Report EFE par critère | Automatique dès qu'un critère est relié à une compétence | Multicompétence, avec votre collègue |
 
@@ -340,4 +407,7 @@ Ce qui a bien marché : la règle métier non respectée, l'injection SQL, les t
 - Le contexte déclaré et le ratio de tokens dans le catalogue de production du load balancer.
 - La qualité de Qwen 4 35B A3B sur de vrais projets d'élèves. Essayé seulement sur des copies inventées et un dépôt public.
 - L'agent à travers le vrai load balancer : les essais ont utilisé un faux load balancer, puis Strata en direct.
+- Les deux avis sur un dépôt GitHub : la limite de 60 requêtes par heure sans jeton a arrêté l'essai.
+- Deux enquêtes de front sur deux vrais serveurs, et l'harmonisation d'une classe de plus de quatre copies.
+- La notification de fin de séance dans l'interface de Moodle : son contenu et ses destinataires sont testés, pas son affichage.
 - L'envoi des couleurs par critère jusqu'au vrai serveur EFE.

@@ -27,11 +27,11 @@ class dossier {
 
     public function render(): string {
         $html = $this->status() . $this->source();
-        $findings = review::findings($this->run);
-        if ($findings) {
+        $sheets = review::sheets($this->run);
+        if ($sheets) {
             $html .= html_writer::tag('h3', get_string('sheets', 'local_projectreview'), array('class' => 'mt-4'));
-            foreach ($findings as $finding) {
-                $html .= $this->sheet($finding);
+            foreach ($sheets as $sheet) {
+                $html .= $this->sheet($sheet);
             }
         }
         return $html . $this->facts();
@@ -93,21 +93,61 @@ class dossier {
         return html_writer::tag('dl', $html, array('class' => 'row'));
     }
 
-    private function sheet(\stdClass $finding): string {
-        $badge = '';
-        if ($finding->status === review::JUDGED) {
-            $badge = html_writer::span(s($finding->level), 'badge badge-info bg-info');
-        } else if ($finding->status === review::UNSURE) {
-            $badge = html_writer::span(get_string('unsure', 'local_projectreview'), 'badge badge-warning bg-warning text-dark');
+    /** Un critère : la fiche retenue, puis les avis dont elle est issue. */
+    private function sheet(array $sheet): string {
+        $final = $sheet['final'];
+        $badge = $final ? $this->badge($final) : '';
+        if ($sheet['arbitrated']) {
+            $badge = html_writer::span(get_string('arbitrated', 'local_projectreview'), 'badge badge-warning bg-warning text-dark')
+                . ' ' . $badge;
+        } else if ($final && count($sheet['opinions']) > 1) {
+            $badge = html_writer::span(get_string('agreed', 'local_projectreview'), 'badge badge-success bg-success') . ' ' . $badge;
         }
-        $html = html_writer::div(html_writer::tag('strong', s($finding->label)) . $badge,
-            'card-header d-flex justify-content-between align-items-start');
+        $harmony = $sheet['harmony'];
+        if ($harmony && $harmony->status !== review::PENDING) {
+            $badge = html_writer::span(get_string($sheet['previous'] ? 'harmony_changed' : 'harmony_checked', 'local_projectreview'),
+                'badge badge-primary bg-primary') . ' ' . $badge;
+        }
+        $body = $final ? $this->finding($final)
+            : html_writer::div(get_string($sheet['arbitrated'] ? 'sheetarbitration'
+                : (array_sum(array_column($sheet['opinions'], 'turns')) ? 'sheetrunning' : 'sheetwaiting'), 'local_projectreview'), 'text-muted');
+        if ($harmony) {
+            $reason = html_writer::div(get_string('harmony_reason', 'local_projectreview') . ' : ' . s(harmony::reason($harmony)));
+            $body = html_writer::div(html_writer::tag('strong', get_string('harmony_sheet', 'local_projectreview')) . ' : '
+                . s(harmony::outcome($sheet)) . $reason, 'alert alert-info') . $body;
+            // La décision finale est déjà affichée au-dessus ; reste l'autre fiche.
+            $other = $sheet['previous'] ?: $harmony;
+            if ($other->status !== review::PENDING) {
+                $title = $sheet['previous'] ? 'harmony_before' : 'harmony_sheet';
+                $body .= html_writer::tag('details', html_writer::tag('summary', get_string($title, 'local_projectreview') . ' ' . $this->badge($other))
+                    . html_writer::div($this->finding($other), 'border-start border-left ps-3 pl-3 mt-2'), array('class' => 'mt-2'));
+            }
+        }
+        foreach ($sheet['opinions'] as $opinion) {
+            // Un avis concordant retenu tel quel est déjà affiché au-dessus.
+            if ($opinion->status !== review::PENDING && (!$final || $final->id !== $opinion->id)
+                    && (!$sheet['previous'] || $sheet['previous']->id !== $opinion->id)) {
+                $body .= html_writer::tag('details', html_writer::tag('summary', get_string('opinion', 'local_projectreview',
+                        (int)$opinion->pass) . ' ' . $this->badge($opinion))
+                    . html_writer::div($this->finding($opinion), 'border-start border-left ps-3 pl-3 mt-2'), array('class' => 'mt-2'));
+            }
+        }
+        return html_writer::div(html_writer::div(html_writer::tag('strong', s($sheet['label'])) . html_writer::div($badge, 'text-nowrap ms-2 ml-2'),
+            'card-header d-flex justify-content-between align-items-start') . html_writer::div($body, 'card-body'), 'card mb-3');
+    }
 
+    private function badge(\stdClass $finding): string {
+        if ($finding->status === review::JUDGED) {
+            return html_writer::span(s($finding->level), 'badge badge-info bg-info');
+        }
+        return html_writer::span(get_string('unsure', 'local_projectreview'), 'badge badge-warning bg-warning text-dark');
+    }
+
+    /** Contenu d'une fiche rendue. */
+    private function finding(\stdClass $finding): string {
         $body = '';
         if ($finding->status === review::UNSURE) {
             $body .= html_writer::div(get_string('reason_' . $finding->reason, 'local_projectreview'), 'alert alert-warning');
-        } else if ($finding->status === review::PENDING) {
-            $body .= html_writer::div(get_string($finding->turns ? 'sheetrunning' : 'sheetwaiting', 'local_projectreview'), 'text-muted');
         }
         foreach (json_decode($finding->levels, true) as $level) {
             if ($finding->level !== '' && $level['label'] === $finding->level && $level['definition'] !== '') {
@@ -124,10 +164,10 @@ class dossier {
         if ((string)$finding->remark !== '' && $finding->status === review::JUDGED) {
             $body .= $this->block('remark', nl2br(s($finding->remark)));
         }
-        if ($finding->certainty !== '' && $finding->status !== review::PENDING) {
+        if ($finding->certainty !== '') {
             $body .= $this->block('certainty', get_string('certainty_' . $finding->certainty, 'local_projectreview'));
         }
-        return html_writer::div($html . html_writer::div($body . $this->trace($finding), 'card-body'), 'card mb-3');
+        return $body . $this->trace($finding);
     }
 
     private function block(string $title, string $content): string {

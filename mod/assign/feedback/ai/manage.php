@@ -68,6 +68,13 @@ if ($action !== '') {
             $count++;
         }
 
+    } else if ($action === 'harmonize') {
+        // Agent : l'enseignant n'attend plus les copies manquantes.
+        if (class_exists('\\local_projectreview\\harmony')) {
+            \local_projectreview\harmony::check($assignid, true);
+        }
+        redirect(new moodle_url($pageurl, null, 'harmony'));
+
     } else if ($action === 'recheckvm_one' || $action === 'recheckvm_all') {
         // Vérification VM : nouvelle inspection de la VM (état actuel), puis
         // nouvelle correction. Les relances ci-dessus réutilisent la preuve
@@ -192,6 +199,8 @@ if ($agentactive) {
     echo html_writer::div($OUTPUT->single_button(
         new moodle_url($pageurl, array_merge($baseparams, array('action' => 'recheckvm_all'))),
         get_string('agentreread', 'assignfeedback_ai'), 'post'), 'mb-3');
+    echo \local_projectreview\harmony::panel($assign,
+        new moodle_url($pageurl, array_merge($baseparams, array('action' => 'harmonize'))));
 }
 
 // Liste détaillée.

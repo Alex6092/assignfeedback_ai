@@ -1536,16 +1536,17 @@ echo "--- Routes ---"; ip route
 
 Le plugin facultatif **`local_projectreview`** corrige les travaux trop gros pour une
 correction en une seule demande : projets sur GitHub, archives ZIP, longs rapports. Au
-lieu de tout envoyer au modèle, il mène **une enquête par critère** de la grille
+lieu de tout envoyer au modèle, il mène **deux enquêtes séparées par critère** de la grille
 d'évaluation : l'IA demande les fichiers dont elle a besoin, puis rend une fiche avec un
-niveau, une remarque et des **preuves vérifiées par le code**.
+niveau, une remarque et des **preuves vérifiées par le code**. Si les deux avis diffèrent,
+il les confronte et tranche. Quand la classe est corrigée, il **harmonise** les copies.
 
 Conception, mesures et suite prévue : [`docs/correction-agentique.md`](docs/correction-agentique.md).
 
 ### Mise en route
 
 1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.0 et `assignfeedback_ai`
-   2.5.0 ou plus.
+   2.6.0 ou plus.
 2. Dans **Administration → Plugins locaux → Agent de correction des projets**, collez un
    jeton GitHub en lecture seule. Sans jeton, GitHub limite le serveur à 60 requêtes par
    heure, soit deux ou trois projets.
@@ -1559,8 +1560,10 @@ Conception, mesures et suite prévue : [`docs/correction-agentique.md`](docs/cor
 
 ```
 remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
-       ─► une enquête par critère, avec outils de lecture ─► commentaire
-       ─► grille pré-remplie ─► vous relisez et enregistrez
+       ─► deux enquêtes par critère, avec outils de lecture
+       ─► arbitrage si elles diffèrent ─► commentaire
+       ─► (toute la classe corrigée) comparaison des copies ─► relecture des écarts
+       ─► grille remplie, note appliquée
 ```
 
 | Étape | À savoir |
@@ -1569,7 +1572,41 @@ remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
 | Faits | Régularité, messages vagues, branches, pull requests, tickets, répartition, tests, CI, secrets écrits en clair. Ce sont des indices, pas des verdicts |
 | Enquête | 8 tours de lecture au plus par critère, puis l'IA doit conclure. Elle compare par écrit le travail à chaque niveau ; si plusieurs descriptions sont vraies, elle prend la plus haute |
 | Preuves | Chaque fichier, ligne, commit ou ticket cité est contrôlé. Une fiche sans preuve valable est refusée une fois, puis le critère est rendu « À vérifier par vous » |
-| Note | **Toujours proposée, jamais appliquée**, même si la note automatique est cochée. L'élève ne voit rien avant votre enregistrement |
+| Deux avis | Chaque critère est jugé deux fois, sans que la seconde enquête voie la première. Même niveau : c'est fini. Sinon, une troisième lit les deux avis, vérifie ce qui les sépare et décide |
+| Note | Appliquée d'elle-même si « Appliquer automatiquement la note proposée par l'IA » est coché (par défaut), sinon proposée |
+
+La note reste **retenue**, et l'élève ne voit rien avant votre validation, si :
+
+- un critère n'a pas pu être jugé ;
+- le travail contient un texte qui cherche à influencer la correction, même vu par un seul
+  des deux avis ;
+- un PDF remis vient d'un générateur reconnu.
+
+Une note ou une grille que vous avez saisie n'est jamais remplacée.
+
+### Harmonisation de la classe
+
+La case **« Harmoniser la classe avant d'appliquer les notes »** est cochée par défaut.
+
+1. Les notes attendent que **toutes les copies soient rendues et corrigées**. Un élève qui
+   peut encore rendre est attendu. Seule la « Date limite » du devoir y met fin : la date de
+   remise permet toujours de rendre en retard.
+2. L'agent range les copies par situation, critère par critère, sans voir leurs niveaux. Le
+   niveau retenu pour des copies équivalentes est le plus fréquent, ou le plus haut en cas
+   d'égalité : une copie peut donc monter ou descendre.
+3. Il **relit chaque copie** qui n'a pas ce niveau, et ne le change que si le travail est
+   vraiment équivalent aux autres. Les autres notes partent tout de suite.
+
+Un absent bloquerait la classe : le bouton **« Harmoniser sans attendre »** de la page
+« Gestion des feedbacks IA » lance l'harmonisation dès la fin des corrections en cours.
+Une copie rendue ensuite est comparée aux autres, sans changer les notes déjà appliquées.
+La même page liste les copies relues, avec le niveau avant et après, et les
+faits comparés.
+
+À la fin d'une **activité surveillée** (`local_classhours`), l'enseignant qui l'a ouverte
+reçoit une notification : copies rendues et corrigées, élèves qui manquent, et lien vers le
+bouton. Elle part dans les dix minutes qui suivent la fermeture, une fois que plus aucun
+groupe ni tiers-temps n'est ouvert.
 
 Sans grille, l'agent enquête sur chaque ligne du champ « Compétences évaluées » (8 au
 plus), ou sur le travail entier si ce champ est vide.
@@ -1583,7 +1620,9 @@ l'ouvre depuis le formulaire de notation ou la page « Gestion des feedbacks IA 
 | Réglage | Défaut | Effet |
 |---|---|---|
 | Jeton GitHub | vide | Chiffré, envoyé seulement à `api.github.com` |
-| Copies corrigées en même temps | 1 | Une par serveur d'IA : deux copies en alternance effacent le cache du moteur |
+| Avis par critère | 2 | 1 : deux fois moins de calcul, résultat moins stable |
+| Enquêtes en même temps pour une copie | 2 | Le nombre de serveurs d'IA qui servent ce modèle ; mettez 1 s'il n'y en a qu'un |
+| Copies corrigées en même temps | 1 | À garder : deux copies en alternance effacent le cache du moteur |
 | Tours par critère | 8 | Au-delà, l'IA doit conclure |
 | Taille d'une enquête | 60 000 tokens | À garder nettement sous le contexte du modèle |
 | Réflexion du modèle | non | Plus lent, jugement parfois plus fin |
@@ -1611,8 +1650,8 @@ devoir s'il a sa propre API.
 - Un travail de groupe est lu une fois par élève : pas encore de fiche individuelle.
 - Le dossier n'est pas sauvegardé avec le cours ; les réglages et le commentaire le sont.
 - La vérification VM est inactive sur un devoir confié à l'agent.
-- **Relisez les preuves avant d'enregistrer** : un même travail corrigé deux fois peut
-  changer de niveau sur un critère. Dans nos essais, cela arrive surtout quand les
+- **Relisez en priorité les critères « avis départagés » et « harmonisé »** : malgré les deux
+  avis, un même travail corrigé deux fois peut encore changer de niveau sur un critère. Dans nos essais, cela arrive surtout quand les
   descriptions de deux niveaux se recouvrent. Écrivez des niveaux qui s'excluent
   (« aucune », « une partie », « toutes »).
 
@@ -1742,9 +1781,10 @@ local/projectreview/               Agent de correction des projets (facultatif)
 │   ├── workspace.php              Outils de lecture de l'agent et contrôle des preuves
 │   ├── agent.php                  Consignes, tours, conclusion, commentaire final
 │   ├── review.php / job_handler.php   Déroulement, file, reprise, résultat remis au devoir
+│   ├── harmony.php                Attente de la classe, comparaison, rappel de fin de séance
 │   └── dossier.php                Rendu du dossier pour l'enseignant
 ├── view.php                       Dossier de l'agent (enseignants)
-└── db/install.xml                 Corrections et fiches par critère
+└── db/{install,upgrade,messages}.xml/php   Corrections, fiches, classes, notification
 
 question/type/aiessay/             Question « composition » corrigée par IA
 ├── classes/job_handler.php        Schéma JSON et prompt par défaut (base : local_aifeedback\quiz_grader)

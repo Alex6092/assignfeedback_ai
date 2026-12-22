@@ -163,5 +163,15 @@ function xmldb_assignfeedback_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122301, 'assignfeedback', 'ai');
     }
 
+    // 2026122401 : harmonisation de la classe avant d'appliquer les notes de l'agent.
+    if ($oldversion < 2026122401) {
+        $table = new xmldb_table('assignfeedback_ai');
+        $field = new xmldb_field('agentharmony', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '1', 'agentnotes');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122401, 'assignfeedback', 'ai');
+    }
+
     return true;
 }
