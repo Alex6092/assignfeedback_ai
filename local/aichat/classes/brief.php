@@ -46,9 +46,9 @@ class brief {
         if ($fbcfg === null) {
             return '';
         }
-        return sha1((string)$fbcfg->exercise . '|'
-            . (string)$fbcfg->expectedanswer . '|'
-            . (string)$fbcfg->competencies);
+        // Sans les compétences : en changer ne périme pas un brief, que
+        // l'enseignant a pu relire et corriger.
+        return sha1((string)$fbcfg->exercise . '|' . (string)$fbcfg->expectedanswer);
     }
 
     /**
@@ -266,9 +266,10 @@ class brief {
             $parts[] = "ÉNONCÉ (configuration de la correction IA) :\n"
                 . content::truncate(trim((string)$fbcfg->exercise), 4000);
         }
-        if (trim((string)$fbcfg->competencies) !== '') {
+        $competencies = activity::competencies($fbcfg);
+        if ($competencies !== '') {
             $parts[] = "COMPÉTENCES ÉVALUÉES :\n"
-                . content::truncate(trim((string)$fbcfg->competencies), 1000);
+                . content::truncate($competencies, 1000);
         }
         if (trim((string)$fbcfg->expectedanswer) !== '') {
             $parts[] = "CORRIGÉ ET BARÈME — CONFIDENTIEL, à NE JAMAIS reproduire ni paraphraser "

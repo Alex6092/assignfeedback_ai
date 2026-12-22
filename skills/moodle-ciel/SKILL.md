@@ -42,7 +42,7 @@ Le résultat attendu est un parcours **déployable** : des fichiers prêts à ê
    **QCM d'entraînement** → 1 ou 2 **TP évalués en classe** → au moins un **TP bonus** → **test
    sommatif**. Le **TD** (travail dirigé, 20 à 30 min, non évalué) déroule un cas pratique concret
    en intercalant des textes de guidage et des questions à indices : il fait mettre en œuvre la leçon
-   pas à pas. Le **TP d'entraînement** se fait à la maison, avec le Tuteur IA, sans EFE ni
+   pas à pas. Le **TP d'entraînement** se fait à la maison, avec le Tuteur IA, sans report EFE ni
    surveillance : l'IA est tolérée, c'est de l'apprentissage. Le **TP évalué en classe** est un
    devoir **fermé avant la séance**, surveillé avec **code de séance mais sans mode examen** (la
    leçon et le TD restent consultables), reporté à EFE, que l'enseignant ouvre lui-même pour la
@@ -137,7 +137,7 @@ Pour chaque module, dans un dossier `Mx-sujet/`, dans l'ordre du déroulé :
 |---|---|---|
 | `lecon.html` | la leçon, une ou plusieurs pages entre marqueurs ; encadrés 📸 « Capture suggérée » là où une capture d'écran aiderait, et nom de leçon terminé par « (TODO : Captures) » tant qu'il en reste | `references/style-html.md`, `templates/lecon.html`, `templates/exemples-ia/lecon-M2-moodle.html` |
 | `td.questions.mjs` → `td.xml` | le **TD** : un cas pratique en 8 à 14 éléments, textes de guidage (`description`) intercalés avec des questions à indices, 20 à 30 min | `references/anatomie-module.md` § Le TD, `templates/td/td.questions.mjs`, `templates/exemples-cpp/td-M2.questions.mjs` |
-| `tp1/`, `tp2/`… | chaque **TP d'entraînement** (maison, Tuteur IA, sans EFE) : consigne élève, énoncé, corrigé sur 100, compétences, consignes du tuteur | `references/deploiement.md` § 1, `templates/tp/`, `templates/exemples-ia/tp-M3-1-moodle.json` |
+| `tp1/`, `tp2/`… | chaque **TP d'entraînement** (maison, Tuteur IA, compétence travaillée sans report EFE) : consigne élève, énoncé, corrigé sur 100, consignes du tuteur | `references/deploiement.md` § 1, `templates/tp/`, `templates/exemples-ia/tp-M3-1-moodle.json` |
 | `entrainement.xml` | **QCM d'entraînement** : banque de 15 à 25 questions dans le style du sommatif, dont 1 à 3 corrigées par IA | `templates/exemples-ia/entrainement-M2.xml` |
 | `tp-evalues.mjs` → `tpe1/`, `tpe2/`, `tpb/` | les **TP évalués en classe** et le **TP bonus** : un fichier de données (sujet en niveaux, corrigé, barème, erreurs typiques, jeux d'essai ; vérification VM si le TP se fait sur la VM de cours) d'où `scripts/make-tpe.mjs` tire les dossiers de TP, le manifeste `tp-evalues.deploy.json` (TP évalués puis bonus) et la `fiche-tp-evalues.html` | `references/anatomie-module.md` § Les TP, `templates/tp-evalue/tp-evalues.mjs`, `templates/exemples-cpp/tp-evalues-M2.mjs` ; VM de cours : `references/verification-vm.md` |
 | `projet/` et son manifeste | seulement si un **projet** est prévu : consigne, attendus, **grille d'évaluation**, conseils à l'agent de correction | `references/grilles.md`, `templates/projet/` |
@@ -194,7 +194,7 @@ imprimables » dans le cours, ou export en lot par `moodle_export_lessons_pdf`.
 │   ├── lecon.html
 │   ├── images/                  images de la leçon ; diagrammes : source .puml + PNG généré
 │   ├── td.questions.mjs, td.xml TD (source, Moodle XML généré)
-│   ├── tp1/                     TP d'entraînement : consigne.html, enonce.txt, corrige.txt, competences.txt, tuteur.txt
+│   ├── tp1/                     TP d'entraînement : consigne.html, enonce.txt, corrige.txt, tuteur.txt
 │   ├── entrainement.xml         QCM d'entraînement
 │   ├── tp-evalues.mjs           TP évalués + bonus (source), puis générés : tpe1/, tpe2/, tpb/
 │   │                            (+ vm-verifications.txt, vm-attendues.txt, vm-script.sh sur VM de cours),

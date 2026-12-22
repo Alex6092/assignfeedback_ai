@@ -269,6 +269,17 @@ class activity {
     }
 
     /**
+     * Compétences du devoir : celles choisies dans EFE, à défaut l'ancien texte
+     * libre de la correction IA (seul lu avant assignfeedback_ai 2.7.0).
+     *
+     * @param \stdClass $fbcfg réglages de la correction IA
+     */
+    public static function competencies(\stdClass $fbcfg): string {
+        return class_exists('\\assignfeedback_ai\\competencies')
+            ? \assignfeedback_ai\competencies::text($fbcfg) : trim((string)$fbcfg->competencies);
+    }
+
+    /**
      * Supprime les conversations et messages d'un module, en conservant la
      * configuration du tuteur (cas d'un effacement de données personnelles :
      * l'activité, elle, continue d'exister).

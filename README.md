@@ -1611,8 +1611,8 @@ reçoit une notification : copies rendues et corrigées, élèves qui manquent, 
 bouton. Elle part dans les dix minutes qui suivent la fermeture, une fois que plus aucun
 groupe ni tiers-temps n'est ouvert.
 
-Sans grille, l'agent enquête sur chaque ligne du champ « Compétences évaluées » (8 au
-plus), ou sur le travail entier si ce champ est vide.
+Sans grille, l'agent enquête sur chaque compétence choisie dans la section « Compétences
+EFE » du devoir (8 au plus), ou sur le travail entier s'il n'y en a pas.
 
 Le **dossier de l'agent**, réservé aux enseignants, montre pour chaque critère le constat,
 les preuves avec un lien vers la ligne citée, l'enquête complète et les faits calculés. On

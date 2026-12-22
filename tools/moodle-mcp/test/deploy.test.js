@@ -74,8 +74,7 @@ ${block('<h1>Les convolutions</h1><p>b</p><img src="images/conv.png" alt="Convol
     q('aishortanswer', 'IA-M5-E03')));
   await fs.writeFile(path.join(dir, 'sommatif.xml'), quiz(q('multichoice', 'IA-T5-Q1', 8), q('aiessay', 'IA-T5-Q2', 12)));
   await fs.mkdir(path.join(dir, 'tp1'));
-  for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.'],
-    ['competences.txt', 'C08 — Coder']]) {
+  for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.']]) {
     await fs.writeFile(path.join(dir, 'tp1', file), text);
   }
   const manifest = {
@@ -382,8 +381,7 @@ async function tdEtBonusOnDisk() {
     q('description', 'CPP-M5-TD-T2', 0), q('coderunner', 'CPP-M5-TD-Q2', 2)));
   for (const tp of ['tpe1', 'tpb']) {
     await fs.mkdir(path.join(dir, tp));
-    for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.'],
-      ['competences.txt', 'C08 — Coder']]) {
+    for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.']]) {
       await fs.writeFile(path.join(dir, tp, file), text);
     }
   }
@@ -450,7 +448,7 @@ async function liensOnDisk(files = {}) {
     'lecon.html': block('<h1>Leçon</h1><p><a href="@@CM:tp1@@">le TP</a>, <a href="@@CM:2264@@">la leçon de M4</a>, '
       + '<a href="@@CM:video@@">la vidéo</a>, <a href="@@CM:lecon@@">cette leçon</a>.</p>'),
     'tp1/consigne.html': '<p>Relis <a href="@@CM:lecon@@">la leçon</a>.</p>',
-    'tp1/enonce.txt': 'Énoncé', 'tp1/corrige.txt': 'Noter sur 100.', 'tp1/competences.txt': 'C08 — Coder',
+    'tp1/enonce.txt': 'Énoncé', 'tp1/corrige.txt': 'Noter sur 100.',
     'page.html': block('<p>Avant <a href="@@CM:tp1@@">le TP</a>.</p>'),
     ...files,
   };
@@ -741,4 +739,17 @@ test('deployModule : grille absente, illisible ou hors TP → refus avant toute 
     await assert.rejects(deployModule(moodle, await projectOnDisk(options, files)), message);
     assert.equal(moodle.calls.length, 0);
   }
+});
+
+test('compétence travaillée : affichée sans report, sur tous les rôles', () => {
+  const manifest = { course: { teacher_id: 2 } };
+  const efe = { competences: ['C08.3.D4.T5'], report: false };
+  for (const role of ['tp', 'lecon', 'td', 'entrainement', 'page', 'url', 'sommatif']) {
+    const settings = roleSettings({ role, efe, questions: { draw: 5 } }, manifest);
+    assert.equal(settings.efenotes_enabled, 0, role);
+    assert.deepEqual(settings.efenotes_competence, ['C08.3.D4.T5'], role);
+    assert.equal(settings.efenotes_punct_enabled, undefined, role);
+  }
+  assert.throws(() => roleSettings({ role: 'lecon', key: 'l', efe: { competences: ['C08.3'] } }, manifest), /ne remonte pas à EFE/);
+  assert.equal(roleSettings({ role: 'tp', efe: { competences: ['C08.3'] } }, manifest).efenotes_enabled, 1);
 });

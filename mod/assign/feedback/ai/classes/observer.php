@@ -157,7 +157,7 @@ class observer {
         $formdata->instance = $assignid;
 
         $fields = array(
-            'systemprompt', 'exercise', 'expectedanswer', 'competencies',
+            'systemprompt', 'exercise', 'expectedanswer',
             'apiurl', 'apiurl_override',
             'model',  'model_override',
             'apikey', 'apikey_override',
@@ -173,6 +173,13 @@ class observer {
         // « automatique ») ; le remplir avec '' reviendrait à le décocher.
         if (isset($_POST['assignfeedback_ai_autograde'])) {
             $formdata->assignfeedback_ai_autograde = $_POST['assignfeedback_ai_autograde'];
+        }
+        // Agent : même règle (champs absents sans local_projectreview).
+        foreach (array('agentmode', 'agentharmony', 'agentnotes') as $f) {
+            $key = 'assignfeedback_ai_' . $f;
+            if (isset($_POST[$key])) {
+                $formdata->{$key} = $_POST[$key];
+            }
         }
         // Vérification VM : même règle (champs absents sans local_proxmoxvm,
         // ou quand le cours ne l'autorise pas).

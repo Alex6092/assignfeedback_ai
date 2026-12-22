@@ -58,12 +58,12 @@ visé par le référentiel.
   `C03.4.R4.T5` (travaux livrés conformes), `C03.5.R4.T5` et `C11.5` (travail réalisé dans le calme
   et les délais). Varie-les, toujours sur des codes N2/N3. Elle ne concerne que les TP rendus à une
   échéance : ni les **TP évalués en classe** ni le **TP bonus** (la séance fermée tient lieu de
-  délai), ni les TP d'entraînement (sans EFE).
+  délai), ni les TP d'entraînement (sans report EFE).
 - **Varier les compétences** au fil du parcours : le tableau de couverture doit montrer un éventail
   large, et pas la même compétence partout. Pour chaque bloc d'examen visé, couvre ses compétences.
-- **Libellé pour la Correction IA et les questions IA** : une ligne par compétence, au format
-  `Cxx — Libellé de la compétence` (TP), ou `Cxx — Libellé : critère` (champ `<competencies>`
-  d'une composition IA).
+- **Correction IA d'un devoir** : elle lit les compétences choisies dans EFE (clé `efe` du manifeste,
+  avec `"report": false` si la note ne remonte pas). **Questions IA** : une ligne par compétence, au
+  format `Cxx — Libellé : critère` (champ `<competencies>` d'une composition IA).
 
 Exemples relevés dans les parcours :
 

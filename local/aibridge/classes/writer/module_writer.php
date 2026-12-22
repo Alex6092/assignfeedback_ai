@@ -360,26 +360,25 @@ class module_writer {
     /**
      * Le formulaire d'EFE refuse un report sans compétence ; créée par
      * programme, l'activité n'y passe pas : le pont le vérifie lui-même.
-     * Les codes N1 seuls (« C04 ») sont refusés : N2 au minimum.
+     * Les codes N1 seuls (« C04 ») sont refusés : N2 au minimum. Sans report
+     * (efenotes_enabled = 0), les compétences sont seulement « travaillées ».
      *
      * @param array    $settings
      * @param string[] $warnings
      */
     private static function check_efe(array $settings, array &$warnings): void {
-        if (empty($settings['efenotes_enabled'])) {
-            return;
-        }
+        $enabled = !empty($settings['efenotes_enabled']);
         $codes = array_merge((array)($settings['efenotes_competence'] ?? array()),
             !empty($settings['efenotes_punct_enabled']) ? (array)($settings['efenotes_punct_competence'] ?? array()) : array());
-        if (!array_filter((array)($settings['efenotes_competence'] ?? array()), 'strlen')) {
+        if ($enabled && !array_filter((array)($settings['efenotes_competence'] ?? array()), 'strlen')) {
             throw new \moodle_exception('error_efenocompetence', 'local_aibridge');
         }
-        foreach ($codes as $code) {
+        foreach (array_filter($codes, 'strlen') as $code) {
             if (!self::valid_efe_code((string)$code)) {
                 throw new \moodle_exception('error_efecode', 'local_aibridge', '', $code);
             }
         }
-        if (empty($settings['efenotes_prof_moodleid'])) {
+        if ($enabled && empty($settings['efenotes_prof_moodleid'])) {
             $warnings[] = 'EFE sans enseignant (efenotes_prof_moodleid) : les reports partiront sans enseignant désigné.';
         }
     }

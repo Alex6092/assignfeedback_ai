@@ -97,10 +97,16 @@ function quizIa(activity) {
   };
 }
 
-/** Champs EFE du formulaire (local_efenotes). */
+/**
+ * Champs EFE du formulaire (local_efenotes). Avec « report: false », les compétences sont seulement affichées
+ * comme travaillées : aucune note ne part vers EFE. C'est la seule forme possible hors des activités évaluées.
+ */
 function efe(activity, manifest) {
   if (!activity.efe) {
     return {};
+  }
+  if (activity.efe.report === false) {
+    return { efenotes_enabled: 0, efenotes_competence: activity.efe.competences ?? [] };
   }
   const punct = activity.efe.ponctualite ?? [];
   return {
@@ -187,6 +193,9 @@ function tp(activity, manifest) {
   };
 }
 
+/** Rôles dont la note peut remonter à EFE. */
+const REPORTED_ROLES = ['tp', 'quiz-ia', 'sommatif', 'finale'];
+
 const LECON = {
   custom: 1, grade: 0, maxattempts: 1, review: 0, retake: 0, modattempts: 0, practice: 0,
   progressbar: 0, displayleft: 0, completion: 2, completionendreached: 1,
@@ -200,18 +209,22 @@ const LECON = {
  * @param {object} manifest manifeste complet (enseignant pour EFE...)
  */
 export function roleSettings(activity, manifest) {
+  if (activity.efe && activity.efe.report !== false && !REPORTED_ROLES.includes(activity.role)) {
+    throw new Error(`${activity.key ?? activity.role} : une activité de rôle « ${activity.role} » ne remonte pas à EFE ; `
+      + 'ajouter "report": false dans « efe » pour afficher ses compétences comme travaillées.');
+  }
   let base;
   switch (activity.role) {
-    case 'lecon': base = { ...LECON }; break;
-    case 'entrainement': base = entrainement(activity); break;
-    case 'td': base = td(); break;
+    case 'lecon': base = { ...LECON, ...efe(activity, manifest) }; break;
+    case 'entrainement': base = { ...entrainement(activity), ...efe(activity, manifest) }; break;
+    case 'td': base = { ...td(), ...efe(activity, manifest) }; break;
     case 'sommatif': base = { ...sommatif(), ...efe(activity, manifest) }; break;
     case 'finale': base = { ...sommatif(), ...efe(activity, manifest) }; break;
     case 'quiz-ia': base = { ...quizIa(activity), ...efe(activity, manifest) }; break;
     case 'tp': base = tp(activity, manifest); break;
-    case 'page': base = { completion: 0, printintro: 0, printlastmodified: 0 }; break;
+    case 'page': base = { completion: 0, printintro: 0, printlastmodified: 0, ...efe(activity, manifest) }; break;
     case 'label': base = {}; break;
-    case 'url': base = { externalurl: activity.url ?? '', completion: 0 }; break;
+    case 'url': base = { externalurl: activity.url ?? '', completion: 0, ...efe(activity, manifest) }; break;
     default: throw new Error(`rôle « ${activity.role} » non déployable par le pont`);
   }
   return { ...base, ...(activity.overrides ?? {}) };

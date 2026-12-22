@@ -267,5 +267,25 @@ function xmldb_local_aichat_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026111200, 'local', 'aichat');
     }
+
+    // 2026122500 : l'empreinte des briefs ne compte plus les compétences. Les briefs à jour le restent.
+    if ($oldversion < 2026122500) {
+        if ($dbman->table_exists('assignfeedback_ai')) {
+            $rs = $DB->get_recordset_sql("SELECT t.id, t.briefhash, f.exercise, f.expectedanswer, f.competencies
+                                            FROM {local_aichat_activity} t
+                                            JOIN {course_modules} cm ON cm.id = t.cmid
+                                            JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
+                                            JOIN {assignfeedback_ai} f ON f.assignment = cm.instance
+                                           WHERE t.briefhash <> ''");
+            foreach ($rs as $row) {
+                if ($row->briefhash === sha1($row->exercise . '|' . $row->expectedanswer . '|' . $row->competencies)) {
+                    $DB->set_field('local_aichat_activity', 'briefhash',
+                        sha1($row->exercise . '|' . $row->expectedanswer), array('id' => $row->id));
+                }
+            }
+            $rs->close();
+        }
+        upgrade_plugin_savepoint(true, 2026122500, 'local', 'aichat');
+    }
     return true;
 }

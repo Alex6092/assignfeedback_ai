@@ -103,7 +103,7 @@ la question peut se répondre en quelques phrases.
 | Prompt système | pré-rempli avec le prompt du site. À adapter pour un TP particulier |
 | Énoncé de l'exercice | le texte de l'exercice **tel que l'élève l'a reçu** |
 | Corrigé attendu / barème | la référence de correction, avec la répartition des points. **Ne jamais le mettre dans la description du devoir** |
-| Compétences évaluées | une par ligne (référentiel) ; guide le jugement de l'IA, n'est jamais envoyé à EFE |
+| Compétences | plus de champ : l'IA lit celles choisies dans la section « Compétences EFE » du devoir. Description : « Compétence évaluée » si la note est reportée, « Compétence travaillée » sinon |
 | Surcharges (URL de l'API, modèle, clé, vision) | à laisser décochées en usage normal ; vision = images des remises envoyées au modèle |
 | Vérifier la VM de cours de l'élève | seulement avec `local_proxmoxvm` et la vérification activée dans le cours : à la remise, la VM est inspectée (trace des commandes, état) et le rapport y est confronté ; champs « Activité lue (heures avant la remise) », « Vérifications d'état exécutées dans la VM », « Commandes attendues dans l'historique de la VM », « Script d'analyse exécuté dans la VM » ; voir `verification-vm.md` |
 

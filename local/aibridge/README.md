@@ -200,6 +200,15 @@ L'agent de correction (`local_projectreview`) se règle par les champs `assignfe
 (sans préfixe, champs absents gardés) ensuite. Avertissements : plugin absent, aucun jeton GitHub sur le
 site, pas de grille, vérification VM sur le même devoir. Le jeton n'est jamais lu ni renvoyé.
 
+### Compétences évaluées ou travaillées (0.6.1)
+
+`efenotes_competence` se donne sur tout type d'activité ayant une description (pas les étiquettes). Avec
+`efenotes_enabled = 1` (activité notée), la note part vers EFE et la description affiche « Compétence
+évaluée ». Avec `efenotes_enabled = 0`, rien n'est envoyé et elle affiche « Compétence travaillée »
+(`local_efenotes` 1.10.0 ; avant, les codes sont gardés sans être affichés). Les codes sont contrôlés
+dans les deux cas. Ce sont ces compétences que l'IA reçoit : le champ `assignfeedback_ai_competencies`
+n'existe plus (assignfeedback_ai 2.7.0).
+
 ### Images des leçons (0.3.3)
 
 `local_aibridge_set_lesson_pages` reçoit, à côté des pages, `files` : une liste JSON

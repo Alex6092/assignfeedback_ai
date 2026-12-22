@@ -180,8 +180,8 @@ déduis pas : le format change la durée, le livrable et ce que la Correction IA
   Compromettre un compte » / « TP 6.2 Concevoir une politique d'authentification » ; concevoir puis
   analyser ; réaliser puis réparer).
 - Chaque TP **évalué** vise **une** compétence (un code EFE) ; son barème est centré sur elle. Un TP
-  d'entraînement porte les mêmes compétences dans « compétences évaluées » (champ de la Correction IA)
-  mais ne remonte pas à EFE.
+  d'entraînement porte le même code avec `"report": false` : il s'affiche « Compétence travaillée »,
+  l'IA en tient compte, mais rien ne remonte à EFE.
 - Un **fil rouge** est bienvenu dans les TP d'entraînement : dans Cyber, chaque TP alimente une page
   du rapport d'audit final. Les TP évalués s'en détachent (sujet inédit).
 - Un TP évalué n'est faisable qu'en classe (activité surveillée, restriction automatique aux heures de

@@ -119,15 +119,6 @@ class assign_feedback_ai extends assign_feedback_plugin {
         $mform->setDefault('assignfeedback_ai_expectedanswer',
             ($cfg && $cfg->expectedanswer !== null) ? $cfg->expectedanswer : '');
 
-        // --- Compétences évaluées ---
-        $mform->addElement('textarea', 'assignfeedback_ai_competencies',
-            get_string('competencies', 'assignfeedback_ai'),
-            array('rows' => 3, 'cols' => 60));
-        $mform->setType('assignfeedback_ai_competencies', PARAM_RAW);
-        $mform->addHelpButton('assignfeedback_ai_competencies', 'competencies', 'assignfeedback_ai');
-        $mform->setDefault('assignfeedback_ai_competencies',
-            ($cfg && $cfg->competencies !== null) ? $cfg->competencies : '');
-
         // --- Report automatique de la note proposée par l'IA ---
         // Décoché : l'IA rédige toujours son feedback, mais c'est l'enseignant
         // qui saisit la note. Coché par défaut (comportement historique).
@@ -230,7 +221,6 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'assignfeedback_ai_systemprompt',
             'assignfeedback_ai_exercise',
             'assignfeedback_ai_expectedanswer',
-            'assignfeedback_ai_competencies',
             'assignfeedback_ai_autograde',
             'assignfeedback_ai_apiurl_override',
             'assignfeedback_ai_apiurl',
@@ -381,8 +371,6 @@ class assign_feedback_ai extends assign_feedback_plugin {
                                 ? $formdata->assignfeedback_ai_exercise : '';
         $row->expectedanswer  = isset($formdata->assignfeedback_ai_expectedanswer)
                                 ? $formdata->assignfeedback_ai_expectedanswer : '';
-        $row->competencies    = isset($formdata->assignfeedback_ai_competencies)
-                                ? $formdata->assignfeedback_ai_competencies : '';
 
         $row->apiurl          = isset($formdata->assignfeedback_ai_apiurl)
                                 ? $formdata->assignfeedback_ai_apiurl : '';
@@ -1626,8 +1614,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if (!empty($cfg->exercise)) {
             $parts[] = "EXERCICE :\n" . $cfg->exercise;
         }
-        if (!empty($cfg->competencies)) {
-            $parts[] = "COMPETENCES EVALUEES :\n" . $cfg->competencies;
+        $competencies = \assignfeedback_ai\competencies::text($cfg);
+        if ($competencies !== '') {
+            $parts[] = "COMPETENCES EVALUEES :\n" . $competencies;
         }
         if (!empty($cfg->expectedanswer)) {
             $parts[] = "ATTENDUS / CORRIGE :\n" . $cfg->expectedanswer;

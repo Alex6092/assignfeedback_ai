@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Génère, pour un module, les fichiers des « TP évalués en classe » et du « TP bonus » à partir de
 // <dossier du module>/tp-evalues.mjs :
-//   tpe<k>/ et tpb/        consigne.html, enonce.txt, corrige.txt, competences.txt  (un dossier par TP)
+//   tpe<k>/ et tpb/        consigne.html, enonce.txt, corrige.txt  (un dossier par TP)
 //   tp-evalues.deploy.json manifeste des TP évalués puis du TP bonus : devoirs surveillés (code de séance, sans mode
 //                          examen), report EFE actif, bonus réservé à ceux qui ont rendu les TP évalués (requires)
 //   tp-bonus.deploy.json   (avec --bonus-seul) manifeste du seul TP bonus, quand les TP évalués existent déjà
@@ -32,7 +32,6 @@
 //     num, titre,                 numéro (1, 2…) et titre ; bonus: true pour le TP bonus (num libre)
 //     code, codeLibelle,          code EFE N2/N3 et son libellé
 //     duree,                      durée INDICATIVE en minutes (fiche enseignant seulement, jamais dans la consigne)
-//     competences,                « Cxx — Libellé » (champ « compétences évaluées » de la Correction IA)
 //     consigne,                   HTML vu par l'élève (niveaux progressifs, dernier niveau = défi)
 //     solution | fichiers,        corrigé (texte) ou { 'Nom.h': '…', 'Nom.cpp': '…' } ; solutionCompile? (voir verifier-tpe)
 //     bareme: [{ titre, pts, items: [[texte, pts], …] }],   total = 100, chaque bloc = somme de ses lignes
@@ -127,7 +126,6 @@ for (const tp of tps) {
     'Consigne de feedback bienveillant : valoriser ce qui est réussi, nommer l\'erreur et la ligne concernée, expliquer posément pourquoi, sans réécrire le code à la place de l\'élève. Toute solution correcte différente du corrigé type reçoit tous les points.',
   ].join('\n');
   fs.writeFileSync(path.join(sub, 'corrige.txt'), corrige + '\n');
-  fs.writeFileSync(path.join(sub, 'competences.txt'), tp.competences + '\n');
   if (tp.grille) {
     fs.writeFileSync(path.join(sub, 'grille.json'),
       JSON.stringify({ format: 'moodle-ciel/grille@1', name: nomTp(tp), ...tp.grille }, null, 2) + '\n');

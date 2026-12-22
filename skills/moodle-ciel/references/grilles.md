@@ -113,8 +113,7 @@ compétence vient des points obtenus sur les points possibles des critères qui 
   dans la note, mais ne remonte pas : vérifie que c'est voulu.
 - La clé `efe` reste nécessaire dans le manifeste (elle active le report). Sans `competences`, elle
   reprend les codes de la grille.
-- `competences.txt` est autre chose : il guide le jugement de l'IA et n'est **jamais** envoyé à EFE. Mets-y
-  les compétences des critères, au format « Cxx — Libellé ».
+- L'IA reçoit aussi ces compétences (intitulés EFE des critères) : il n'y a plus de `competences.txt`.
 - La règle « une compétence par activité notée » ne vaut plus avec une grille ; reste sobre : 2 à 4 codes.
 
 ## 6. L'agent de correction : projets GitHub et gros rendus

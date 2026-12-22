@@ -389,7 +389,6 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
       settings.activity = resolve(await read(path.join(tpdir, 'consigne.html')));
       settings.assignfeedback_ai_exercise = await read(path.join(tpdir, 'enonce.txt'));
       settings.assignfeedback_ai_expectedanswer = await read(path.join(tpdir, 'corrige.txt'));
-      settings.assignfeedback_ai_competencies = await read(path.join(tpdir, 'competences.txt'));
       try {
         settings.aichatcustomprompt = await read(path.join(tpdir, 'tuteur.txt'));
       } catch {
@@ -596,7 +595,7 @@ async function verify(client, manifest, report, rubrics) {
     }
     if (activity.efe) {
       const efe = module.extensions?.efe?.competences_json?.quality ?? [];
-      diff('EFE', activity.efe.competences.join(','), efe.join(','));
+      diff('EFE', (activity.efe.competences ?? []).join(','), efe.join(','));
     }
     if (activity.role === 'tp') {
       // Le Tuteur IA est coupé sur un TP évalué ou bonus (overrides.aichatenabled = 0) : c'est voulu.

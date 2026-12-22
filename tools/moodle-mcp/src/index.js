@@ -32,7 +32,7 @@ async function main() {
     + 'moodle_set_rubric (grille d\'évaluation d\'un devoir), puis moodle_get_module pour '
     + 'vérifier ; moodle_delete_draft retire un brouillon encore masqué. Toujours un dry_run avant une création.';
   const server = new McpServer(
-    { name: 'moodle', version: '0.3.0' },
+    { name: 'moodle', version: '0.3.1' },
     {
       instructions: 'Accès à Moodle via le plugin local_aibridge. Commencer par moodle_site_info, puis '
         + 'moodle_list_courses et moodle_get_course pour le plan d\'un cours, moodle_get_module pour le détail '

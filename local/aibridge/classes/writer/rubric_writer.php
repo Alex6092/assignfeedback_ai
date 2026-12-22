@@ -299,7 +299,7 @@ class rubric_writer {
             return; // Report de la note globale : rien d'inhabituel.
         }
         if (!$enabled) {
-            $warnings[] = 'Grille : compétences par critère données, mais le report EFE n\'est pas activé.';
+            $warnings[] = 'Grille : compétences par critère travaillées seulement, le report EFE n\'est pas activé.';
         }
         if ($without) {
             $warnings[] = 'Grille : critère(s) ' . implode(', ', $without) . ' sans compétence ; leurs points comptent '

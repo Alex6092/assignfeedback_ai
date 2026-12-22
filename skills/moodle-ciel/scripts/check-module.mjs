@@ -109,6 +109,8 @@ const criterionCodes = (a) => {
   const criteria = rubricOf(a)?.criteria;
   return [...new Set((Array.isArray(criteria) ? criteria : []).map((c) => String(c?.efe ?? '').trim()).filter(Boolean))];
 };
+/** La note remonte-t-elle à EFE ? Sinon, la compétence est seulement affichée comme travaillée. */
+const reported = (a) => !!a.efe && a.efe.report !== false && a.overrides?.efenotes_enabled !== 0;
 const keys = new Set();
 if (manifest) {
   const m = manifestName;
@@ -118,7 +120,7 @@ if (manifest) {
   if (!Number.isInteger(manifest.course?.id) || manifest.course.id <= 0) warn(m, 'course.id à renseigner (cours bac à sable cible)');
   if (!manifest.prefix) warn(m, 'prefix manquant (préfixe des idnumbers : CY, IA…)');
   if (!activities.length) err(m, 'aucune activité');
-  if (activities.some((a) => a.efe) && !(manifest.course?.teacher_id > 0)) {
+  if (activities.some(reported) && !(manifest.course?.teacher_id > 0)) {
     warn(m, 'course.teacher_id manquant : EFE désignerait le compte de service du pont comme enseignant');
   }
 }
@@ -168,12 +170,12 @@ for (const [i, a] of activities.entries()) {
       if (bonus && !a.supervised.nocatchup) warn(where, 'TP bonus sans « nocatchup » : la plupart des élèves ne le feront pas, ils apparaîtraient tous « à rattraper »');
       if (a.supervised.planned && !DATE.test(a.supervised.planned)) err(where, 'supervised.planned : date « AAAA-MM-JJTHH:MM » attendue');
       if (a.overrides?.aichatenabled !== 0) warn(where, 'Tuteur IA actif sur un TP évalué : ajouter overrides.aichatenabled = 0 (aucune aide en séance évaluée)');
-      if (!a.efe || a.overrides?.efenotes_enabled === 0) err(where, `${bonus ? 'TP bonus' : 'TP évalué'} sans report EFE : tout ce qui est évalué remonte à EFE (code N2/N3)`);
+      if (!reported(a)) err(where, `${bonus ? 'TP bonus' : 'TP évalué'} sans report EFE : tout ce qui est évalué remonte à EFE (code N2/N3)`);
       if (bonus && !a.requires?.length) err(where, 'TP bonus sans « requires » : il n\'ouvre qu\'à ceux qui ont rendu les TP évalués du module (leurs clés ou cmid)');
-    } else if (a.agent && a.efe && a.overrides?.efenotes_enabled !== 0) {
+    } else if (a.agent && reported(a)) {
       info(where, 'projet fait hors séance surveillée avec report EFE : à confirmer par l\'enseignant (il a pu être fait avec une IA)');
-    } else if (a.efe && a.overrides?.efenotes_enabled !== 0) {
-      warn(where, "TP d'entraînement (non surveillé) avec report EFE actif : seuls les TP évalués en classe et les tests sommatifs remontent à EFE (ajouter overrides.efenotes_enabled = 0 ou retirer efe)");
+    } else if (reported(a)) {
+      warn(where, `TP d'entraînement (non surveillé) avec report EFE actif : seuls les TP évalués en classe et les tests sommatifs remontent à EFE (ajouter "report": false dans efe : compétence travaillée)`);
     }
   }
   if (a.duedate && !DATE.test(a.duedate)) err(where, `duedate : date « AAAA-MM-JJTHH:MM » attendue`);
@@ -193,7 +195,7 @@ for (const [i, a] of activities.entries()) {
     if (a.role !== 'tp') err(where, '« agent » ne s\'applique qu\'à un TP (rôle tp)');
     else if (a.agent !== true && (typeof a.agent !== 'object' || Array.isArray(a.agent) || Object.keys(a.agent).some((k) => k !== 'harmony') || typeof a.agent.harmony !== 'boolean')) err(where, '« agent » : true, ou { "harmony": false }');
     else {
-      if (!a.rubric) warn(where, 'agent sans grille d\'évaluation : il juge chaque ligne de competences.txt, sans niveaux décrits (ajouter grille.json et "rubric": true)');
+      if (!a.rubric) warn(where, 'agent sans grille d\'évaluation : il juge chaque compétence EFE du devoir, sans niveaux décrits (ajouter grille.json et "rubric": true)');
       if (a.vm) warn(where, 'agent et vérification VM sur le même devoir : la vérification VM sera inactive');
       if (a.notebook) err(where, 'l\'agent ne lit pas les notebooks : retirer « agent » ou « notebook »');
       if (a.agent.harmony !== false && !a.supervised && !a.overrides?.cutoffdate) warn(where, 'harmonisation sans date limite (overrides.cutoffdate) : un élève qui ne rend jamais retient les notes de toute la classe, jusqu\'au bouton « Harmoniser sans attendre »');
@@ -204,27 +206,32 @@ for (const [i, a] of activities.entries()) {
   const gridCodes = a.rubric ? criterionCodes(a) : [];
   if (gridCodes.length && !a.efe) warn(where, 'grille avec des compétences EFE, mais pas de clé « efe » : rien ne remontera');
   if (a.efe) {
-    if (!EFE_ROLES.includes(a.role)) err(where, `pas d'EFE pour le rôle « ${a.role} » (TD, entraînement et vidéo restent hors EFE)`);
+    if (a.role === 'label' || NOT_DEPLOYED.includes(a.role)) err(where, `pas de clé « efe » pour le rôle « ${a.role} »`);
+    else if (!EFE_ROLES.includes(a.role) && a.efe.report !== false) err(where, `rôle « ${a.role} » sans report EFE : ajouter "report": false dans efe (compétence travaillée)`);
+    if (a.efe.report !== undefined && typeof a.efe.report !== 'boolean') err(where, 'efe.report : true ou false');
     const codes = a.efe.competences?.length ? a.efe.competences : gridCodes;
     if (!codes.length) err(where, 'efe.competences vide');
-    if (gridCodes.length) info(where, `report EFE par critère de la grille : ${gridCodes.join(', ')}`);
+    if (!reported(a)) info(where, `compétence travaillée, sans report EFE : ${codes.join(', ')}`);
+    else if (gridCodes.length) info(where, `report EFE par critère de la grille : ${gridCodes.join(', ')}`);
     else if (codes.length > 1) warn(where, 'plusieurs compétences EFE : une seule par activité notée, en principe');
     for (const code of [...codes, ...(a.efe.ponctualite ?? [])]) {
       if (N1.test(code)) err(where, `code EFE « ${code} » de niveau N1 : N2 au minimum`);
       else if (!N2N3.test(code)) err(where, `code EFE « ${code} » mal formé`);
       else if (efeCodes && !efeCodes.has(code)) err(where, `code EFE « ${code} » absent du référentiel EFE`);
     }
-    if (a.efe.ponctualite?.length && a.role !== 'tp') warn(where, 'ponctualité EFE sur un test : réservée aux TP');
-    if (a.efe.after_due === false) {
+    if (a.efe.ponctualite?.length && !reported(a)) warn(where, 'ponctualité EFE sans report : ignorée');
+    else if (a.efe.ponctualite?.length && a.role !== 'tp') warn(where, 'ponctualité EFE sur un test : réservée aux TP');
+    if (reported(a) && a.efe.after_due === false) {
       if (a.role === 'tp' && a.supervised) info(where, 'TP évalué : report EFE immédiat, sans date de rendu (à reprendre si tu poses des dates : after_due + duedate)');
       else warn(where, 'report EFE immédiat (after_due: false) : la règle est de reporter après la date de rendu');
     }
-    if (a.efe.after_due !== false && !a.duedate) err(where, 'report après la date de rendu sans duedate');
+    if (reported(a) && a.efe.after_due !== false && !a.duedate) err(where, 'report après la date de rendu sans duedate');
   } else if (a.role === 'tp' && !a.supervised) {
-    info(where, "TP d'entraînement : à la maison, sans EFE");
+    warn(where, 'TP sans compétence : l\'IA la lit dans EFE ; ajouter "efe": { "competences": ["C08.3.D4.T5"], "report": false }');
   } else if (EFE_ROLES.includes(a.role)) {
     warn(where, 'activité notée sans EFE');
   }
+  if (['quiz-ia', 'sommatif', 'finale'].includes(a.role) && a.efe && !reported(a)) warn(where, 'activité notée sans report EFE');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -395,7 +402,7 @@ if (manifest?.section?.summary_file) {
 
 for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSync(file(x.dir)))) {
   const p = (n) => path.join(a.dir, n);
-  for (const n of ['consigne.html', 'enonce.txt', 'corrige.txt', 'competences.txt']) {
+  for (const n of ['consigne.html', 'enonce.txt', 'corrige.txt']) {
     if (!exists(p(n)) || !read(p(n)).trim()) err(p(n), 'absent ou vide');
   }
   if (!exists(p('consigne.html')) || !exists(p('corrige.txt'))) continue;
@@ -432,11 +439,6 @@ for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSy
     warn(p('consigne.html'), `reprend un passage du corrigé : « ${leak} » (normal pour une signature ou un programme fourni ; sinon, c'est une fuite)`);
   } else if (leak) {
     err(p('consigne.html'), `reprend un passage du corrigé : « ${leak} »`);
-  }
-  if (exists(p('competences.txt'))) {
-    for (const line of read(p('competences.txt')).split(/\r?\n/).filter((l) => l.trim())) {
-      if (!/^C(0[1-9]|1[01])\s*[—-]/.test(line.trim())) warn(p('competences.txt'), `ligne « ${line.trim()} » : format « Cxx — Libellé » attendu`);
-    }
   }
 }
 
@@ -759,7 +761,7 @@ function checkQuestions(a) {
   }
   // La compétence rapportée à EFE doit être celle que le test mesure : au moins la moitié des points.
   const efeN1 = (a.efe?.competences?.[0] ?? '').split('.')[0];
-  if (graded && N1.test(efeN1) && points > 0) {
+  if (graded && reported(a) && N1.test(efeN1) && points > 0) {
     const share = (pointsByTag.get(efeN1) ?? 0) / points;
     if (share < 0.5) {
       warn(name, `le test rapporte ${a.efe.competences[0]} à EFE, mais les questions étiquetées ${efeN1} ne font que ${Math.round(share * 100)} % des points`);

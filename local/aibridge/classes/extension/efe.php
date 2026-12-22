@@ -42,9 +42,6 @@ class efe implements extension {
     }
 
     public function summary(array $data): ?string {
-        if (empty($data['enabled'])) {
-            return null;
-        }
         $codes = array();
         if (isset($data['competences_json']['quality']) && is_array($data['competences_json']['quality'])) {
             $codes = $data['competences_json']['quality'];
@@ -55,6 +52,11 @@ class efe implements extension {
         // Critères de grille reliés à des compétences : ce sont eux qui sont reportés, pas la note globale.
         $criteria = $data['competences_json']['criteria'] ?? array();
         $criteria = is_array($criteria) ? array_values(array_unique(array_filter($criteria))) : array();
+        if (empty($data['enabled'])) {
+            // Compétences affichées dans la description, mais aucune note envoyée à EFE (local_efenotes 1.10.0).
+            $codes = $criteria ?: $codes;
+            return $codes ? 'Compétence travaillée ' . implode(', ', $codes) . ' (sans report EFE)' : null;
+        }
         if ($criteria) {
             return 'EFE ' . implode(', ', $criteria) . ' (par critère)';
         }

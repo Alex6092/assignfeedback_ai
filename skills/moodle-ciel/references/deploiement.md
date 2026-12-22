@@ -22,7 +22,6 @@ Mx-sujet/
 │   ├── consigne.html      → Instructions de l'activité (HTML, vue par l'élève)
 │   ├── enonce.txt         → Correction IA : énoncé de l'exercice
 │   ├── corrige.txt        → Correction IA : corrigé attendu / barème (score sur 100)
-│   ├── competences.txt    → Correction IA : compétences évaluées (une par ligne)
 │   └── tuteur.txt         → Tuteur IA : consignes supplémentaires (facultatif)
 ├── entrainement.questions.mjs   source des questions (→ scripts/build-questions.mjs)
 ├── entrainement.xml       banque d'entraînement (Moodle XML généré)
@@ -83,6 +82,7 @@ Champs d'une activité :
 | `rubric` | `tp` | `true` : grille d'évaluation lue dans `grille.json` du dossier du TP (`grilles.md`) ; elle fait la note à la place du barème sur 100 |
 | `agent` | `tp` (projet, gros rendu) | `true` ou `{ "harmony": false }` : correction par l'agent, avec les conseils facultatifs d'`agent.txt` (`grilles.md` § 6) |
 | `efe` | `tp` évalué ou bonus, `quiz-ia`, `sommatif`, `finale` | `{ "competences": ["C04.3"], "ponctualite": ["C03.4.R4.T5"], "after_due": true }` — codes N2/N3 uniquement ; pas de ponctualité sur les tests ni sur un TP évalué ; jamais sur un TD ni un TP d'entraînement ; avec une grille, `competences` peut être omis : ce sont les codes des critères |
+| `efe` avec `"report": false` | tous, sauf `label` (obligatoire hors `tp`, `quiz-ia`, `sommatif`, `finale`) | `{ "competences": ["C08.3.D4.T5"], "report": false }` : rien ne part vers EFE, la description affiche « Compétence **travaillée** » au lieu de « Compétence **évaluée** ». Conseillé sur le TP d'entraînement (même code que le TP évalué qu'il prépare) ; facultatif ailleurs |
 | `duedate` | `tp` (date du devoir), tests (date de rendu dans l'Avancement) | `"2026-11-03T17:40"` (heure de Paris) ; obligatoire avec `after_due` |
 | `supervised` | `sommatif`, `finale`, `tp` évalué ou bonus | sommatif : `{ "planned": "2026-11-03T14:00", "sessioncode": true, "exammode": true }` ; TP évalué ou bonus : `{ "sessioncode": true, "exammode": false, "nocatchup": true }` (`nocatchup` : jamais « à rattraper » ; absent : réglage de l'activité gardé ; jamais sur un sommatif) |
 | `requires` | tous (TP bonus surtout) | activités à achever avant d'accéder à celle-ci (condition d'accès « achèvement ») : clés d'activités placées plus haut dans le manifeste, ou cmid d'activités existantes : `["tpe1", "tpe2"]`, `[2313, 2314]` |

@@ -56,7 +56,7 @@ Each criterion is assessed twice, separately. If the two opinions differ, the ag
 
 If "Automatically apply the grade proposed by the AI" is ticked, the grade is applied without any action from you, except in three cases: a criterion could not be assessed, the work contains a text that tries to influence the correction, or a PDF comes from a known generator. The grade is then only proposed, and the student sees nothing until you validate it. A grade you have entered is never replaced.
 
-Allow several minutes per submission. Without a rubric, the agent investigates each line of the "Assessed competencies" field.';
+Allow several minutes per submission. Without a rubric, the agent investigates each competency chosen in the "EFE competencies" section of the assignment.';
 $string['agentharmony']         = 'Harmonise the class before applying grades';
 $string['agentharmony_help']    = 'Ticked: the agent\'s grades wait until every submission has been handed in and corrected. The agent then compares the submissions criterion by criterion. If it finds two similar pieces of work assessed differently, it reads the submission concerned again before deciding, and the grades are then applied.
 
@@ -101,8 +101,6 @@ $string['exercise']               = 'Exercise statement';
 $string['exercise_help']          = 'The exercise text the student had to answer.';
 $string['expectedanswer']         = 'Expected answer / marking scheme';
 $string['expectedanswer_help']    = 'Reference answer the AI uses to evaluate submissions.';
-$string['competencies']           = 'Evaluated competencies';
-$string['competencies_help']      = 'Skills or criteria the AI must evaluate, one per line.';
 
 $string['nofeedback']            = 'No AI feedback generated yet.';
 $string['feedbackerror']         = 'Error reading AI feedback. Please regenerate.';

@@ -18,7 +18,7 @@ defined('MOODLE_INTERNAL') || die();
  * block_avancementlapro) sont détectés à l'exécution : aucun n'est requis.
  */
 $plugin->component = 'local_aibridge';
-$plugin->version   = 2026122200;       // Grilles d'évaluation et agent de correction (lecture, écriture).
+$plugin->version   = 2026122201;       // Compétences travaillées (sans report EFE), sur toutes les activités.
 $plugin->requires  = 2025041400;       // Moodle 5.0 (banques de questions en activités mod_qbank)
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.6.0';          // Grilles d'évaluation, compétence EFE par critère, agent (local_projectreview 0.2.0).
+$plugin->release   = '0.6.1';          // Compétences travaillées (local_efenotes 1.10.0) ; grilles et agent (0.6.0).

@@ -87,7 +87,7 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 | Plugins de feedback | commentaires, fichiers, **Correction IA** ; pas d'annotation PDF ni de feuille hors ligne | |
 | Correction IA (`assignfeedback_ai`) | activée ; `systemprompt` **vide** (prompt par défaut du plugin, toujours à jour) ; `autograde = 1` (note appliquée directement ; l'enseignant passe en validation manuelle s'il le souhaite) ; vision : réglage du site, ou imposée par `vision: true` (case « remplacer » cochée) dès que la remise contient une image à lire (diagramme exporté, capture) ; aucune surcharge d'URL, de modèle ou de clé | |
 | Tuteur IA (`local_aichat`) | activé ; consigne **non** transmise (`includeintro = 0`) ; brief transmis (`includebrief = 1`) ; recherche web : aucune (`websearch = 0`), sauf recherche de matériel justifiée | |
-| EFE | **aucun** (pas de clé `efe` dans le manifeste, ou `efe` avec `overrides.efenotes_enabled = 0` pour garder le code sans report) | un TP d'entraînement est fait à la maison, souvent avec une IA |
+| EFE | **aucun report** ; `"efe": { "competences": ["C08.3.D4.T5"], "report": false }` affiche « Compétence travaillée » dans la description et transmet la compétence à l'IA | un TP d'entraînement est fait à la maison, souvent avec une IA |
 | Surveillance, heures de cours | **aucune** | |
 | Vérification VM | **aucune** (pas de clé `vm`) | à la maison, l'IA est tolérée ; chaque remise réveillerait une VM |
 

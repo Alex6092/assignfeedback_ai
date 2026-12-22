@@ -58,6 +58,5 @@ Sur une activité `role: "tp"`, ajouter :
 "notebook": { "bundle_file": "tp1/notebook.json" }
 ```
 
-Conserver les fichiers habituels du TP (`consigne.html`, `enonce.txt`, `corrige.txt`,
-`competences.txt`). Le déploiement active la remise notebook individuelle, les brouillons,
+Conserver les fichiers habituels du TP (`consigne.html`, `enonce.txt`, `corrige.txt`). Le déploiement active la remise notebook individuelle, les brouillons,
 importe le dossier et lance sa validation. EFE et surveillance suivent le rôle du TP.

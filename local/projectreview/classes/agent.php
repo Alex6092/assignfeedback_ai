@@ -83,7 +83,7 @@ class agent {
         $parts = array($p);
         foreach (array('exercise' => 'ÉNONCÉ', 'competencies' => 'COMPÉTENCES ÉVALUÉES',
                 'expectedanswer' => 'ATTENDUS / CORRIGÉ', 'agentnotes' => 'CONSEILS DE L\'ENSEIGNANT') as $field => $title) {
-            $text = trim((string)($cfg->$field ?? ''));
+            $text = $field === 'competencies' ? \assignfeedback_ai\competencies::text($cfg) : trim((string)($cfg->$field ?? ''));
             if ($text !== '') {
                 $parts[] = '=== ' . $title . " ===\n" . \core_text::substr($text, 0, 30000);
             }
