@@ -203,8 +203,9 @@ class jobs {
      */
     private static function run_direct(async_handler $handler, $component, \stdClass $payload, request $request) {
         try {
-            $result = api::call($request->messages, $request->call_options());
-            $next   = $handler->complete($payload, $result, null);
+            $usage  = null;
+            $result = api::call($request->messages, $request->call_options(), $usage);
+            $next   = $handler->complete($payload, $result, $usage);
         } catch (\Throwable $e) {
             return self::handle_failure($handler, $component, $payload, self::describe($e), false);
         }
@@ -406,6 +407,7 @@ class jobs {
                 $usage    = array(
                     'prompt_tokens'     => (int)$row->prompttokens,
                     'completion_tokens' => (int)$row->completiontokens,
+                    'cached_tokens'     => (int)($response['usage']['prompt_tokens_details']['cached_tokens'] ?? 0),
                 );
                 $next = $handler->complete($payload, $result, $usage);
             } catch (\Throwable $e) {

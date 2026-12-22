@@ -34,8 +34,9 @@ interface async_handler {
      * Applique le résultat de la génération.
      *
      * @param \stdClass  $payload
-     * @param array      $result JSON décodé, ou ['__text__' => string]
-     * @param array|null $usage  {prompt_tokens, completion_tokens} si connu
+     * @param array      $result JSON décodé, ou ['__text__' => string] ; si la demande proposait
+     *                           des outils, peut contenir '__tool_calls__' (api::parse_completion)
+     * @param array|null $usage  {prompt_tokens, completion_tokens, cached_tokens} si connu
      * @return \stdClass|null payload d'une ÉTAPE SUIVANTE à générer (même
      *                        composant), ou null si le job est terminé
      * @throws \Throwable si le résultat ne peut pas être appliqué (compté comme un échec)

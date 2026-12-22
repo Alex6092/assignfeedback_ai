@@ -1,6 +1,6 @@
 # Correction agentique des gros rendus et des dépôts GitHub
 
-Étude de faisabilité et conception, 22 décembre 2026. Déjà développé : la grille remplie par l'IA et le report de plusieurs compétences vers EFE (partie 6). La collecte GitHub et l'agent restent à faire.
+Étude de faisabilité et conception, 22 décembre 2026. En service : la grille remplie par l'IA et le report de plusieurs compétences vers EFE (partie 6). Écrits et testés : la collecte GitHub et l'agent, dans [`local_projectreview`](../local/projectreview/). Ce qui diffère de la conception est en [partie 11](#ce-qui-diffère-de-la-conception).
 
 ## Sommaire
 
@@ -148,7 +148,7 @@ Les critères, les niveaux et les points sont dans la grille. Les compétences s
 
 ### Ce qui est en place
 
-Écrit et essayé le 22 décembre 2026 sur un Moodle 5.2 de test ; **ni fusionné ni déployé**.
+Écrit, essayé puis mis en service le 22 décembre 2026.
 
 | Plugin | Branche | Ce qui change |
 |---|---|---|
@@ -293,13 +293,35 @@ Avec plusieurs places par serveur, le load balancer choisit le serveur, mais c'e
 | Phase | Contenu | Terminée quand |
 |---|---|---|
 | **0. Mesurer** | Cache Strata : **fait**. Reste Qwen 4 sur quelques projets déjà notés | On connaît le taux de réutilisation, et l'écart entre les notes de Qwen et les vôtres |
-| **Multicompétence** (indépendante) | Grille remplie par l'IA, une couleur EFE par compétence : **écrit et testé, à déployer** | Un devoir ordinaire corrigé par l'IA remonte plusieurs compétences, sans doublon |
-| **1. Collecter** | Champ de remise, collecte GitHub, tableau des faits | Vous corrigez un vrai projet avec ce tableau, sans IA |
-| **2. Enquêter** | Agent par critère, synthèse, écran de validation ; session dans le load balancer si la phase 0 le justifie | Une classe entière est corrigée en mode « note proposée » |
+| **Multicompétence** (indépendante) | Grille remplie par l'IA, une couleur EFE par compétence : **en service** | Un devoir ordinaire corrigé par l'IA remonte plusieurs compétences, sans doublon |
+| **1. Collecter** | Collecte GitHub et tableau des faits : **écrits et testés**. Reste le champ de remise | Vous corrigez un vrai projet avec ce tableau, sans IA |
+| **2. Enquêter** | Agent par critère, synthèse, dossier de l'enseignant : **écrits et testés**. Reste la session dans le load balancer | Une classe entière est corrigée en mode « note proposée » |
 | **3. Groupes** | Remises de groupe, fiches individuelles | Un projet d'équipe est corrigé de bout en bout |
 | **4. Exécuter** | Compilation et tests en conteneur isolé | Les résultats des tests alimentent la grille |
 
 La phase 1 est utile même si la phase 0 est décevante. La phase 2 dépend de la qualité mesurée en phase 0 et de la grille remplie par l'IA.
+
+### Ce qui diffère de la conception
+
+| Prévu | Fait | Conséquence |
+|---|---|---|
+| Champ « dépôt GitHub » dans la remise | Le lien est lu dans le texte en ligne | Une erreur de lien apparaît à la correction, pas à la remise |
+| Commit figé à la remise | Commit figé quand la correction démarre | Un commit fait entre les deux peut être lu ; les commits postérieurs à l'échéance sont comptés dans les faits |
+| Session et réservation dans le load balancer | Une copie à la fois, réglable, et `strata_prefix` | Avec deux serveurs, deux tours d'une copie peuvent aller sur des serveurs différents : le contexte est alors relu |
+| GraphQL pour les lignes modifiées | API REST, commit par commit | 100 commits détaillés au plus par projet, 10 sans jeton |
+
+### Essais avec Qwen 4
+
+`qwen4-35b-a3b-balanced`, sans réflexion, sur Strata en direct.
+
+| Travail | Critères | Durée | Tokens lus | Repris du cache |
+|---|---|---|---|---|
+| ZIP inventé, 4 fichiers | 5 | 80 s | 40 770 | 85 % |
+| Dépôt public, 197 commits, 62 pull requests | 3 | 92 s, dont 19 s de collecte | 125 559 | 85 % |
+
+Ce qui a bien marché : la règle métier non respectée, l'injection SQL, les tests annoncés mais absents et la consigne cachée dans le README ont été trouvés ; la présentation orale a été laissée à l'enseignant.
+
+**Le niveau choisi n'est pas stable quand la grille est ambiguë.** Sur le même critère, « Documentation absente » est sorti 3 fois sur 5 pour un README présent mais repris d'un modèle. L'agent compare maintenant le travail à chaque niveau par écrit : 1 fois sur 4 ensuite. C'est un petit échantillon ; il faut le refaire sur de vrais projets déjà notés.
 
 **Écarté :** cloner les dépôts sur le serveur Moodle (Git à installer, disque, surface d'attaque) ; confier la boucle à un agent hébergé en ligne (données d'élèves, coût, alors que l'infrastructure locale existe).
 
@@ -316,5 +338,6 @@ La phase 1 est utile même si la phase 0 est décevante. La phase 2 dépend de l
 
 - Le second serveur Strata : seul le premier a été mesuré.
 - Le contexte déclaré et le ratio de tokens dans le catalogue de production du load balancer.
-- La qualité de Qwen 4 35B A3B sur de vrais projets : trois petites copies inventées seulement (une bonne, une moyenne, une qui tente de manipuler le correcteur), toutes trois bien jugées.
+- La qualité de Qwen 4 35B A3B sur de vrais projets d'élèves. Essayé seulement sur des copies inventées et un dépôt public.
+- L'agent à travers le vrai load balancer : les essais ont utilisé un faux load balancer, puis Strata en direct.
 - L'envoi des couleurs par critère jusqu'au vrai serveur EFE.

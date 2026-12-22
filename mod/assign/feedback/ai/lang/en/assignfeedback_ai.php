@@ -46,6 +46,22 @@ $string['grid_prefilled']       = 'The AI has filled in the rubric: {$a}. Check 
 $string['grid_held']            = 'A submitted PDF comes from a known generator: the grade is not applied. The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Moodle may say that the rubric definition was changed: ignore this message.';
 $string['grid_kept']            = 'You have already filled in the rubric for this submission: it is kept. This is what the AI proposes, for information.';
 $string['grid_validated']       = 'A teacher has saved the rubric. This is what the AI had proposed: {$a}.';
+
+// Project review agent (local_projectreview, 2.5.0)
+$string['agentmode']            = 'In-depth correction by the agent';
+$string['agentmode_help']       = 'For projects and large submissions. The agent reads the GitHub repository linked in the submission (online text), or the submitted archive and files. It investigates each criterion of the assignment\'s rubric separately, then quotes the files, lines and commits it relies on.
+
+The grade is always a proposal: you review the pre-filled rubric, then save it. The student sees nothing before that.
+
+Allow several minutes per submission. Without a rubric, the agent investigates each line of the "Assessed competencies" field.';
+$string['agentnotes']           = 'Hints for the agent';
+$string['agentnotes_help']      = 'Optional. Say where to look and what to watch for, criterion by criterion if needed. Example: "Tests: tests/ folder, at least one test per class. The lib/ folder is provided by the teacher, do not assess it."';
+$string['agentreread']          = 'Read every work again and restart';
+$string['agentreread_desc']     = 'The agent reviews the repository as it was when submitted. If students kept working on it, have it read again. The restarts above keep the version already read.';
+$string['agent_awaiting']       = 'Your work is being graded by your teacher.';
+$string['agent_unsure']         = 'The agent could not assess {$a} item(s) for lack of evidence: see its file before grading.';
+$string['grid_incomplete']      = 'The agent has pre-filled the rubric, except for the criteria it could not assess for lack of evidence. Complete them, review the rest, then save to give the grade. Until then, the student sees neither the rubric, nor the comment, nor the grade.';
+$string['grid_unsure']          = 'For you to check';
 $string['gridmismatch']         = 'The AI\'s answer does not match the assignment\'s rubric (missing criterion, or rubric changed during the correction).';
 $string['gradenotsaved']        = 'Moodle refused the grade calculated from the rubric.';
 

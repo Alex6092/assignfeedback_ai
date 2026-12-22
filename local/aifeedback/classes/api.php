@@ -58,6 +58,9 @@ class api {
      *   - 'extra_body'    (array|null) champs additionnels (ex: enable_thinking=false)
      *   - 'timeout'       (int, défaut 180 ; 600 avec un budget de réflexion ; 900 via le load balancer)
      *
+     *   - 'tools', 'tool_choice' outils proposés au modèle (voir parse_completion)
+     * @param array|null $usage reçoit {prompt_tokens, completion_tokens, cached_tokens}, si le serveur les donne
+     *
      * @return array Le tableau parsé depuis choices[0].message.content
      *               (en JSON si response_format=json_schema/json_object,
      *                ou ['__text__' => string] si réponse texte brute)
@@ -65,7 +68,7 @@ class api {
      *         (lb_exception si le load balancer refuse la demande,
      *          server_unavailable_exception si le serveur est injoignable)
      */
-    public static function call(array $messages, array $options = array()) {
+    public static function call(array $messages, array $options = array(), &$usage = null) {
         $req = self::build_request($messages, $options);
 
         // Un modèle qui réfléchit avant de répondre met bien plus longtemps ;
@@ -123,13 +126,38 @@ class api {
             throw new \moodle_exception('apicallfailed', 'local_aifeedback', '', null, $detail);
         }
 
-        return self::parse_completion(is_array($data) ? $data : array(), $options,
+        $data  = is_array($data) ? $data : array();
+        $usage = self::usage($data);
+        return self::parse_completion($data, $options,
             '[model=' . $req['model'] . ', url=' . $req['url'] . ']', (string)$raw);
+    }
+
+    /**
+     * Tokens consommés par une réponse Chat Completions.
+     *
+     * @param array $data réponse OpenAI décodée
+     * @return array|null {prompt_tokens, completion_tokens, cached_tokens}
+     */
+    public static function usage(array $data): ?array {
+        if (!isset($data['usage']) || !is_array($data['usage'])) {
+            return null;
+        }
+        $usage = $data['usage'];
+        return array(
+            'prompt_tokens'     => (int)($usage['prompt_tokens'] ?? 0),
+            'completion_tokens' => (int)($usage['completion_tokens'] ?? 0),
+            'cached_tokens'     => (int)($usage['prompt_tokens_details']['cached_tokens'] ?? 0),
+        );
     }
 
     /**
      * Analyse une réponse Chat Completions (non diffusée) : celle d'un appel
      * synchrone, ou le « result » d'un job asynchrone du load balancer.
+     *
+     * Quand la demande proposait des outils et que le modèle en appelle, la
+     * réponse est ['__text__' => string, '__tool_calls__' => [{id, name,
+     * arguments (JSON brut)}]], même si du JSON était attendu : ce n'est pas
+     * encore la réponse finale.
      *
      * @param array  $data    réponse OpenAI décodée
      * @param array  $options options de l'appel (seul response_format est lu)
@@ -141,6 +169,12 @@ class api {
     public static function parse_completion(array $data, array $options, $where = '', $raw = '') {
         $message = (isset($data['choices'][0]['message'])
                 && is_array($data['choices'][0]['message'])) ? $data['choices'][0]['message'] : array();
+        $calls = self::message_tool_calls($message);
+        if ($calls) {
+            list($text) = self::split_reasoning(isset($message['content']) && is_string($message['content'])
+                ? $message['content'] : '');
+            return array('__text__' => $text, '__tool_calls__' => $calls);
+        }
         // Réflexion rendue à part (LM Studio, vLLM, Ollama récents) : ce n'est
         // pas la réponse, mais elle explique une réponse vide.
         $reasoning = self::reasoning_length($message);
@@ -212,6 +246,31 @@ class api {
                 trim($detail . ' ' . $where));
         }
         return $result;
+    }
+
+    /**
+     * Appels d'outils d'une réponse non diffusée.
+     *
+     * @param array $message choices[0].message
+     * @return array[] {id, name, arguments (JSON brut)}
+     */
+    private static function message_tool_calls(array $message): array {
+        $calls = array();
+        foreach ((isset($message['tool_calls']) && is_array($message['tool_calls'])) ? $message['tool_calls'] : array()
+                as $i => $call) {
+            $name = isset($call['function']['name']) ? trim((string)$call['function']['name']) : '';
+            if ($name === '') {
+                continue;
+            }
+            $arguments = $call['function']['arguments'] ?? '{}';
+            $calls[] = array(
+                'id'        => !empty($call['id']) ? (string)$call['id'] : 'call_' . $i,
+                'name'      => $name,
+                // Certains serveurs rendent les arguments déjà décodés.
+                'arguments' => is_string($arguments) ? $arguments : json_encode((object)$arguments, JSON_UNESCAPED_UNICODE),
+            );
+        }
+        return $calls;
     }
 
     /**

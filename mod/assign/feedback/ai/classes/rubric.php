@@ -29,6 +29,8 @@ class rubric {
     const PREFILLED = 'prefilled';
     /** Grille pré-remplie, à valider : PDF issu d'un générateur reconnu. */
     const HELD = 'held';
+    /** Grille pré-remplie, à compléter : l'agent n'a pas pu juger tous les critères. */
+    const INCOMPLETE = 'incomplete';
     /** Grille d'un enseignant conservée : la proposition de l'IA est seulement affichée. */
     const KEPT = 'kept';
 
@@ -168,10 +170,12 @@ class rubric {
      *
      * @param mixed $raw      champ « grille » de la réponse
      * @param array $criteria critères ACTUELS du devoir
+     * @param bool  $partial  accepter un critère dont le niveau est vide : à juger par l'enseignant
+     *                        (levelid et score valent alors null)
      * @return array[]|null une entrée par critère, ou null si la réponse est
      *                      incomplète ou ne correspond pas à la grille
      */
-    public static function normalize($raw, array $criteria) {
+    public static function normalize($raw, array $criteria, $partial = false) {
         if (!is_array($raw)) {
             return null;
         }
@@ -180,10 +184,13 @@ class rubric {
             $entry = isset($raw['critere_' . $id]) ? $raw['critere_' . $id] : null;
             $label = (is_array($entry) && isset($entry['niveau']) && is_scalar($entry['niveau']))
                 ? trim((string)$entry['niveau']) : '';
-            if (!isset($criterion['levels'][$label])) {
+            if ($partial && $label === '' && is_array($entry)) {
+                $level = array('id' => null, 'definition' => '', 'score' => null);
+            } else if (isset($criterion['levels'][$label])) {
+                $level = $criterion['levels'][$label];
+            } else {
                 return null;
             }
-            $level  = $criterion['levels'][$label];
             $remark = (isset($entry['remarque']) && is_scalar($entry['remarque']))
                 ? trim((string)$entry['remarque']) : '';
             $grid[] = array(
@@ -200,13 +207,16 @@ class rubric {
     }
 
     /**
-     * Part des points obtenue, de 0 à 100. Sert au niveau global affiché ; la
-     * note du devoir est calculée par Moodle.
+     * Part des points obtenue, de 0 à 100, sur les critères jugés. Sert au
+     * niveau global affiché ; la note du devoir est calculée par Moodle.
      *
      * @param array[] $grid voir normalize()
      * @return int
      */
     public static function percent(array $grid) {
+        $grid = array_filter($grid, function($entry) {
+            return $entry['levelid'] !== null;
+        });
         $max = array_sum(array_column($grid, 'max'));
         return ($max > 0) ? (int)round(array_sum(array_column($grid, 'score')) / $max * 100) : 0;
     }
@@ -246,6 +256,9 @@ class rubric {
 
         $criteria = array();
         foreach ($grid as $entry) {
+            if ($entry['levelid'] === null) {
+                continue; // Critère laissé à l'enseignant.
+            }
             // Texte brut : Moodle échappe les remarques à l'affichage.
             $criteria[$entry['critere']] = array('levelid' => $entry['levelid'], 'remark' => $entry['remarque']);
         }
@@ -273,8 +286,9 @@ class rubric {
         foreach ($grid as $entry) {
             $table->data[] = array(
                 s($entry['libelle']),
-                s($entry['definition']) . \html_writer::div(
-                    self::points($entry['score']) . ' / ' . self::points($entry['max']), 'small text-muted'),
+                ($entry['levelid'] === null) ? get_string('grid_unsure', 'assignfeedback_ai')
+                    : s($entry['definition']) . \html_writer::div(
+                        self::points($entry['score']) . ' / ' . self::points($entry['max']), 'small text-muted'),
                 s($entry['remarque']),
             );
         }

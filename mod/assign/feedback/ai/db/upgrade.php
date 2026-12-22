@@ -148,5 +148,20 @@ function xmldb_assignfeedback_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120701, 'assignfeedback', 'ai');
     }
 
+    // 2026122301 : devoirs corrigés par l'agent (local_projectreview).
+    if ($oldversion < 2026122301) {
+        $table = new xmldb_table('assignfeedback_ai');
+        $fields = array(
+            new xmldb_field('agentmode', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'vmscript'),
+            new xmldb_field('agentnotes', XMLDB_TYPE_TEXT, null, null, null, null, null, 'agentmode'),
+        );
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026122301, 'assignfeedback', 'ai');
+    }
+
     return true;
 }

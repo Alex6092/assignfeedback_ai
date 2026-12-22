@@ -46,6 +46,22 @@ $string['grid_prefilled']       = 'L\'IA a pré-rempli la grille d\'évaluation 
 $string['grid_held']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
 $string['grid_kept']            = 'Vous avez déjà rempli la grille de cette copie : elle est conservée. Voici ce que l\'IA propose, à titre indicatif.';
 $string['grid_validated']       = 'La grille a été enregistrée par un enseignant. Voici ce que l\'IA avait proposé : {$a}.';
+
+// Agent de correction des projets (local_projectreview, 2.5.0)
+$string['agentmode']            = 'Correction approfondie par l\'agent';
+$string['agentmode_help']       = 'Pour les projets et les gros rendus. L\'agent lit le dépôt GitHub dont le lien se trouve dans la remise (texte en ligne), ou l\'archive et les fichiers remis. Il enquête séparément sur chaque critère de la grille d\'évaluation du devoir, puis cite les fichiers, les lignes et les commits sur lesquels il s\'appuie.
+
+La note est toujours proposée : vous relisez la grille pré-remplie, puis vous l\'enregistrez. L\'élève ne voit rien avant.
+
+Comptez plusieurs minutes par copie. Sans grille d\'évaluation, l\'agent enquête sur chaque ligne du champ « Compétences évaluées ».';
+$string['agentnotes']           = 'Conseils à l\'agent';
+$string['agentnotes_help']      = 'Facultatif. Dites où chercher et à quoi faire attention, critère par critère si besoin. Exemple : « Tests : dossier tests/, au moins un test par classe. Le dossier lib/ est fourni par l\'enseignant, ne pas l\'évaluer. »';
+$string['agentreread']          = 'Relire tous les travaux et recommencer';
+$string['agentreread_desc']     = 'L\'agent corrige le dépôt tel qu\'il était à la remise. Si les élèves ont continué à y travailler, faites-le relire. Les relances ci-dessus gardent la version déjà lue.';
+$string['agent_awaiting']       = 'Votre travail est en cours de correction par votre enseignant.';
+$string['agent_unsure']         = 'L\'agent n\'a pas pu juger {$a} point(s) faute de preuve : voyez son dossier avant de noter.';
+$string['grid_incomplete']      = 'L\'agent a pré-rempli la grille d\'évaluation, sauf les critères qu\'il n\'a pas pu juger faute de preuve. Complétez-les, relisez le reste, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille, ni le commentaire, ni la note.';
+$string['grid_unsure']          = 'À vérifier par vous';
 $string['gridmismatch']         = 'La réponse de l\'IA ne correspond pas à la grille d\'évaluation du devoir (critère manquant, ou grille modifiée pendant la correction).';
 $string['gradenotsaved']        = 'Moodle a refusé la note calculée à partir de la grille d\'évaluation.';
 
