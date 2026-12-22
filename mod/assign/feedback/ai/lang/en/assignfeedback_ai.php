@@ -50,7 +50,7 @@ $string['grid_validated']       = 'A teacher has saved the rubric. This is what 
 
 // Project review agent (local_projectreview, 2.5.0)
 $string['agentmode']            = 'In-depth correction by the agent';
-$string['agentmode_help']       = 'For projects and large submissions. The agent reads the GitHub repository linked in the submission (online text), or the submitted archive and files. It investigates each criterion of the assignment\'s rubric separately, then quotes the files, lines and commits it relies on.
+$string['agentmode_help']       = 'For projects and large submissions. The agent reads the GitHub repository linked in the submission (online text or submission comment), or the submitted archive and files. It investigates each criterion of the assignment\'s rubric separately, then quotes the files, lines and commits it relies on.
 
 Each criterion is assessed twice, separately. If the two opinions differ, the agent compares them and decides.
 

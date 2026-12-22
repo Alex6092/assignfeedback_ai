@@ -1549,15 +1549,16 @@ Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
 [skill « moodle-ciel »](#skill--moodle-ciel-) (pont 0.6.0).
 
 1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.0 et `assignfeedback_ai`
-   2.6.0 ou plus.
+   2.7.0 ou plus.
 2. Dans **Administration → Plugins locaux → Agent de correction des projets**, collez un
    jeton GitHub en lecture seule. Sans jeton, GitHub limite le serveur à 60 requêtes par
    heure, soit deux ou trois projets.
 3. Dans le devoir, donnez une **grille d'évaluation**, puis cochez **« Correction
    approfondie par l'agent »** (section Feedback IA). Le champ « Conseils à l'agent » dit
    où chercher.
-4. L'élève colle le lien de son dépôt dans le texte en ligne, ou remet un ZIP ou des
-   fichiers.
+4. L'élève colle le lien de son dépôt dans le texte en ligne ou, à défaut, dans un
+   commentaire de remise ; il peut aussi remettre un ZIP ou des fichiers. Un devoir resté en
+   brouillon n'est pas corrigé.
 
 ### Déroulement
 
@@ -1572,7 +1573,7 @@ remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
 | Étape | À savoir |
 |---|---|
 | Collecte | Le code est figé au dernier commit au moment de la correction. Relancer reprend la même version ; « Relire le travail et recommencer » prend la version actuelle |
-| Faits | Régularité, messages vagues, branches, pull requests, tickets, répartition, tests, CI, secrets écrits en clair. Ce sont des indices, pas des verdicts |
+| Faits | Régularité, messages vagues, branches, pull requests, tickets, répartition, tests, CI, secrets écrits en clair. Ce sont des indices, pas des verdicts. Un commit daté après son envoi à GitHub trahit une horloge en avance sur le poste de l'élève : son heure est corrigée |
 | Enquête | 8 tours de lecture au plus par critère, puis l'IA doit conclure. Elle compare par écrit le travail à chaque niveau ; si plusieurs descriptions sont vraies, elle prend la plus haute |
 | Preuves | Chaque fichier, ligne, commit ou ticket cité est contrôlé. Une fiche sans preuve valable est refusée une fois, puis le critère est rendu « À vérifier par vous » |
 | Deux avis | Chaque critère est jugé deux fois, sans que la seconde enquête voie la première. Même niveau : c'est fini. Sinon, une troisième lit les deux avis, vérifie ce qui les sépare et décide |
@@ -1782,6 +1783,7 @@ local/projectreview/               Agent de correction des projets (facultatif)
 │   ├── collector.php / github.php Collecte : liens, API GitHub, ZIP et fichiers remis
 │   ├── archive_builder.php / archive.php   Copie figée du travail, bornée, lue sans extraction
 │   ├── people.php                 Auteurs Git réunis, puis remplacés par des lettres
+│   ├── clock.php                  Heures des commits corrigées si l'horloge du poste était en avance
 │   ├── facts.php                  Faits calculés sans IA
 │   ├── workspace.php              Outils de lecture de l'agent et contrôle des preuves
 │   ├── agent.php                  Consignes, tours, conclusion, commentaire final
