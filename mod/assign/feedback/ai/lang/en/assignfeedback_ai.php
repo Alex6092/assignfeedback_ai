@@ -44,8 +44,40 @@ $string['gridlevel']            = 'Proposed level';
 $string['grid_badge']           = 'rubric to confirm';
 $string['grid_prefilled']       = 'The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees neither the rubric nor the grade. Moodle may say that the rubric definition was changed: ignore this message.';
 $string['grid_held']            = 'A submitted PDF comes from a known generator: the grade is not applied. The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Moodle may say that the rubric definition was changed: ignore this message.';
+$string['grid_held_flag']       = 'The work contains a text that tries to influence the correction (see the report): the grade is not applied. The agent has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees nothing. Moodle may say that the rubric definition was changed: ignore this message.';
 $string['grid_kept']            = 'You have already filled in the rubric for this submission: it is kept. This is what the AI proposes, for information.';
 $string['grid_validated']       = 'A teacher has saved the rubric. This is what the AI had proposed: {$a}.';
+
+// Project review agent (local_projectreview, 2.5.0)
+$string['agentmode']            = 'In-depth correction by the agent';
+$string['agentmode_help']       = 'For projects and large submissions. The agent reads the GitHub repository linked in the submission (online text), or the submitted archive and files. It investigates each criterion of the assignment\'s rubric separately, then quotes the files, lines and commits it relies on.
+
+Each criterion is assessed twice, separately. If the two opinions differ, the agent compares them and decides.
+
+If "Automatically apply the grade proposed by the AI" is ticked, the grade is applied without any action from you, except in three cases: a criterion could not be assessed, the work contains a text that tries to influence the correction, or a PDF comes from a known generator. The grade is then only proposed, and the student sees nothing until you validate it. A grade you have entered is never replaced.
+
+Allow several minutes per submission. Without a rubric, the agent investigates each line of the "Assessed competencies" field.';
+$string['agentharmony']         = 'Harmonise the class before applying grades';
+$string['agentharmony_help']    = 'Ticked: the agent\'s grades wait until every submission has been handed in and corrected. The agent then compares the submissions criterion by criterion. If it finds two similar pieces of work assessed differently, it reads the submission concerned again before deciding, and the grades are then applied.
+
+A student who can still submit is waited for. To stop waiting, use the "Harmonise without waiting" button on the AI feedback management page. A later submission will be compared with the others, without changing the grades already applied.
+
+Unticked: each grade is applied as soon as the submission is corrected.';
+$string['agent_harmony']        = 'This submission is waiting for the class to be harmonised: its levels and grade may still change. The student sees nothing for now.';
+$string['agent_harmony_link']   = 'See the progress of the harmonisation';
+$string['agent_harmony_badge']  = 'waiting for harmonisation';
+$string['agentnotes']           = 'Hints for the agent';
+$string['agentnotes_help']      = 'Optional. Say where to look and what to watch for, criterion by criterion if needed. Example: "Tests: tests/ folder, at least one test per class. The lib/ folder is provided by the teacher, do not assess it."';
+$string['agentreread']          = 'Read every work again and restart';
+$string['agentreread_desc']     = 'The agent reviews the repository as it was when submitted. If students kept working on it, have it read again. The restarts above keep the version already read.';
+$string['agent_awaiting']       = 'Your work is being graded by your teacher.';
+$string['agent_unsure']         = 'The agent could not assess {$a} item(s) for lack of evidence: see its file before grading.';
+$string['agent_flag']           = 'The work contains a text that tries to influence the correction: the grade is not applied. See the report.';
+$string['agent_pdf']            = 'A submitted PDF comes from a known generator: the grade is not applied.';
+$string['agent_teacher']        = 'You have already graded this submission: your grade is kept.';
+$string['agent_arbitrated']     = 'The agent\'s two opinions differed on {$a} criterion(s). It made a decision: review these first in its file.';
+$string['grid_incomplete']      = 'The agent has pre-filled the rubric, except for the criteria it could not assess for lack of evidence. Complete them, review the rest, then save to give the grade. Until then, the student sees neither the rubric, nor the comment, nor the grade.';
+$string['grid_unsure']          = 'For you to check';
 $string['gridmismatch']         = 'The AI\'s answer does not match the assignment\'s rubric (missing criterion, or rubric changed during the correction).';
 $string['gradenotsaved']        = 'Moodle refused the grade calculated from the rubric.';
 

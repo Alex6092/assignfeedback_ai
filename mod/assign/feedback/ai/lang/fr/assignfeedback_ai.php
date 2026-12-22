@@ -44,8 +44,40 @@ $string['gridlevel']            = 'Niveau proposé';
 $string['grid_badge']           = 'grille à valider';
 $string['grid_prefilled']       = 'L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille ni la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
 $string['grid_held']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
+$string['grid_held_flag']       = 'Le travail contient un texte qui cherche à influencer la correction (voir le signalement) : la note n\'est pas appliquée. L\'agent a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit rien. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
 $string['grid_kept']            = 'Vous avez déjà rempli la grille de cette copie : elle est conservée. Voici ce que l\'IA propose, à titre indicatif.';
 $string['grid_validated']       = 'La grille a été enregistrée par un enseignant. Voici ce que l\'IA avait proposé : {$a}.';
+
+// Agent de correction des projets (local_projectreview, 2.5.0)
+$string['agentmode']            = 'Correction approfondie par l\'agent';
+$string['agentmode_help']       = 'Pour les projets et les gros rendus. L\'agent lit le dépôt GitHub dont le lien se trouve dans la remise (texte en ligne), ou l\'archive et les fichiers remis. Il enquête séparément sur chaque critère de la grille d\'évaluation du devoir, puis cite les fichiers, les lignes et les commits sur lesquels il s\'appuie.
+
+Chaque critère est jugé deux fois, séparément. Si les deux avis diffèrent, l\'agent les confronte et tranche.
+
+Si « Appliquer automatiquement la note proposée par l\'IA » est coché, la note est reportée sans intervention de votre part, sauf dans trois cas : un critère n\'a pas pu être jugé, le travail contient un texte qui cherche à influencer la correction, ou un PDF vient d\'un générateur reconnu. La note est alors seulement proposée, et l\'élève ne voit rien avant votre validation. Une note que vous avez saisie n\'est jamais remplacée.
+
+Comptez plusieurs minutes par copie. Sans grille d\'évaluation, l\'agent enquête sur chaque ligne du champ « Compétences évaluées ».';
+$string['agentharmony']         = 'Harmoniser la classe avant d\'appliquer les notes';
+$string['agentharmony_help']    = 'Coché : les notes de l\'agent attendent que toutes les copies soient rendues et corrigées. L\'agent compare alors les copies critère par critère. S\'il repère deux travaux semblables jugés différemment, il relit la copie concernée avant de décider, puis les notes sont appliquées.
+
+Un élève qui peut encore rendre est attendu. Pour ne pas l\'attendre, utilisez le bouton « Harmoniser sans attendre » de la page de gestion des feedbacks IA. Une copie rendue plus tard sera comparée aux autres, sans changer les notes déjà appliquées.
+
+Décoché : chaque note est appliquée dès que la copie est corrigée.';
+$string['agent_harmony']        = 'Cette copie attend l\'harmonisation de la classe : ses niveaux et sa note peuvent encore changer. L\'élève ne voit rien pour l\'instant.';
+$string['agent_harmony_link']   = 'Voir où en est l\'harmonisation';
+$string['agent_harmony_badge']  = 'attend l\'harmonisation';
+$string['agentnotes']           = 'Conseils à l\'agent';
+$string['agentnotes_help']      = 'Facultatif. Dites où chercher et à quoi faire attention, critère par critère si besoin. Exemple : « Tests : dossier tests/, au moins un test par classe. Le dossier lib/ est fourni par l\'enseignant, ne pas l\'évaluer. »';
+$string['agentreread']          = 'Relire tous les travaux et recommencer';
+$string['agentreread_desc']     = 'L\'agent corrige le dépôt tel qu\'il était à la remise. Si les élèves ont continué à y travailler, faites-le relire. Les relances ci-dessus gardent la version déjà lue.';
+$string['agent_awaiting']       = 'Votre travail est en cours de correction par votre enseignant.';
+$string['agent_unsure']         = 'L\'agent n\'a pas pu juger {$a} point(s) faute de preuve : voyez son dossier avant de noter.';
+$string['agent_flag']           = 'Le travail contient un texte qui cherche à influencer la correction : la note n\'est pas appliquée. Voyez le signalement.';
+$string['agent_pdf']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée.';
+$string['agent_teacher']        = 'Vous avez déjà noté cette copie : votre note est conservée.';
+$string['agent_arbitrated']     = 'Les deux avis de l\'agent différaient sur {$a} critère(s). Il a tranché : relisez-les en priorité dans son dossier.';
+$string['grid_incomplete']      = 'L\'agent a pré-rempli la grille d\'évaluation, sauf les critères qu\'il n\'a pas pu juger faute de preuve. Complétez-les, relisez le reste, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille, ni le commentaire, ni la note.';
+$string['grid_unsure']          = 'À vérifier par vous';
 $string['gridmismatch']         = 'La réponse de l\'IA ne correspond pas à la grille d\'évaluation du devoir (critère manquant, ou grille modifiée pendant la correction).';
 $string['gradenotsaved']        = 'Moodle a refusé la note calculée à partir de la grille d\'évaluation.';
 

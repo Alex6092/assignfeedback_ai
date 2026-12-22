@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20261207" COMMENT="assignfeedback_ai">
+<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20261223" COMMENT="assignfeedback_ai">
   <TABLES>
 
     <TABLE NAME="assignfeedback_ai" COMMENT="AI feedback configuration per assignment">
@@ -24,6 +24,9 @@
         <FIELD NAME="vmexpected"      TYPE="text"               NOTNULL="false" COMMENT="Commands expected in the VM history, one per line (re: for a regex)"/>
         <FIELD NAME="vmchecks"        TYPE="text"               NOTNULL="false" COMMENT="State checks run in the VM: [label] / cmd: / attendu: blocks"/>
         <FIELD NAME="vmscript"        TYPE="text"               NOTNULL="false" COMMENT="Bash analysis script run as root in the VM (ok / ko / info / check functions)"/>
+        <FIELD NAME="agentmode"       TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0" COMMENT="1 = graded by the project review agent (local_projectreview)"/>
+        <FIELD NAME="agentnotes"      TYPE="text"               NOTNULL="false" COMMENT="Teacher's hints for the agent: where to look for each criterion"/>
+        <FIELD NAME="agentharmony"    TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="1" COMMENT="1 = the agent's grades wait until the whole class has been compared"/>
         <FIELD NAME="timecreated"     TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"    TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>

@@ -68,12 +68,19 @@ if ($action !== '') {
             $count++;
         }
 
+    } else if ($action === 'harmonize') {
+        // Agent : l'enseignant n'attend plus les copies manquantes.
+        if (class_exists('\\local_projectreview\\harmony')) {
+            \local_projectreview\harmony::check($assignid, true);
+        }
+        redirect(new moodle_url($pageurl, null, 'harmony'));
+
     } else if ($action === 'recheckvm_one' || $action === 'recheckvm_all') {
         // Vérification VM : nouvelle inspection de la VM (état actuel), puis
         // nouvelle correction. Les relances ci-dessus réutilisent la preuve
-        // figée à la remise.
+        // figée à la remise. De même pour le dépôt lu par l'agent.
         $vmcfg = $DB->get_record(assign_feedback_ai::TABLE_CONFIG, array('assignment' => $assignid));
-        if (assign_feedback_ai::vm_active($vmcfg)) {
+        if (assign_feedback_ai::vm_active($vmcfg) || assign_feedback_ai::agent_active($vmcfg)) {
             $conditions = array('assignment' => $assignid);
             if ($action === 'recheckvm_one') {
                 $conditions['id'] = required_param('rowid', PARAM_INT);
@@ -185,9 +192,20 @@ if ($vmactive) {
     echo html_writer::end_div();
 }
 
+// Agent : relire tous les dépôts, par exemple quand l'échéance est passée.
+$agentactive = assign_feedback_ai::agent_active($vmcfg);
+if ($agentactive) {
+    echo html_writer::div(get_string('agentreread_desc', 'assignfeedback_ai'), 'small text-muted mb-1');
+    echo html_writer::div($OUTPUT->single_button(
+        new moodle_url($pageurl, array_merge($baseparams, array('action' => 'recheckvm_all'))),
+        get_string('agentreread', 'assignfeedback_ai'), 'post'), 'mb-3');
+    echo \local_projectreview\harmony::panel($assign,
+        new moodle_url($pageurl, array_merge($baseparams, array('action' => 'harmonize'))));
+}
+
 // Liste détaillée.
 $sql = "SELECT s.id AS subid, s.userid,
-               u.firstname, u.lastname, u.email,
+               u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename, u.email,
                fb.id AS fbid, fb.status, fb.attempts, fb.error_message, fb.timemodified, fb.vmstatus
           FROM {assign_submission} s
           JOIN {user} u ON u.id = s.userid
@@ -269,6 +287,9 @@ if (empty($rows)) {
                     get_string('vmrecheck', 'assignfeedback_ai'), 'post', array('class' => 'btn-sm'));
             }
             $cells[] = $vmcell;
+        }
+        if ($agentactive && !empty($r->fbid)) {
+            $action_btn .= \local_projectreview\review::teacher_link((int)$r->fbid);
         }
         $cells[] = $action_btn;
         $table->data[] = $cells;

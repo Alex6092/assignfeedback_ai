@@ -53,7 +53,8 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
         self::load_plugin_class();
 
         $rowid = isset($payload->rowid) ? (int)$payload->rowid : 0;
-        if (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback($rowid)) {
+        if (self::agent_owns($rowid)
+                || (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback($rowid))) {
             return null;
         }
         $fb    = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => $rowid));
@@ -79,7 +80,8 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
             'status = ? AND timemodified < ?', array(\assign_feedback_ai::STATUS_PENDING, $before));
         $out = array();
         foreach (array_slice($ids, 0, 50) as $id) {
-            if (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback((int)$id)) {
+            if (self::agent_owns((int)$id)
+                    || (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback((int)$id))) {
                 continue;
             }
             $out[] = (object)array('rowid' => (int)$id);
@@ -178,6 +180,11 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
         require_once($CFG->dirroot . '/mod/assign/feedback/ai/locallib.php');
     }
 
+    /** La ligne est-elle corrigée par l'agent (local_projectreview) ? */
+    private static function agent_owns($rowid) {
+        return class_exists('\\local_projectreview\\review') && \local_projectreview\review::owns_feedback((int)$rowid);
+    }
+
     /**
      * Plugin de feedback du devoir de la ligne, si elle est encore à traiter.
      *
@@ -199,8 +206,8 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
             return null;
         }
         $fb = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => $rowid));
-        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING) {
-            return null; // ligne supprimée entre-temps, ou déjà traitée
+        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING || self::agent_owns($rowid)) {
+            return null; // ligne supprimée entre-temps, déjà traitée, ou confiée à l'agent
         }
 
         list($course, $cm) = get_course_and_cm_from_instance($fb->assignment, 'assign');

@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<XMLDB PATH="local/projectreview/db" VERSION="20261224" COMMENT="In-depth correction of projects by an agent"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd">
+  <TABLES>
+    <TABLE NAME="local_projectreview_run" COMMENT="One investigation per AI feedback row; a new one replaces it">
+      <FIELDS>
+        <FIELD NAME="id"               TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="feedbackid"       TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="assignfeedback_ai_grade.id"/>
+        <FIELD NAME="assignment"       TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="assign.id"/>
+        <FIELD NAME="userid"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="Assessed student"/>
+        <FIELD NAME="status"           TYPE="char" LENGTH="20" NOTNULL="true"  DEFAULT="collecting" SEQUENCE="false" COMMENT="collecting, queued, running, done, failed"/>
+        <FIELD NAME="step"             TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Answers applied so far"/>
+        <FIELD NAME="attempts"         TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Failures of the collection or of the final comment"/>
+        <FIELD NAME="error"            TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="stamp"            TYPE="char" LENGTH="40" NOTNULL="true"  SEQUENCE="false" COMMENT="Fingerprint of the frozen submission"/>
+        <FIELD NAME="url"              TYPE="char" LENGTH="255" NOTNULL="true" SEQUENCE="false" COMMENT="GitHub repository, empty for files"/>
+        <FIELD NAME="sha"              TYPE="char" LENGTH="40" NOTNULL="true"  SEQUENCE="false" COMMENT="Frozen commit"/>
+        <FIELD NAME="ignored"          TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Other repositories found in the submission, not read"/>
+        <FIELD NAME="facts"            TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, see facts::compute"/>
+        <FIELD NAME="people"           TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, letters given to the authors"/>
+        <FIELD NAME="flag"             TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Attempt to influence the correction"/>
+        <FIELD NAME="harmony"          TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="0: the grade waits for the class; 2: being compared; 1: released"/>
+        <FIELD NAME="prompttokens"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="cachedtokens"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="completiontokens" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timecreated"      TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timestarted"      TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timefinished"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="feedback"   UNIQUE="true"  FIELDS="feedbackid"/>
+        <INDEX NAME="assignment" UNIQUE="false" FIELDS="assignment"/>
+        <INDEX NAME="user"       UNIQUE="false" FIELDS="userid"/>
+        <INDEX NAME="status"     UNIQUE="false" FIELDS="status, timecreated"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_projectreview_finding" COMMENT="Investigation sheets: several independent ones per criterion, then an arbitration if they disagree">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="runid"        TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false"/>
+        <FIELD NAME="position"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="pass"         TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="1" SEQUENCE="false" COMMENT="1 and 2: independent opinions; 3: arbitration; 4: second look after comparing the class"/>
+        <FIELD NAME="started"      TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="An investigation line has taken it"/>
+        <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Failures of the current turn"/>
+        <FIELD NAME="criterionid"  TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Rubric criterion, 0 without a rubric"/>
+        <FIELD NAME="label"        TYPE="text"             NOTNULL="true"  SEQUENCE="false"/>
+        <FIELD NAME="levels"       TYPE="text"             NOTNULL="true"  SEQUENCE="false" COMMENT="JSON, from the lowest to the highest"/>
+        <FIELD NAME="brief"        TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, gap found by the comparison and similar submissions (pass 4)"/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  DEFAULT="pending" SEQUENCE="false" COMMENT="pending, judged, unsure"/>
+        <FIELD NAME="reason"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="Why it is unsure"/>
+        <FIELD NAME="level"        TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="certainty"    TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false"/>
+        <FIELD NAME="observation"  TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="For the teacher"/>
+        <FIELD NAME="remark"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="For the student"/>
+        <FIELD NAME="proofs"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, checked by the code"/>
+        <FIELD NAME="messages"     TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, conversation after the criterion"/>
+        <FIELD NAME="turns"        TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Answers applied; a late one carries an older turn"/>
+        <FIELD NAME="rejections"   TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Sheets sent back for lack of proof"/>
+        <FIELD NAME="context"      TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Tokens of the next request, estimated"/>
+        <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+        <KEY NAME="run" TYPE="foreign" FIELDS="runid" REFTABLE="local_projectreview_run" REFFIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="opinion" UNIQUE="true" FIELDS="runid, position, pass"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_projectreview_class" COMMENT="Comparison of all the submissions of an assignment">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="assignment"   TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="assign.id"/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="empty, comparing, done, failed"/>
+        <FIELD NAME="position"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Criterion being compared"/>
+        <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Failures on this criterion"/>
+        <FIELD NAME="error"        TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="nowait"       TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="1: the teacher does not wait for the missing submissions"/>
+        <FIELD NAME="notified"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="End of the last supervised session the teacher was told about"/>
+        <FIELD NAME="timefinished" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="assignment" UNIQUE="true" FIELDS="assignment"/>
+      </INDEXES>
+    </TABLE>
+  </TABLES>
+</XMLDB>

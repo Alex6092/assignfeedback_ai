@@ -201,6 +201,30 @@ class assign_feedback_ai extends assign_feedback_plugin {
         // --- Vérification de la VM de cours (local_proxmoxvm, optionnel) ---
         $vmfields = $this->add_vm_settings($mform, $cfg);
 
+        // --- Agent de correction des projets (local_projectreview, optionnel) ---
+        if (class_exists('\\local_projectreview\\review')) {
+            $mform->addElement('advcheckbox', 'assignfeedback_ai_agentmode', get_string('agentmode', 'assignfeedback_ai'));
+            $mform->addHelpButton('assignfeedback_ai_agentmode', 'agentmode', 'assignfeedback_ai');
+            $mform->setDefault('assignfeedback_ai_agentmode', ($cfg && !empty($cfg->agentmode)) ? 1 : 0);
+            $mform->addElement('textarea', 'assignfeedback_ai_agentnotes', get_string('agentnotes', 'assignfeedback_ai'),
+                array('rows' => 4, 'cols' => 60));
+            $mform->setType('assignfeedback_ai_agentnotes', PARAM_RAW);
+            $mform->addHelpButton('assignfeedback_ai_agentnotes', 'agentnotes', 'assignfeedback_ai');
+            $mform->setDefault('assignfeedback_ai_agentnotes', $cfg ? (string)$cfg->agentnotes : '');
+            $mform->hideIf('assignfeedback_ai_agentnotes', 'assignfeedback_ai_agentmode', 'notchecked');
+            $mform->addElement('advcheckbox', 'assignfeedback_ai_agentharmony', get_string('agentharmony', 'assignfeedback_ai'));
+            $mform->addHelpButton('assignfeedback_ai_agentharmony', 'agentharmony', 'assignfeedback_ai');
+            $mform->setDefault('assignfeedback_ai_agentharmony', (!$cfg || !empty($cfg->agentharmony)) ? 1 : 0);
+            $mform->hideIf('assignfeedback_ai_agentharmony', 'assignfeedback_ai_agentmode', 'notchecked');
+            // Avec l'agent, la VM n'est pas inspectée.
+            foreach ($vmfields as $field) {
+                $mform->hideIf($field, 'assignfeedback_ai_agentmode', 'checked');
+            }
+            $vmfields[] = 'assignfeedback_ai_agentmode';
+            $vmfields[] = 'assignfeedback_ai_agentnotes';
+            $vmfields[] = 'assignfeedback_ai_agentharmony';
+        }
+
         // Cache tous les champs si le plugin IA n'est pas activé pour ce devoir.
         $hideifoff = array(
             'assignfeedback_ai_systemprompt',
@@ -323,7 +347,19 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @return bool
      */
     public static function vm_active($cfg) {
-        return $cfg && !empty($cfg->vmcheck) && \assignfeedback_ai\vm_bridge::available();
+        return $cfg && !empty($cfg->vmcheck) && !self::agent_active($cfg)
+            && \assignfeedback_ai\vm_bridge::available();
+    }
+
+    /**
+     * Ce devoir est-il corrigé par l'agent (local_projectreview) ? Il enquête
+     * critère par critère dans le dépôt ou l'archive, au lieu d'un seul appel.
+     *
+     * @param stdClass|false|null $cfg
+     * @return bool
+     */
+    public static function agent_active($cfg) {
+        return $cfg && !empty($cfg->agentmode) && class_exists('\\local_projectreview\\review');
     }
 
     /**
@@ -391,6 +427,17 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 ? (string)$formdata->assignfeedback_ai_vmexpected : '';
             $row->vmscript   = isset($formdata->assignfeedback_ai_vmscript)
                 ? str_replace(array("\r\n", "\r"), "\n", (string)$formdata->assignfeedback_ai_vmscript) : '';
+        }
+
+        // Agent : même règle, les champs n'existent que si local_projectreview est installé.
+        if (isset($formdata->assignfeedback_ai_agentmode)) {
+            $row->agentmode  = !empty($formdata->assignfeedback_ai_agentmode) ? 1 : 0;
+            if (isset($formdata->assignfeedback_ai_agentharmony)) {
+                $row->agentharmony = !empty($formdata->assignfeedback_ai_agentharmony) ? 1 : 0;
+            }
+            if (isset($formdata->assignfeedback_ai_agentnotes)) {
+                $row->agentnotes = (string)$formdata->assignfeedback_ai_agentnotes;
+            }
         }
 
         if ($existing) {
@@ -470,6 +517,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         // Côté étudiant : on retourne la carte complète directement en ligne.
         // Sans report automatique, pas de verdict IA : la note de l'enseignant fait foi.
+        if (!$isteacher && $this->awaiting_teacher($result, $grade)) {
+            return html_writer::span(get_string('agent_awaiting', 'assignfeedback_ai'), 'text-muted');
+        }
         if (!$isteacher) {
             $verdict = $this->verdict_applied($result, $grade);
             return $this->render_card($result, $fb->status,
@@ -493,12 +543,15 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         // Note non reportée : l'enseignant repère d'un coup d'œil les copies à noter.
         $manualbadge = '';
-        if (isset($result['grille_etat'])) {
+        if ($this->awaiting_harmony($result, $grade)) {
+            $manualbadge = ' ' . html_writer::span(get_string('agent_harmony_badge', 'assignfeedback_ai'),
+                'badge badge-info');
+        } else if (isset($result['grille_etat'])) {
             if ($this->grid_to_validate($result, $grade)) {
                 $manualbadge = ' ' . html_writer::span(get_string('grid_badge', 'assignfeedback_ai'),
                     'badge badge-secondary');
             }
-        } else if (!$this->current_autograde()) {
+        } else if (!$this->grade_applied($result)) {
             $manualbadge = ' ' . html_writer::span(get_string('autograde_off_badge', 'assignfeedback_ai'),
                 'badge badge-secondary');
         }
@@ -535,7 +588,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             return html_writer::div(
                 get_string('generationpending', 'assignfeedback_ai'),
                 'alert alert-info'
-            );
+            ) . (($fb && $isteacher) ? $this->agent_link($fb) : '');
         }
 
         if ($fb->status === self::STATUS_FAILED) {
@@ -549,7 +602,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
             if (!empty($fb->error_message)) {
                 $msg .= ' — ' . s($fb->error_message);
             }
-            return html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb)
+            return html_writer::div($msg, 'alert alert-danger') . $this->agent_link($fb) . $this->pdf_generator_notice($fb)
                 . $this->vm_notice($fb, null);
         }
 
@@ -562,7 +615,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($isteacher) {
             return $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result));
+                $this->agent_link($fb) . $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result));
+        }
+        if ($this->awaiting_teacher($result, $grade)) {
+            return html_writer::div(get_string('agent_awaiting', 'assignfeedback_ai'), 'alert alert-info');
         }
         $verdict = $this->verdict_applied($result, $grade);
         return $this->render_card($result, $fb->status,
@@ -587,6 +643,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
         $instance = $this->assignment->get_instance();
         if ($instance === null || empty($instance->id)) {
             return true;
+        }
+        if (class_exists('\\local_projectreview\\review')) {
+            \local_projectreview\review::delete_for_assignment((int)$instance->id);
         }
         $DB->delete_records(self::TABLE_GRADE, array('assignment' => (int)$instance->id));
         return true;
@@ -647,7 +706,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if ($fb->status === self::STATUS_PENDING) {
             $mform->addElement('static', 'assignfeedback_ai_view', '',
                 html_writer::div(get_string('generationpending', 'assignfeedback_ai'), 'alert alert-info')
-                . $this->vm_notice($fb, null));
+                . $this->agent_link($fb) . $this->vm_notice($fb, null));
             return true;
         }
 
@@ -657,7 +716,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 $msg .= ' — ' . s($fb->error_message);
             }
             $mform->addElement('static', 'assignfeedback_ai_view', '',
-                html_writer::div($msg, 'alert alert-danger') . $this->pdf_generator_notice($fb)
+                html_writer::div($msg, 'alert alert-danger') . $this->agent_link($fb) . $this->pdf_generator_notice($fb)
                 . $this->vm_notice($fb, null));
             return true;
         }
@@ -671,7 +730,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         $mform->addElement('static', 'assignfeedback_ai_view', '',
             $this->render_card($result, $fb->status, true, true, true,
-                $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result)));
+                $this->agent_link($fb) . $this->pdf_generator_notice($fb) . $this->teacher_notice($result, $grade) . $this->vm_notice($fb, $result)));
         return true;
     }
 
@@ -697,6 +756,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
         $cfg      = $this->load_config($assignid);
         if (!$cfg) {
             throw new moodle_exception('noconfiguration', 'assignfeedback_ai');
+        }
+
+        if (self::agent_active($cfg)) {
+            return null; // Corrigé par l'agent, qui a sa propre file.
         }
 
         // Vérification VM : tant que la preuve est en cours de collecte, rien à
@@ -813,13 +876,19 @@ class assign_feedback_ai extends assign_feedback_plugin {
                 || !\local_notebook\grading::owns_feedback((int)$rowid))) {
             unset($result['notebook']);
         }
+        // De même, seul l'agent peut laisser des critères sans niveau.
+        $agent = isset($result['agent']) && self::agent_active($cfg)
+            && \local_projectreview\review::owns_feedback((int)$rowid);
+        if (!$agent) {
+            unset($result['agent']);
+        }
 
         // Grille d'évaluation Moodle active : le niveau global se déduit des critères.
         $rubric = isset($result['notebook']) ? null : \assignfeedback_ai\rubric::controller($this->assignment);
         $grid   = null;
         if ($rubric) {
             $grid = \assignfeedback_ai\rubric::normalize($result['grille'] ?? null,
-                \assignfeedback_ai\rubric::criteria($rubric));
+                \assignfeedback_ai\rubric::criteria($rubric), $agent);
             if ($grid === null) {
                 // Réponse incomplète, ou grille modifiée entre-temps : la
                 // correction est relancée avec la grille actuelle.
@@ -838,6 +907,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if (self::vm_active($cfg) && !isset($result['notebook'])) {
             $normalized['verification_vm'] = \assignfeedback_ai\vm_prompt::normalize(
                 $result['verification_vm'] ?? null, $fb->vmstatus === 'ok');
+        }
+        if ($agent) {
+            $normalized['agent']['retenue'] = $this->agent_hold($fb, $normalized);
+            unset($normalized['agent']['attente']);
         }
         if (isset($result['notebook'])) {
             // The combined server score is fractional and authoritative, unlike an LLM score.
@@ -865,6 +938,10 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @return array le feedback normalisé
      */
     private function store_result($fb, $result, $cfg) {
+        $apply = self::autograde_enabled($cfg) && empty($result['agent']['retenue']);
+        if (isset($result['agent'])) {
+            $result['agent']['appliquee'] = $apply;
+        }
         $this->save_feedback($fb, $result);
 
         // Pose la note sur assign_grades + propage au gradebook, SAUF si
@@ -872,11 +949,54 @@ class assign_feedback_ai extends assign_feedback_plugin {
         // enregistré dans tous les cas. Le report EFE n'est pas concerné ici :
         // il suit l'événement « note attribuée », que la note vienne de l'IA
         // ou de l'enseignant.
-        if (self::autograde_enabled($cfg)) {
+        if ($apply) {
             $this->apply_grade_from_result($fb, $result);
         }
 
         return $result;
+    }
+
+    /**
+     * Ce qui empêche d'appliquer la note de l'agent sans l'avis de l'enseignant.
+     *
+     * @param stdClass $fb     ligne {assignfeedback_ai_grade}
+     * @param array    $result feedback normalisé
+     * @return string unsure, flag, pdf, teacher, harmony, ou '' si rien ne la retient
+     */
+    private function agent_hold($fb, array $result) {
+        global $DB;
+        if (!empty($result['agent']['averifier'])) {
+            return 'unsure';
+        }
+        if (trim((string)($result['signalement'] ?? '')) !== '') {
+            return 'flag';
+        }
+        if (!empty($fb->pdfgenerators)) {
+            return 'pdf';
+        }
+        $grade = $DB->get_record('assign_grades', array('id' => (int)$fb->grade), 'id, grade, grader');
+        if ($grade && $this->graded_by_teacher($grade)) {
+            return 'teacher';
+        }
+        return empty($result['agent']['attente']) ? '' : 'harmony';
+    }
+
+    /**
+     * L'enseignant a-t-il déjà noté cette copie, à la main ou avec la grille ?
+     * Utilisé par local_projectreview : son avis n'est pas à harmoniser.
+     *
+     * @param int $rowid ligne {assignfeedback_ai_grade}
+     */
+    public function decided_by_teacher($rowid) {
+        global $DB;
+        $grade = $DB->get_record_sql('SELECT g.id, g.grade, g.grader FROM {assign_grades} g
+                JOIN {' . self::TABLE_GRADE . '} fb ON fb.grade = g.id WHERE fb.id = ?', array((int)$rowid));
+        return $grade && ($this->graded_by_teacher($grade) || $this->teacher_filled($grade));
+    }
+
+    /** Un enseignant a-t-il saisi la note de cette copie ? */
+    private function graded_by_teacher($grade) {
+        return (int)$grade->grader > 0 && $grade->grade !== null && (float)$grade->grade >= 0;
     }
 
     /** Enregistre le feedback généré, visible dès maintenant. */
@@ -908,9 +1028,11 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if (\assignfeedback_ai\rubric::teacher_filled($rubric, $assigngrade->id)) {
             $state = \assignfeedback_ai\rubric::KEPT;
+        } else if (in_array(null, array_column($grid, 'levelid'), true)) {
+            $state = \assignfeedback_ai\rubric::INCOMPLETE;
         } else if (!self::autograde_enabled($cfg)) {
             $state = \assignfeedback_ai\rubric::PREFILLED;
-        } else if (!empty($fb->pdfgenerators)) {
+        } else if (!empty($fb->pdfgenerators) || !empty($result['agent']['retenue'])) {
             // Une grille ne se plafonne pas : c'est l'enseignant qui tranche.
             $state = \assignfeedback_ai\rubric::HELD;
         } else {
@@ -922,7 +1044,9 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if ($state !== \assignfeedback_ai\rubric::KEPT) {
             $value = \assignfeedback_ai\rubric::fill($rubric, $assigngrade->id, $grid,
                 $state === \assignfeedback_ai\rubric::APPLIED);
-            $result['grille_note'] = $this->grade_label($value);
+            if ($state !== \assignfeedback_ai\rubric::INCOMPLETE) {
+                $result['grille_note'] = $this->grade_label($value);
+            }
         }
 
         // Le feedback est enregistré avant la note : le report EFE le lit quand
@@ -1083,9 +1207,37 @@ class assign_feedback_ai extends assign_feedback_plugin {
      */
     private function verdict_applied($result, $grade) {
         if (!isset($result['grille_etat'])) {
-            return $this->current_autograde();
+            return $this->grade_applied($result);
         }
         return $result['grille_etat'] === \assignfeedback_ai\rubric::APPLIED && !$this->teacher_filled($grade);
+    }
+
+    /** La note de l'agent attend-elle l'harmonisation de la classe ? */
+    private function awaiting_harmony($result, $grade) {
+        return ($result['agent']['retenue'] ?? '') === 'harmony' && $this->awaiting_teacher($result, $grade);
+    }
+
+    /** Sans grille : la note de l'IA a-t-elle été reportée ? */
+    private function grade_applied($result) {
+        return isset($result['agent']) ? !empty($result['agent']['appliquee']) : $this->current_autograde();
+    }
+
+    /**
+     * Correction de l'agent dont la note n'est ni appliquée ni validée par
+     * l'enseignant : l'élève n'en voit rien.
+     *
+     * @param array    $result feedback normalisé
+     * @param stdClass $grade  ligne {assign_grades}
+     * @return bool
+     */
+    private function awaiting_teacher($result, $grade) {
+        if (!isset($result['agent'])) {
+            return false;
+        }
+        if (isset($result['grille_etat'])) {
+            return $result['grille_etat'] !== \assignfeedback_ai\rubric::APPLIED && !$this->teacher_filled($grade);
+        }
+        return !$this->grade_applied($result) && !$this->graded_by_teacher($grade);
     }
 
     /** L'enseignant a-t-il enregistré lui-même la grille de cette copie ? */
@@ -1106,8 +1258,8 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @return bool
      */
     private function grid_to_validate($result, $grade) {
-        return in_array($result['grille_etat'],
-                array(\assignfeedback_ai\rubric::PREFILLED, \assignfeedback_ai\rubric::HELD), true)
+        return in_array($result['grille_etat'], array(\assignfeedback_ai\rubric::PREFILLED,
+                \assignfeedback_ai\rubric::HELD, \assignfeedback_ai\rubric::INCOMPLETE), true)
             && !$this->teacher_filled($grade);
     }
 
@@ -1120,17 +1272,35 @@ class assign_feedback_ai extends assign_feedback_plugin {
      * @return string HTML, ou '' si la note est reportée automatiquement
      */
     private function teacher_notice($result, $grade) {
-        if (isset($result['grille_etat'])) {
-            return $this->grid_notice($result, $grade);
+        $agent = '';
+        if (!empty($result['agent']['departages'])) {
+            $agent = html_writer::div(get_string('agent_arbitrated', 'assignfeedback_ai', (int)$result['agent']['departages']),
+                'alert alert-warning mb-3');
         }
-        if ($this->current_autograde()) {
-            return '';
+        if ($this->awaiting_harmony($result, $grade)) {
+            $agent .= html_writer::div(get_string('agent_harmony', 'assignfeedback_ai') . ' ' . html_writer::link(
+                new moodle_url('/mod/assign/feedback/ai/manage.php', array('id' => $this->assignment->get_course_module()->id), 'harmony'),
+                get_string('agent_harmony_link', 'assignfeedback_ai')), 'alert alert-info mb-3');
+            if (($result['grille_etat'] ?? '') === \assignfeedback_ai\rubric::HELD) {
+                return $agent;
+            }
+        }
+        if (isset($result['grille_etat'])) {
+            return $agent . $this->grid_notice($result, $grade);
+        }
+        if ($this->grade_applied($result)) {
+            return $agent;
+        }
+        $hold = (string)($result['agent']['retenue'] ?? '');
+        if ($hold !== '' && $hold !== 'harmony') {
+            $agent .= html_writer::div(get_string('agent_' . $hold, 'assignfeedback_ai', (int)$result['agent']['averifier']),
+                'alert alert-warning mb-3');
         }
         $proposal = $this->compute_grade_from_result($result);
         $text = ($proposal !== null)
             ? get_string('autograde_proposed', 'assignfeedback_ai', s($proposal['label']))
             : get_string('autograde_off', 'assignfeedback_ai');
-        return html_writer::div($text, 'alert alert-info mb-3');
+        return $agent . html_writer::div($text, 'alert alert-info mb-3');
     }
 
     /**
@@ -1147,7 +1317,16 @@ class assign_feedback_ai extends assign_feedback_plugin {
         if ($state === \assignfeedback_ai\rubric::KEPT) {
             $text = get_string('grid_kept', 'assignfeedback_ai');
         } else if ($this->grid_to_validate($result, $grade)) {
-            // Pas de tableau : la grille est pré-remplie dans le formulaire de notation.
+            // Pas de tableau : la grille est pré-remplie dans le formulaire de notation,
+            // sauf les critères que l'IA n'a pas pu juger.
+            if ($state === \assignfeedback_ai\rubric::INCOMPLETE) {
+                return html_writer::div(get_string('grid_incomplete', 'assignfeedback_ai'), 'alert alert-warning mb-3')
+                    . html_writer::div(\assignfeedback_ai\rubric::render((array)$result['grille']), 'mb-3');
+            }
+            $hold = (string)($result['agent']['retenue'] ?? '');
+            if ($state === \assignfeedback_ai\rubric::HELD && ($hold === 'flag' || $hold === 'teacher')) {
+                $state = ($hold === 'flag') ? 'held_flag' : \assignfeedback_ai\rubric::PREFILLED;
+            }
             return html_writer::div(get_string('grid_' . $state, 'assignfeedback_ai', $label), 'alert alert-info mb-3');
         } else if ($state !== \assignfeedback_ai\rubric::APPLIED) {
             $text = get_string('grid_validated', 'assignfeedback_ai', $label);
@@ -1181,6 +1360,12 @@ class assign_feedback_ai extends assign_feedback_plugin {
             $courseid = 0;
         }
         return \assignfeedback_ai\vm_render::notice($fb, $result, $courseid);
+    }
+
+    /** Lien vers le dossier de l'agent (enseignant), ou '' si ce n'est pas lui qui corrige. */
+    private function agent_link($fb) {
+        return class_exists('\\local_projectreview\\review')
+            ? \local_projectreview\review::teacher_link((int)$fb->id) : '';
     }
 
     /** Explain the PDF metadata signal in the teacher's detailed view. */
@@ -1224,6 +1409,7 @@ class assign_feedback_ai extends assign_feedback_plugin {
         // Vérification VM : la VM de cours est inspectée AVANT la correction
         // (tâche collect_vm_evidence), qui relance ensuite la génération.
         $cfg     = $DB->get_record(self::TABLE_CONFIG, array('assignment' => $assignid));
+        $agent   = self::agent_active($cfg);
         $collect = self::vm_active($cfg) && ($recollect || !$existing
             || $existing->vmstatus !== 'ok' || empty($existing->vmtrace));
 
@@ -1257,6 +1443,17 @@ class assign_feedback_ai extends assign_feedback_plugin {
 
         if ($collect) {
             \assignfeedback_ai\task\collect_vm_evidence::queue($rowid, $now);
+        }
+
+        // Agent : il a sa propre file, étape par étape. $recollect vaut aussi
+        // pour lui : à la remise, le dépôt est relu ; à la relance, l'archive
+        // figée est réutilisée.
+        if ($agent) {
+            \local_projectreview\review::start($rowid, $recollect);
+            return $rowid;
+        }
+        if (class_exists('\\local_projectreview\\review')) {
+            \local_projectreview\review::forget($rowid); // Le devoir n'est plus corrigé par l'agent.
         }
 
         // Copie remise à nouveau : une correction encore en cours portait sur
@@ -1662,6 +1859,20 @@ class assign_feedback_ai extends assign_feedback_plugin {
             'max_tokens'  => ($vm ? 2560 : 2048) + 200 * count($criteria),
         );
 
+        return self::targeted_request($messages, $options, $cfg, $userid);
+    }
+
+    /**
+     * Demande adressée au modèle du devoir : celui des corrections, ou celui
+     * (et l'API externe) que le devoir impose.
+     *
+     * @param array    $messages
+     * @param array    $options options de génération
+     * @param stdClass $cfg     ligne {assignfeedback_ai} du devoir
+     * @param int      $userid  élève corrigé (quotas du load balancer)
+     * @return \local_aifeedback\request
+     */
+    public static function targeted_request(array $messages, array $options, $cfg, $userid) {
         // Modèle imposé par le devoir : un autre modèle du load balancer, ou
         // le modèle de l'API externe choisie ci-dessous.
         $model = (!empty($cfg->model_override) && !empty($cfg->model)) ? trim((string)$cfg->model) : '';
