@@ -9,7 +9,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { extractBlocks, readField } from '../src/content.js';
 import { localMidnight, registerTools } from '../src/tools.js';
 
-const WRITE_TOOLS = ['moodle_create_course', 'moodle_create_module', 'moodle_delete_draft', 'moodle_upsert_section'];
+const WRITE_TOOLS = ['moodle_create_course', 'moodle_create_module', 'moodle_delete_draft', 'moodle_set_rubric', 'moodle_upsert_section'];
 
 async function connect({ readonly }) {
   const calls = [];
@@ -133,4 +133,41 @@ test('moodle_set_lesson_pages envoie les images citées en relatif, lues à côt
   assert.deepEqual(JSON.parse(calls[0].params.pages).map((p) => p.title), ['Classes', 'Suite']);
   assert.deepEqual(JSON.parse(calls[0].params.files), [{ filename: 'classes.png', content: Buffer.from('PNG').toString('base64') }]);
   assert.equal(calls[0].params.dryrun, true);
+});
+
+test('moodle_set_rubric : grille d\'un fichier ou en ligne ; moodle_create_module : rubric_file', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'moodle-mcp-'));
+  const file = path.join(dir, 'grille.json');
+  const grid = { format: 'moodle-ciel/grille@1', criteria: [{ description: 'Code', efe: 'C08.3',
+    levels: [{ score: 0, definition: 'Absent' }, { score: 4, definition: 'Complet' }] }] };
+  await fs.writeFile(file, JSON.stringify(grid));
+  const { client, calls } = await connect({ readonly: false });
+  const run = (name, args) => client.callTool({ name, arguments: args });
+  await run('moodle_set_rubric', { cmid: 12, file, dry_run: true });
+  assert.equal(calls[0].fn, 'local_aibridge_set_module_extras');
+  assert.equal(calls[0].params.dryrun, true);
+  assert.deepEqual(JSON.parse(calls[0].params.extras), { rubric: grid }, 'rien d\'autre n\'est touché (Avancement compris)');
+  await run('moodle_set_rubric', { cmid: 12, rubric: { criteria: grid.criteria }, replace: true });
+  assert.deepEqual(JSON.parse(calls[1].params.extras), { rubric: { criteria: grid.criteria, replace: true } });
+  await run('moodle_create_module', { courseid: 80, section: 5, modname: 'assign', name: 'Projet', rubric_file: file });
+  assert.deepEqual(JSON.parse(calls[2].params.settings), { rubric: grid });
+  for (const args of [{ cmid: 12 }, { cmid: 12, file, rubric: { criteria: grid.criteria } }]) {
+    assert.equal((await run('moodle_set_rubric', args)).isError, true);
+  }
+  assert.equal(calls.length, 3);
+});
+
+test('moodle_set_module_extras : agent, seuls les champs donnés partent', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'moodle-mcp-'));
+  const notes = path.join(dir, 'agent.txt');
+  await fs.writeFile(notes, 'Tests : tests/\r\n');
+  const { client, calls } = await connect({ readonly: false });
+  const run = (agent) => client.callTool({ name: 'moodle_set_module_extras', arguments: { cmid: 12, avancement: false, agent } });
+  await run({ agentmode: true, agentharmony: false, notes_file: notes });
+  assert.deepEqual(JSON.parse(calls[0].params.extras), { agent: { agentmode: 1, agentharmony: 0, agentnotes: 'Tests : tests/' } });
+  await run({ agentharmony: true });
+  assert.deepEqual(JSON.parse(calls[1].params.extras), { agent: { agentharmony: 1 } });
+  assert.equal((await run({ notes_file: path.join(dir, 'absent.txt') })).isError, true);
+  assert.equal((await run({ agentmod: true })).isError, true);
+  assert.equal(calls.length, 2);
 });

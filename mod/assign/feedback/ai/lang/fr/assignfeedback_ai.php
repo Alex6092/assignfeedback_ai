@@ -56,7 +56,7 @@ Chaque critère est jugé deux fois, séparément. Si les deux avis diffèrent, 
 
 Si « Appliquer automatiquement la note proposée par l\'IA » est coché, la note est reportée sans intervention de votre part, sauf dans trois cas : un critère n\'a pas pu être jugé, le travail contient un texte qui cherche à influencer la correction, ou un PDF vient d\'un générateur reconnu. La note est alors seulement proposée, et l\'élève ne voit rien avant votre validation. Une note que vous avez saisie n\'est jamais remplacée.
 
-Comptez plusieurs minutes par copie. Sans grille d\'évaluation, l\'agent enquête sur chaque ligne du champ « Compétences évaluées ».';
+Comptez plusieurs minutes par copie. Sans grille d\'évaluation, l\'agent enquête sur chaque compétence choisie dans la section « Compétences EFE » du devoir.';
 $string['agentharmony']         = 'Harmoniser la classe avant d\'appliquer les notes';
 $string['agentharmony_help']    = 'Coché : les notes de l\'agent attendent que toutes les copies soient rendues et corrigées. L\'agent compare alors les copies critère par critère. S\'il repère deux travaux semblables jugés différemment, il relit la copie concernée avant de décider, puis les notes sont appliquées.
 
@@ -101,8 +101,6 @@ $string['exercise']               = 'Énoncé de l\'exercice';
 $string['exercise_help']          = 'Le texte de l\'exercice auquel l\'étudiant devait répondre.';
 $string['expectedanswer']         = 'Corrigé attendu / barème';
 $string['expectedanswer_help']    = 'Réponse de référence que l\'IA utilisera pour évaluer les copies.';
-$string['competencies']           = 'Compétences évaluées';
-$string['competencies_help']      = 'Compétences ou critères que l\'IA doit évaluer, une par ligne.';
 
 $string['nofeedback']            = 'Aucun feedback IA généré pour l\'instant.';
 $string['feedbackerror']         = 'Erreur de lecture du feedback IA. Veuillez régénérer.';

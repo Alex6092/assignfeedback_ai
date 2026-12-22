@@ -1545,6 +1545,9 @@ Conception, mesures et suite prévue : [`docs/correction-agentique.md`](docs/cor
 
 ### Mise en route
 
+Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
+[skill « moodle-ciel »](#skill--moodle-ciel-) (pont 0.6.0).
+
 1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.0 et `assignfeedback_ai`
    2.6.0 ou plus.
 2. Dans **Administration → Plugins locaux → Agent de correction des projets**, collez un
@@ -1608,8 +1611,8 @@ reçoit une notification : copies rendues et corrigées, élèves qui manquent, 
 bouton. Elle part dans les dix minutes qui suivent la fermeture, une fois que plus aucun
 groupe ni tiers-temps n'est ouvert.
 
-Sans grille, l'agent enquête sur chaque ligne du champ « Compétences évaluées » (8 au
-plus), ou sur le travail entier si ce champ est vide.
+Sans grille, l'agent enquête sur chaque compétence choisie dans la section « Compétences
+EFE » du devoir (8 au plus), ou sur le travail entier s'il n'y en a pas.
 
 Le **dossier de l'agent**, réservé aux enseignants, montre pour chaque critère le constat,
 les preuves avec un lien vers la ligne citée, l'enquête complète et les faits calculés. On
@@ -1718,7 +1721,9 @@ parcours complet.
 au format des parcours existants : carte du parcours, leçons, QCM d'entraînement, TP avec Correction
 IA, Tuteur IA et EFE, tests sommatifs surveillés, vidéo quand elle est pertinente, puis déploiement
 par le pont. Ses réglages de référence ont été relevés dans Moodle sur les parcours Cyber et IA, puis
-ajustés après une reproduction à l'aveugle du module M5 du parcours IA. Un script génère le Moodle XML
+ajustés après une reproduction à l'aveugle du module M5 du parcours IA. Il sait aussi écrire une **grille
+d'évaluation** (critères, niveaux, points, compétence EFE de chaque critère) et préparer un **projet GitHub**
+confié à l'agent de correction ([`references/grilles.md`](skills/moodle-ciel/references/grilles.md)). Un script génère le Moodle XML
 des questions (`scripts/build-questions.mjs`), un autre vérifie chaque module avant déploiement
 (`scripts/check-module.mjs`).
 

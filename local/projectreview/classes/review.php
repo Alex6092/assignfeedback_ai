@@ -264,7 +264,7 @@ class review {
             return $items;
         }
         $cfg = self::config((int)$assign->get_instance()->id);
-        foreach (preg_split('/\R/u', (string)$cfg->competencies) as $line) {
+        foreach (preg_split('/\R/u', \assignfeedback_ai\competencies::text($cfg)) as $line) {
             $line = trim(preg_replace('/^[\s\-*•–]+/u', '', $line));
             if ($line !== '' && count($items) < self::MAX_ITEMS) {
                 $items[] = array('id' => 0, 'label' => $line, 'levels' => agent::standard_levels());

@@ -51,18 +51,19 @@ visé par le référentiel.
   appliqué à une tâche professionnelle (`C04.3.D4.T4`) ou un item créé par un enseignant
   (`C04.4.1`). L'inspection impose **N2 au minimum, N3 de préférence. Jamais N1 seul.**
 - **Une compétence par activité notée**, sur laquelle porte le barème. Le TP ou le test est conçu
-  pour faire observer **ce critère-là** ; ne choisis pas le code après coup.
+  pour faire observer **ce critère-là** ; ne choisis pas le code après coup. Exception : un TP ou un
+  projet noté avec une grille porte un code **par critère** (`grilles.md` § 5).
 - **Ponctualité** (TP) : en plus, une compétence de respect des délais est rapportée par la note de
   ponctualité. Dans les parcours existants, on trouve `C03.3.R4.T5` (l'équipe gère retards et aléas),
   `C03.4.R4.T5` (travaux livrés conformes), `C03.5.R4.T5` et `C11.5` (travail réalisé dans le calme
   et les délais). Varie-les, toujours sur des codes N2/N3. Elle ne concerne que les TP rendus à une
   échéance : ni les **TP évalués en classe** ni le **TP bonus** (la séance fermée tient lieu de
-  délai), ni les TP d'entraînement (sans EFE).
+  délai), ni les TP d'entraînement (sans report EFE).
 - **Varier les compétences** au fil du parcours : le tableau de couverture doit montrer un éventail
   large, et pas la même compétence partout. Pour chaque bloc d'examen visé, couvre ses compétences.
-- **Libellé pour la Correction IA et les questions IA** : une ligne par compétence, au format
-  `Cxx — Libellé de la compétence` (TP), ou `Cxx — Libellé : critère` (champ `<competencies>`
-  d'une composition IA).
+- **Correction IA d'un devoir** : elle lit les compétences choisies dans EFE (clé `efe` du manifeste,
+  avec `"report": false` si la note ne remonte pas). **Questions IA** : une ligne par compétence, au
+  format `Cxx — Libellé : critère` (champ `<competencies>` d'une composition IA).
 
 Exemples relevés dans les parcours :
 

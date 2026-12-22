@@ -1,0 +1,44 @@
+{
+  "format": "moodle-ciel/grille@1",
+  "name": "Projet - [titre]",
+  "description": "",
+  "criteria": [
+    {
+      "description": "Fonctionnalités demandées par le cahier des charges",
+      "efe": "C08.3.D2.T3",
+      "levels": [
+        { "score": 0, "definition": "Aucune fonctionnalité obligatoire n'est présente dans le code." },
+        { "score": 3, "definition": "Une ou plusieurs fonctionnalités obligatoires sont présentes, mais il en manque au moins une." },
+        { "score": 6, "definition": "Toutes les fonctionnalités obligatoires sont présentes, mais au moins un cas d'erreur du cahier des charges n'est pas traité." },
+        { "score": 8, "definition": "Toutes les fonctionnalités obligatoires sont présentes et tous les cas d'erreur du cahier des charges sont traités." }
+      ]
+    },
+    {
+      "description": "Utilisation de Git : régularité et messages des commits",
+      "efe": "C08.2.D2.T3",
+      "levels": [
+        { "score": 0, "definition": "Le code a été déposé en un ou deux commits." },
+        { "score": 2, "definition": "Trois commits ou plus, mais la majorité des messages ne disent pas ce qui a changé (« update », « fix », « test »)." },
+        { "score": 4, "definition": "Trois commits ou plus, et la majorité des messages disent ce qui a changé." }
+      ]
+    },
+    {
+      "description": "Tests du programme",
+      "efe": "C08.4.D2.T4",
+      "levels": [
+        { "score": 0, "definition": "Aucun test, ni automatique ni décrit dans un document." },
+        { "score": 2, "definition": "Des tests existent, mais au moins une fonctionnalité obligatoire n'est pas testée." },
+        { "score": 4, "definition": "Chaque fonctionnalité obligatoire a au moins un test, avec le résultat obtenu." }
+      ]
+    },
+    {
+      "description": "Documentation livrée avec le projet",
+      "efe": "C03.4.R4.T5",
+      "levels": [
+        { "score": 0, "definition": "Pas de README, ou un README vide ou généré automatiquement." },
+        { "score": 2, "definition": "Le README présente le projet, mais ne permet pas de l'installer et de le lancer." },
+        { "score": 4, "definition": "Le README présente le projet et donne les étapes pour l'installer et le lancer." }
+      ]
+    }
+  ]
+}

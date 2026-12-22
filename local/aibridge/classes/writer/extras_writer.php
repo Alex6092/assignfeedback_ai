@@ -13,7 +13,9 @@ defined('MOODLE_INTERNAL') || die();
  *   - durée minimale attendue (local_attemptcheck) ;
  *   - Avancement (block_avancementlapro) : suivi du cours, date de rendu ;
  *   - vérification VM de la Correction IA (assignfeedback_ai 2.3.0) : seules ses colonnes
- *     sont réécrites, après contrôle (vm_settings) ; une erreur de lecture refuse tout.
+ *     sont réécrites, après contrôle (vm_settings) ; une erreur de lecture refuse tout ;
+ *   - grille d'évaluation d'un devoir (rubric_writer) et correction par l'agent
+ *     (agent_settings) : mêmes règles.
  * Chaque plugin est optionnel : absent, son réglage est ignoré avec un avertissement.
  */
 class extras_writer {
@@ -22,7 +24,8 @@ class extras_writer {
      * @param int   $cmid   activité brouillon du pont
      * @param array $extras {supervised?: {planned, sessioncode, exammode, nocatchup?}, requires?: [cmid, …],
      *                       minduration?: secondes, avancement?: {duedate},
-     *                       vm?: {vmcheck, vmwindow, vmchecks, vmexpected, vmscript}}
+     *                       vm?: {vmcheck, vmwindow, vmchecks, vmexpected, vmscript},
+     *                       rubric?: {name, criteria: [...], replace?}, agent?: {agentmode, agentharmony, agentnotes}}
      * @param bool  $dryrun
      * @return array
      */
@@ -33,14 +36,11 @@ class extras_writer {
         $done = array();
         $warnings = array();
 
-        // En premier : c'est le réglage le plus exposé aux erreurs de saisie, et une erreur
-        // doit tout refuser avant qu'un autre réglage soit écrit.
-        if (isset($extras['vm'])) {
-            if (!is_array($extras['vm'])) {
-                throw new \moodle_exception('error_vmsettings', 'local_aibridge', '',
-                    '« vm » doit être un objet {vmcheck, vmwindow, vmchecks, vmexpected, vmscript}.');
-            }
-            $done['vm'] = vm_settings::apply_to_draft($cm, $extras['vm'], $dryrun, $warnings);
+        // En premier : ce sont les réglages les plus exposés aux erreurs de saisie, et une erreur
+        // doit tout refuser avant qu'un autre réglage soit écrit. D'où un passage à blanc d'abord.
+        foreach ($dryrun ? array(true) : array(true, false) as $simulate) {
+            $warnings = array();
+            $done = array_merge($done, self::assignment_extras($cm, $extras, $simulate, $warnings));
         }
 
         if (isset($extras['supervised'])) {
@@ -140,6 +140,27 @@ class extras_writer {
         }
 
         return array('cmid' => $cmid, 'dryrun' => $dryrun, 'applied' => $done, 'warnings' => $warnings);
+    }
+
+    /** Réglages propres à un devoir : vérification VM, grille d'évaluation, agent. */
+    private static function assignment_extras($cm, array $extras, bool $dryrun, array &$warnings): array {
+        $done = array();
+        if (isset($extras['vm'])) {
+            if (!is_array($extras['vm'])) {
+                throw new \moodle_exception('error_vmsettings', 'local_aibridge', '',
+                    '« vm » doit être un objet {vmcheck, vmwindow, vmchecks, vmexpected, vmscript}.');
+            }
+            $done['vm'] = vm_settings::apply_to_draft($cm, $extras['vm'], $dryrun, $warnings);
+        }
+        if (isset($extras['rubric'])) {
+            $done['rubric'] = rubric_writer::apply($cm, rubric_writer::normalize($extras['rubric'], $warnings),
+                $dryrun, $warnings);
+        }
+        if (isset($extras['agent'])) {
+            $done['agent'] = agent_settings::apply_to_draft($cm, $extras['agent'], isset($extras['rubric']),
+                $dryrun, $warnings);
+        }
+        return $done;
     }
 
     /**

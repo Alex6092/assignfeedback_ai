@@ -1,0 +1,20 @@
+{
+  "format": "moodle-ciel/module@1",
+  "course": { "id": 0, "teacher_id": 0 },
+  "section": { "number": 2, "name": "M2 - Titre du module" },
+  "prefix": "CPP",
+  "activities": [
+    {
+      "key": "projet",
+      "role": "tp",
+      "name": "Projet M2 - Titre",
+      "dir": "projet",
+      "submission": { "type": "onlinetext+file" },
+      "rubric": true,
+      "agent": true,
+      "efe": { "after_due": true },
+      "duedate": "2027-01-29T17:45",
+      "overrides": { "aichatenabled": 0, "cutoffdate": "2027-02-05T17:45" }
+    }
+  ]
+}

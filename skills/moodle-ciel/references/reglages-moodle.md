@@ -71,7 +71,7 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 
 | Champ | Valeur | Pourquoi |
 |---|---|---|
-| `intro` (description) | vide : le plugin EFE y ajoute le bloc « Compétence évaluée » | |
+| `intro` (description) | vide : le plugin EFE y ajoute le bloc « Compétence évaluée » (reportée) ou « Compétence travaillée » (sans report) | |
 | `activity` (Instructions de l'activité) | **la consigne élève** (HTML, `activityformat = 1`) | |
 | `alwaysshowdescription` | 0 | |
 | Remise | fichier PDF, 1 fichier (`assignsubmission_file`, `filetypeslist = .pdf`, `maxfilesubmissions = 1`), **ou** texte en ligne (`assignsubmission_onlinetext`) selon le livrable | |
@@ -80,12 +80,14 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 | `requiresubmissionstatement` | 0 (1 si l'enseignant veut la déclaration « travail personnel ») | |
 | `maxattempts` / `attemptreopenmethod` | **2 / `manual`** | l'enseignant rouvre une 2e tentative s'il le juge utile |
 | Note | **échelle « Barème officiel »** (4 niveaux) | |
+| Grille d'évaluation | **aucune** par défaut (barème sur 100 dans le corrigé) ; avec `rubric: true`, celle de `grille.json` : un niveau par critère, Moodle calcule la note | projet, plusieurs compétences, ou demande de l'enseignant : `grilles.md` |
+| Agent de correction | **aucun** par défaut ; avec `agent: true` : `agentmode = 1`, `agentharmony = 1`, `agentnotes` = `agent.txt` | projet GitHub ou gros rendu seulement : plusieurs minutes par copie |
 | `duedate` | échéance indicative dans l'Avancement (suivi du cours) ; `cutoffdate` = 0 | un TP d'entraînement ne remonte pas à EFE : la date ne sert qu'au suivi |
 | Achèvement | remettre un travail (`completionsubmit = 1`) | |
 | Plugins de feedback | commentaires, fichiers, **Correction IA** ; pas d'annotation PDF ni de feuille hors ligne | |
 | Correction IA (`assignfeedback_ai`) | activée ; `systemprompt` **vide** (prompt par défaut du plugin, toujours à jour) ; `autograde = 1` (note appliquée directement ; l'enseignant passe en validation manuelle s'il le souhaite) ; vision : réglage du site, ou imposée par `vision: true` (case « remplacer » cochée) dès que la remise contient une image à lire (diagramme exporté, capture) ; aucune surcharge d'URL, de modèle ou de clé | |
 | Tuteur IA (`local_aichat`) | activé ; consigne **non** transmise (`includeintro = 0`) ; brief transmis (`includebrief = 1`) ; recherche web : aucune (`websearch = 0`), sauf recherche de matériel justifiée | |
-| EFE | **aucun** (pas de clé `efe` dans le manifeste, ou `efe` avec `overrides.efenotes_enabled = 0` pour garder le code sans report) | un TP d'entraînement est fait à la maison, souvent avec une IA |
+| EFE | **aucun report** ; `"efe": { "competences": ["C08.3.D4.T5"], "report": false }` affiche « Compétence travaillée » dans la description et transmet la compétence à l'IA | un TP d'entraînement est fait à la maison, souvent avec une IA |
 | Surveillance, heures de cours | **aucune** | |
 | Vérification VM | **aucune** (pas de clé `vm`) | à la maison, l'IA est tolérée ; chaque remise réveillerait une VM |
 
@@ -110,6 +112,13 @@ Les TP évalués et le bonus se déploient avec un seul manifeste (`tp-evalues.d
 `deploiement.md`) : TP évalués d'abord, bonus ensuite, dont `requires` désigne les TP évalués par leur
 clé. Pour un module dont les TP évalués existent déjà, `make-tpe.mjs --bonus-seul <cmid,cmid>`
 produit le manifeste du seul bonus.
+
+### Variante : projet
+
+`Projet Mn - Titre`, rôle `tp` : remise `onlinetext+file` (lien du dépôt GitHub, ou archive), grille et
+agent de correction, EFE par critère après la date de rendu, date limite (`overrides.cutoffdate`) pour que
+l'harmonisation de la classe n'attende pas un absent. Pas de séance surveillée. Détails et gabarit :
+`grilles.md` § 7, `templates/projet/`.
 
 ## `quiz-ia` — test court de questions IA (`mod_quiz`)
 

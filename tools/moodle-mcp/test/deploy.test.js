@@ -74,8 +74,7 @@ ${block('<h1>Les convolutions</h1><p>b</p><img src="images/conv.png" alt="Convol
     q('aishortanswer', 'IA-M5-E03')));
   await fs.writeFile(path.join(dir, 'sommatif.xml'), quiz(q('multichoice', 'IA-T5-Q1', 8), q('aiessay', 'IA-T5-Q2', 12)));
   await fs.mkdir(path.join(dir, 'tp1'));
-  for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.'],
-    ['competences.txt', 'C08 — Coder']]) {
+  for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.']]) {
     await fs.writeFile(path.join(dir, 'tp1', file), text);
   }
   const manifest = {
@@ -114,9 +113,9 @@ function fakeVmSummary(settings) {
 
 /**
  * Faux Moodle : enregistre les appels et répond comme le pont. existing : activités déjà dans la section 5 ;
- * elsewhere : dans une autre section du cours ; lostImage : image que Moodle « perd ».
+ * elsewhere : dans une autre section du cours ; lostImage : image que Moodle « perd » ; tamper : altère la grille relue.
  */
-function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
+function fakeMoodle({ existing = [], elsewhere = [], lostImage = null, tamper = (criteria) => criteria } = {}) {
   const calls = [];
   let cmid = 3000;
   let categoryid = 100;
@@ -135,12 +134,19 @@ function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
         case 'local_aibridge_create_module': {
           // Comme le pont 0.5.0 : résumé de la vérification VM quand des champs assignfeedback_ai_vm* sont reçus.
           const vm = fakeVmSummary(JSON.parse(params.settings));
+          // Comme le pont 0.6.0 : résumés de la grille et de l'agent.
+          const sent = JSON.parse(params.settings);
+          const extra = {
+            ...(vm ? { vm } : {}),
+            ...(sent.rubric ? { rubric: { criteria: sent.rubric.criteria.length } } : {}),
+            ...(sent.assignfeedback_ai_agentmode ? { agent: { agentmode: 1, available: true } } : {}),
+          };
           if (params.dryrun) {
-            return { dryrun: true, moduleinfo: {}, ...(vm ? { vm } : {}) };
+            return { dryrun: true, moduleinfo: {}, ...extra };
           }
           cmid += 1;
           created[cmid] = { ...params, settings: JSON.parse(params.settings) };
-          return { cmid, url: `${WWWROOT}/mod/${params.modname}/view.php?id=${cmid}`, warnings: [], ...(vm ? { vm } : {}) };
+          return { cmid, url: `${WWWROOT}/mod/${params.modname}/view.php?id=${cmid}`, warnings: [], ...extra };
         }
         case 'local_aibridge_set_lesson_pages': {
           // Comme le pont : src relatif d'une image envoyée → @@PLUGINFILE@@/nom, image rangée dans chaque page qui la cite.
@@ -167,7 +173,10 @@ function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
             name: c.name, cm: { visible: 0 }, url: `u/${params.cmid}`,
             availability: { op: '&', c: (c.extras?.requires ?? []).map((cm) => ({ type: 'completion', cm, e: 1 })) },
             instance: { sumgrades: c.modname === 'quiz' ? '20.00000' : undefined },
-            content: { slotcount: c.slots, pages: c.pages },
+            content: { slotcount: c.slots, pages: c.pages,
+              ...(s.rubric ? { grading: [{ area: 'submissions', method: 'rubric', definition: { status: 20,
+                criteria: tamper(s.rubric.criteria.map((r, i) => ({ id: i + 1, efe: '', ...r,
+                  levels: [...r.levels].sort((a, b) => a.score - b.score) }))) } }] } : {}) },
             extensions: {
               ...(s.efenotes_enabled ? { efe: { competences_json: { quality: s.efenotes_competence } } } : {}),
               ...(c.modname === 'assign' ? {
@@ -175,6 +184,9 @@ function fakeMoodle({ existing = [], elsewhere = [], lostImage = null } = {}) {
                   ...('assignfeedback_ai_vmcheck' in s ? {
                     config: { vmcheck: String(s.assignfeedback_ai_vmcheck), vmwindow: String(s.assignfeedback_ai_vmwindow) },
                     vm: { ...fakeVmSummary(s), errors: [] },
+                  } : {}),
+                  ...('assignfeedback_ai_agentmode' in s ? {
+                    config: { agentmode: String(s.assignfeedback_ai_agentmode), agentharmony: String(s.assignfeedback_ai_agentharmony) },
                   } : {}) },
                 aichat: { enabled: String(s.aichatenabled) },
               } : {}),
@@ -369,8 +381,7 @@ async function tdEtBonusOnDisk() {
     q('description', 'CPP-M5-TD-T2', 0), q('coderunner', 'CPP-M5-TD-Q2', 2)));
   for (const tp of ['tpe1', 'tpb']) {
     await fs.mkdir(path.join(dir, tp));
-    for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.'],
-      ['competences.txt', 'C08 — Coder']]) {
+    for (const [file, text] of [['consigne.html', '<p>Mission</p>'], ['enonce.txt', 'Énoncé'], ['corrige.txt', 'Noter sur 100.']]) {
       await fs.writeFile(path.join(dir, tp, file), text);
     }
   }
@@ -437,7 +448,7 @@ async function liensOnDisk(files = {}) {
     'lecon.html': block('<h1>Leçon</h1><p><a href="@@CM:tp1@@">le TP</a>, <a href="@@CM:2264@@">la leçon de M4</a>, '
       + '<a href="@@CM:video@@">la vidéo</a>, <a href="@@CM:lecon@@">cette leçon</a>.</p>'),
     'tp1/consigne.html': '<p>Relis <a href="@@CM:lecon@@">la leçon</a>.</p>',
-    'tp1/enonce.txt': 'Énoncé', 'tp1/corrige.txt': 'Noter sur 100.', 'tp1/competences.txt': 'C08 — Coder',
+    'tp1/enonce.txt': 'Énoncé', 'tp1/corrige.txt': 'Noter sur 100.',
     'page.html': block('<p>Avant <a href="@@CM:tp1@@">le TP</a>.</p>'),
     ...files,
   };
@@ -626,4 +637,119 @@ test('readVmFiles : fichiers absents ignorés', async () => {
   assert.deepEqual(await readVmFiles(dir, 'tpe1'), {});
   await fs.writeFile(path.join(dir, 'tpe1', 'vm-attendues.txt'), 'nft list ruleset\r\n');
   assert.deepEqual(await readVmFiles(dir, 'tpe1'), { vmexpected: 'nft list ruleset' });
+});
+
+const GRID = {
+  format: 'moodle-ciel/grille@1', name: 'Projet capteur',
+  criteria: [
+    { description: 'Fonctionnalités', efe: 'C08.3', levels: [{ score: 10, definition: 'Toutes' }, { score: 0, definition: 'Aucune' }] },
+    { description: 'Suivi dans Git', efe: 'C03.3.R4.T5', levels: [{ score: 0, definition: 'Un envoi' }, { score: 4, definition: 'Réguliers' }] },
+    { description: 'README', levels: [{ score: 0, definition: 'Absent' }, { score: 2, definition: 'Complet' }] },
+  ],
+};
+
+/** Transforme le TP du module minimal en projet : options du manifeste, grille.json et agent.txt. */
+async function projectOnDisk(options, { grid = GRID, notes = 'Tests : dossier tests/\r\nlib/ est fourni\r\n' } = {}) {
+  const file = await moduleOnDisk();
+  const manifest = JSON.parse(await fs.readFile(file, 'utf8'));
+  Object.assign(manifest.activities.find((a) => a.key === 'tp1'), options);
+  await fs.writeFile(file, JSON.stringify(manifest));
+  const dir = path.join(path.dirname(file), 'tp1');
+  if (grid !== null) {
+    await fs.writeFile(path.join(dir, 'grille.json'), typeof grid === 'string' ? grid : `\uFEFF${JSON.stringify(grid)}`);
+  }
+  if (notes !== null) {
+    await fs.writeFile(path.join(dir, 'agent.txt'), notes);
+  }
+  return file;
+}
+const PROJECT = { rubric: true, agent: true, submission: { type: 'onlinetext+file' }, efe: { after_due: true } };
+const tpSettings = (moodle) => JSON.parse(moodle.calls
+  .find((c) => c.fn.endsWith('create_module') && c.params.modname === 'assign').params.settings);
+
+test('rôle tp : agent et remise « lien ou archive » seulement quand le manifeste les donne', () => {
+  const plain = roleSettings({ role: 'tp', key: 'tp1' }, {});
+  assert.equal(Object.keys(plain).some((k) => k.includes('agent')), false, 'aucun champ de l\'agent : un site sans agent reste servi');
+  const project = roleSettings({ role: 'tp', key: 'p', agent: true, submission: { type: 'onlinetext+file' } }, {});
+  assert.equal(project.assignfeedback_ai_agentmode, 1);
+  assert.equal(project.assignfeedback_ai_agentharmony, 1);
+  assert.equal(project.assignsubmission_onlinetext_enabled, 1);
+  assert.equal(project.assignsubmission_file_enabled, 1);
+  assert.equal(project.assignsubmission_file_filetypes, '.zip,.pdf');
+  assert.equal(roleSettings({ role: 'tp', key: 'p', agent: { harmony: false } }, {}).assignfeedback_ai_agentharmony, 0);
+  const file = roleSettings({ role: 'tp', key: 'p', submission: { type: 'file' } }, {});
+  assert.equal(file.assignsubmission_onlinetext_enabled, 0);
+  assert.equal(file.assignsubmission_file_filetypes, '.pdf');
+});
+
+test('deployModule : projet avec grille et agent → grille et conseils envoyés, compétences EFE tirées de la grille, relecture sans écart', async () => {
+  for (const dryRun of [true, false]) {
+    const moodle = fakeMoodle();
+    const report = await deployModule(moodle, await projectOnDisk(PROJECT), { dryRun });
+    const settings = tpSettings(moodle);
+    assert.deepEqual(settings.rubric, GRID);
+    assert.equal(settings.assignfeedback_ai_agentnotes, 'Tests : dossier tests/\nlib/ est fourni');
+    assert.deepEqual(settings.efenotes_competence, ['C08.3', 'C03.3.R4.T5']);
+    const entry = report.activities.find((a) => a.key === 'tp1');
+    assert.equal(entry.rubric.criteria, 3);
+    assert.equal(entry.agent.agentmode, 1);
+    assert.deepEqual(report.differences, []);
+    assert.doesNotMatch(report.warnings.join('\n'), /tp1/);
+  }
+});
+
+test('deployModule : grille altérée par Moodle → écart nommé', async () => {
+  const moodle = fakeMoodle({ tamper: (criteria) => criteria.map((c, i) => (i === 1 ? { ...c, efe: '' } : c)).slice(0, 2) });
+  const report = await deployModule(moodle, await projectOnDisk(PROJECT));
+  assert.deepEqual(report.differences.map((d) => d.what), ['critères de la grille', 'grille, critère 2', 'grille, critère 3']);
+});
+
+test('deployModule : grille sans report EFE → pas d\'écart sur les compétences ; compétences données gardées', async () => {
+  const moodle = fakeMoodle({ tamper: (criteria) => criteria.map((c) => ({ ...c, efe: '' })) });
+  assert.deepEqual((await deployModule(moodle, await projectOnDisk({ ...PROJECT, efe: undefined }))).differences, []);
+  const kept = fakeMoodle();
+  await deployModule(kept, await projectOnDisk({ ...PROJECT, efe: { competences: ['C08.3'] } }), { dryRun: true });
+  assert.deepEqual(tpSettings(kept).efenotes_competence, ['C08.3']);
+});
+
+test('deployModule : fichiers sans leur option → rien n\'est envoyé, avertissement ; pont ancien signalé', async () => {
+  const moodle = fakeMoodle();
+  const report = await deployModule(moodle, await projectOnDisk({}), { dryRun: true });
+  const settings = tpSettings(moodle);
+  assert.equal('rubric' in settings || 'assignfeedback_ai_agentnotes' in settings, false);
+  assert.match(report.warnings.join('\n'), /grille\.json présent dans tp1\/, mais « rubric » absent/);
+  assert.match(report.warnings.join('\n'), /agent\.txt présent dans tp1\/, mais « agent » absent/);
+  const old = { async callJson(fn, params) {
+    const result = await moodle.callJson(fn, params);
+    return fn === 'local_aibridge_create_module' ? { ...result, rubric: undefined, agent: undefined } : result;
+  } };
+  assert.match((await deployModule(old, await projectOnDisk(PROJECT), { dryRun: true })).warnings.join('\n'),
+    /grille d'évaluation non prise en charge par le pont \(local_aibridge 0\.6\.0/);
+});
+
+test('deployModule : grille absente, illisible ou hors TP → refus avant toute création', async () => {
+  for (const [options, files, message] of [
+    [PROJECT, { grid: null }, /grille d'évaluation introuvable/],
+    [PROJECT, { grid: '{' }, /JSON illisible/],
+    [PROJECT, { grid: { criteria: GRID.criteria } }, /format « moodle-ciel\/grille@1 » attendu/],
+    [PROJECT, { grid: { ...GRID, criteria: [] } }, /liste non vide/],
+    [{ role: 'page', file: 'tp1/consigne.html', agent: true }, {}, /« agent » ne s'applique qu'à un TP/],
+  ]) {
+    const moodle = fakeMoodle();
+    await assert.rejects(deployModule(moodle, await projectOnDisk(options, files)), message);
+    assert.equal(moodle.calls.length, 0);
+  }
+});
+
+test('compétence travaillée : affichée sans report, sur tous les rôles', () => {
+  const manifest = { course: { teacher_id: 2 } };
+  const efe = { competences: ['C08.3.D4.T5'], report: false };
+  for (const role of ['tp', 'lecon', 'td', 'entrainement', 'page', 'url', 'sommatif']) {
+    const settings = roleSettings({ role, efe, questions: { draw: 5 } }, manifest);
+    assert.equal(settings.efenotes_enabled, 0, role);
+    assert.deepEqual(settings.efenotes_competence, ['C08.3.D4.T5'], role);
+    assert.equal(settings.efenotes_punct_enabled, undefined, role);
+  }
+  assert.throws(() => roleSettings({ role: 'lecon', key: 'l', efe: { competences: ['C08.3'] } }, manifest), /ne remonte pas à EFE/);
+  assert.equal(roleSettings({ role: 'tp', efe: { competences: ['C08.3'] } }, manifest).efenotes_enabled, 1);
 });

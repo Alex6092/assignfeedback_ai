@@ -46,6 +46,14 @@ class aifeedback implements extension {
         if ($row && property_exists($row, 'vmcheck')) {
             $data['vm'] = self::vm_status((int)$cm->course, $row);
         }
+        // Agent de correction (assignfeedback_ai 2.6.0) : agentmode, agentharmony et agentnotes sont dans « config ».
+        if ($row && property_exists($row, 'agentmode')) {
+            $available = class_exists('\local_projectreview\review');
+            $data['agent'] = array('active' => !empty($row->agentmode) && $available, 'available' => $available);
+        }
+        // Avec une grille active, l'IA la remplit et Moodle calcule la note.
+        $data['rubric'] = $DB->record_exists('grading_areas', array('contextid' => $cm->context->id,
+            'component' => 'mod_assign', 'areaname' => 'submissions', 'activemethod' => 'rubric'));
         return $data;
     }
 
@@ -57,6 +65,12 @@ class aifeedback implements extension {
             return 'Correction IA (sans réglages !)';
         }
         $label = 'Correction IA';
+        if (!empty($data['config']['agentmode'])) {
+            $label .= ' par l\'agent' . (empty($data['agent']['available']) ? ' (absent du site !)' : '');
+        }
+        if (!empty($data['rubric'])) {
+            $label .= ' + grille';
+        }
         if (!empty($data['config']['vmcheck'])) {
             $vm = $data['vm'] ?? array();
             $label .= ' + vérification VM';

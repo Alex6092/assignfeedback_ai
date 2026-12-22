@@ -118,7 +118,7 @@ la question peut se répondre en quelques phrases.
 | Prompt système | pré-rempli avec le prompt du site. À adapter pour un TP particulier |
 | Énoncé de l'exercice | le texte de l'exercice **tel que l'élève l'a reçu** |
 | Corrigé attendu / barème | la référence de correction, avec la répartition des points. **Ne jamais le mettre dans la description du devoir** |
-| Compétences évaluées | une par ligne (référentiel) |
+| Compétences | plus de champ : l'IA lit celles choisies dans la section « Compétences EFE » du devoir. Description : « Compétence évaluée » si la note est reportée, « Compétence travaillée » sinon |
 | Surcharges (URL de l'API, modèle, clé, vision) | à laisser décochées en usage normal ; vision = images des remises envoyées au modèle |
 
 **Ce que l'IA renvoie** (schéma JSON strict, utile pour rédiger le barème) :
@@ -309,7 +309,7 @@ Dans cet ordre :
    - le **contenu de cours** en HTML, découpé en pages de leçon ;
    - les **activités** avec, pour chacune, une **fiche de paramétrage Moodle** : nom de
      l'activité, plugin utilisé, et **la valeur de chaque champ** telle que je n'aie plus
-     qu'à la coller (y compris « Corrigé attendu / barème », « Compétences évaluées »,
+     qu'à la coller (y compris « Corrigé attendu / barème », « Compétences EFE »,
      « Consignes supplémentaires » du tuteur, nombres de questions du générateur, etc.) ;
    - les **critères d'évaluation** et la répartition des points.
 3. **Tableau de couverture** compétences × activités.

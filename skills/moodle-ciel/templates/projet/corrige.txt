@@ -1,0 +1,13 @@
+La note vient de la grille d'évaluation du devoir. Ce texte dit ce qui est attendu, critère par critère ; il ne contient aucun point.
+
+FONCTIONNALITÉS
+ - F1 : [ce qu'on doit trouver dans le code ; solutions différentes acceptées]
+ - F2 : […]
+ - F3 : […]
+ - Cas d'erreur : […]
+
+TESTS
+ - […]
+
+ERREURS TYPIQUES À SIGNALER :
+ - […]

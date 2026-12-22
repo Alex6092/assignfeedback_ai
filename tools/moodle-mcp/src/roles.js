@@ -97,10 +97,16 @@ function quizIa(activity) {
   };
 }
 
-/** Champs EFE du formulaire (local_efenotes). */
+/**
+ * Champs EFE du formulaire (local_efenotes). Avec « report: false », les compétences sont seulement affichées
+ * comme travaillées : aucune note ne part vers EFE. C'est la seule forme possible hors des activités évaluées.
+ */
 function efe(activity, manifest) {
   if (!activity.efe) {
     return {};
+  }
+  if (activity.efe.report === false) {
+    return { efenotes_enabled: 0, efenotes_competence: activity.efe.competences ?? [] };
   }
   const punct = activity.efe.ponctualite ?? [];
   return {
@@ -140,19 +146,32 @@ function vm(activity) {
   return { assignfeedback_ai_vmcheck: 1, assignfeedback_ai_vmwindow: window };
 }
 
+/**
+ * Agent de correction (assignfeedback_ai 2.6.0, local_projectreview) : « agent » vaut true, ou { "harmony": false }
+ * pour appliquer chaque note sans attendre la classe. Absent ou false : aucun champ de l'agent n'est envoyé.
+ */
+function agent(activity) {
+  if (!activity.agent) {
+    return {};
+  }
+  return { assignfeedback_ai_agentmode: 1, assignfeedback_ai_agentharmony: activity.agent.harmony === false ? 0 : 1 };
+}
+
 /** TP : devoir avec Correction IA, Tuteur IA et EFE ; 2 tentatives, réouverture à la main. */
 function tp(activity, manifest) {
   const submission = activity.submission ?? { type: 'onlinetext' };
-  const files = submission.type === 'file';
+  // « onlinetext+file » : un lien (dépôt GitHub) dans le texte en ligne, ou une archive.
+  const both = submission.type === 'onlinetext+file';
+  const files = both || submission.type === 'file';
   const tutor = activity.tutor ?? { websearch: 'none' };
   return {
     alwaysshowdescription: 0, submissiondrafts: 1, requiresubmissionstatement: 0,
-    assignsubmission_onlinetext_enabled: files ? 0 : 1,
+    assignsubmission_onlinetext_enabled: files && !both ? 0 : 1,
     assignsubmission_file_enabled: files ? 1 : 0,
     ...(files ? {
       assignsubmission_file_maxfiles: submission.maxfiles ?? 1,
       assignsubmission_file_maxsizebytes: 0,
-      assignsubmission_file_filetypes: submission.filetypes ?? '.pdf',
+      assignsubmission_file_filetypes: submission.filetypes ?? (both ? '.zip,.pdf' : '.pdf'),
     } : {}),
     assignsubmission_comments_enabled: 1,
     maxattempts: 2, attemptreopenmethod: 'manual',
@@ -169,9 +188,13 @@ function tp(activity, manifest) {
     aichatwebsearch: WEBSEARCH[tutor.websearch] ?? 0,
     ...(tutor.sites ? { aichatwebsearchsites: tutor.sites.join('\n') } : {}),
     ...vm(activity),
+    ...agent(activity),
     ...efe(activity, manifest),
   };
 }
+
+/** Rôles dont la note peut remonter à EFE. */
+const REPORTED_ROLES = ['tp', 'quiz-ia', 'sommatif', 'finale'];
 
 const LECON = {
   custom: 1, grade: 0, maxattempts: 1, review: 0, retake: 0, modattempts: 0, practice: 0,
@@ -186,18 +209,22 @@ const LECON = {
  * @param {object} manifest manifeste complet (enseignant pour EFE...)
  */
 export function roleSettings(activity, manifest) {
+  if (activity.efe && activity.efe.report !== false && !REPORTED_ROLES.includes(activity.role)) {
+    throw new Error(`${activity.key ?? activity.role} : une activité de rôle « ${activity.role} » ne remonte pas à EFE ; `
+      + 'ajouter "report": false dans « efe » pour afficher ses compétences comme travaillées.');
+  }
   let base;
   switch (activity.role) {
-    case 'lecon': base = { ...LECON }; break;
-    case 'entrainement': base = entrainement(activity); break;
-    case 'td': base = td(); break;
+    case 'lecon': base = { ...LECON, ...efe(activity, manifest) }; break;
+    case 'entrainement': base = { ...entrainement(activity), ...efe(activity, manifest) }; break;
+    case 'td': base = { ...td(), ...efe(activity, manifest) }; break;
     case 'sommatif': base = { ...sommatif(), ...efe(activity, manifest) }; break;
     case 'finale': base = { ...sommatif(), ...efe(activity, manifest) }; break;
     case 'quiz-ia': base = { ...quizIa(activity), ...efe(activity, manifest) }; break;
     case 'tp': base = tp(activity, manifest); break;
-    case 'page': base = { completion: 0, printintro: 0, printlastmodified: 0 }; break;
+    case 'page': base = { completion: 0, printintro: 0, printlastmodified: 0, ...efe(activity, manifest) }; break;
     case 'label': base = {}; break;
-    case 'url': base = { externalurl: activity.url ?? '', completion: 0 }; break;
+    case 'url': base = { externalurl: activity.url ?? '', completion: 0, ...efe(activity, manifest) }; break;
     default: throw new Error(`rôle « ${activity.role} » non déployable par le pont`);
   }
   return { ...base, ...(activity.overrides ?? {}) };

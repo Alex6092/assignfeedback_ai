@@ -21,7 +21,6 @@ export const tps = [
   {
     num: 1, titre: 'Le convertisseur de vitesse',
     code: 'C08.3.D2.T3', codeLibelle: '[libellé du code EFE N3]', duree: 50,
-    competences: 'C08 — Coder',
     consigne: `<p><strong>Mission.</strong> [Le contexte, inédit.] Le travail est <strong>individuel</strong> et découpé en <strong>3 niveaux</strong> à faire dans l'ordre ; le niveau 3 est un défi. Si tu n'as pas terminé un niveau, rends ce qui fonctionne : tout ce qui est correct est compté. Tu déposes ton fichier <code>.cpp</code> avant la fin de la séance.</p>
 <div class="cdc"><strong>📄 Cahier des charges.</strong> Le programme lit une vitesse en km/h (nombre entier) et l'affiche en m/s.</div>
 <div class="phase"><strong>Niveau 1 — La conversion</strong>
@@ -70,7 +69,6 @@ int main() {
   {
     bonus: true, num: 9, titre: '[Titre du bonus]',
     code: 'C08.4.D2.T3', codeLibelle: '[libellé du code EFE N3]', duree: 50,
-    competences: 'C08 — Coder',
     // Exemple de TP sans code à compiler (analyse, conception) : sansCompilation
     sansCompilation: true,
     consigne: `<p><strong>TP bonus.</strong> Ce TP est réservé à celles et ceux qui ont <strong>déjà rendu</strong> les TP évalués de la séance : il ne les remplace pas. Il est <strong>noté lui aussi</strong>. Le travail est <strong>individuel</strong> et découpé en <strong>4 niveaux</strong> à faire dans l'ordre ; le niveau 4 est un défi.</p>

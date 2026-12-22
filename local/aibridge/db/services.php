@@ -99,7 +99,7 @@ $functions = array(
     ),
     'local_aibridge_set_module_extras' => array(
         'classname'    => 'local_aibridge\external\set_module_extras',
-        'description'  => 'Activité surveillée, durée minimale et Avancement d\'une activité créée par le pont.',
+        'description'  => 'Activité surveillée, durée minimale, Avancement, vérification VM, grille d\'évaluation et agent d\'une activité créée par le pont.',
         'type'         => 'write',
         'capabilities' => 'local/aibridge:write, moodle/course:manageactivities',
     ),

@@ -341,9 +341,10 @@ class tutor {
         }
 
         $fbcfg = activity::feedback_config($cm);
-        if ($fbcfg !== null && trim((string)$fbcfg->competencies) !== '') {
+        $competencies = ($fbcfg !== null) ? activity::competencies($fbcfg) : '';
+        if ($competencies !== '') {
             $parts[] = "Compétences travaillées :\n"
-                . content::truncate(trim((string)$fbcfg->competencies), 800);
+                . content::truncate($competencies, 800);
         }
 
         if (!empty($config->includebrief) && $config->briefstatus === 'ready'

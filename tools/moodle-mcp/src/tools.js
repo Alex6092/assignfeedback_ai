@@ -12,6 +12,7 @@ import fs from 'node:fs/promises';
 import { errorResult, textResult, truncateStrings } from './shape.js';
 import { snapshotCourse } from './snapshot.js';
 import { readNotebookBundle } from './notebook.js';
+import { readOptional, readRubric } from './rubric.js';
 
 /** Longueur au-delà de laquelle un contenu est tronqué (mode html: "truncate"). */
 export const TRUNCATE_AT = 1500;
@@ -258,12 +259,15 @@ function registerWriteTools(server, client, safe) {
     description: 'Crée une activité MASQUÉE (page, label, url, lesson, quiz, assign) dans une section d\'un cours bac à '
       + 'sable. « settings » reçoit les champs du formulaire de l\'activité (noms des champs Moodle : attempts, delay1, '
       + 'duedate, assignsubmission_onlinetext_enabled, aichatenabled, efenotes_enabled, efenotes_competence...). '
+      + 'Compétences : efenotes_competence (codes EFE N2 ou N3), efenotes_enabled = 1 si la note est reportée dans EFE '
+      + '(« évaluée »), 0 sinon (« travaillée ») ; c\'est là que la Correction IA et le tuteur les lisent. '
       + 'Dates au format AAAA-MM-JJTHH:MM (heure de Paris) ; « grade »: {"scale": "Barème officiel"} pour un barème ; '
       + '« activity » pour les instructions d\'un devoir. « settings_files » lit un champ dans un fichier (HTML : '
       + 'contenu entre les marqueurs). Vérification VM de la Correction IA (devoir) : assignfeedback_ai_vmcheck, '
       + 'assignfeedback_ai_vmwindow (heures, 0 : depuis l\'ouverture des remises), assignfeedback_ai_vmchecks, '
       + 'assignfeedback_ai_vmexpected, assignfeedback_ai_vmscript ; contrôlés par le pont, une erreur de lecture refuse '
-      + 'la création. Utiliser d\'abord dry_run pour voir les champs transmis.',
+      + 'la création. Grille d\'évaluation d\'un devoir : « rubric_file » (grille.json). Agent de correction (projets, gros '
+      + 'rendus) : assignfeedback_ai_agentmode, assignfeedback_ai_agentharmony, assignfeedback_ai_agentnotes. Utiliser d\'abord dry_run pour voir les champs transmis.',
     inputSchema: {
       courseid: z.number().int().positive(),
       section: z.number().int().min(0).max(100),
@@ -275,6 +279,8 @@ function registerWriteTools(server, client, safe) {
       settings_files: z.record(z.string(), z.string()).default({})
         .describe('Champ → fichier, ex. {"content": "M5/page.html", "assignfeedback_ai_expectedanswer": "M5/tp1/corrige.txt", '
           + '"assignfeedback_ai_vmscript": "M5/tpe1/vm-script.sh"}.'),
+      rubric_file: z.string().optional()
+        .describe('Grille d\'évaluation du devoir : fichier grille.json (critères, niveaux, points, compétence EFE par critère).'),
       before_cmid: z.number().int().min(0).default(0).describe('Placer avant cette activité de la même section (0 : à la fin).'),
       dry_run: dryRun,
     },
@@ -282,6 +288,9 @@ function registerWriteTools(server, client, safe) {
   }, safe(async (args) => {
     const intro = args.intro_file ? await readField(args.intro_file) : args.intro;
     const settings = await withFiles(args.settings, args.settings_files);
+    if (args.rubric_file) {
+      settings.rubric = await readRubric(args.rubric_file);
+    }
     return call('local_aibridge_create_module', {
       courseid: args.courseid,
       section: args.section,
@@ -361,12 +370,13 @@ function registerWriteTools(server, client, safe) {
     { cmid, layout: JSON.stringify({ slots, shufflequestions }), dryrun })));
 
   server.registerTool('moodle_set_module_extras', {
-    title: 'Moodle : surveillance, activités à achever, durée minimale, Avancement, vérification VM',
+    title: 'Moodle : surveillance, activités à achever, durée minimale, Avancement, vérification VM, agent',
     description: 'Réglages hors formulaire d\'une activité créée par le pont : activité surveillée (code de séance, mode '
       + 'examen, pas de rattrapage, date prévue), activités à achever d\'abord (condition d\'accès « achèvement », ex. le TP bonus après les '
       + 'TP évalués), durée minimale attendue (secondes), Avancement (suivi du cours, date de rendu ; sur un '
       + 'test ou une leçon, la date de rendu ne ferme jamais l\'activité), vérification VM de la Correction IA d\'un '
-      + 'devoir (champs absents : valeur enregistrée gardée ; une erreur de lecture refuse tout ; pont 0.5.0).',
+      + 'devoir (champs absents : valeur enregistrée gardée ; une erreur de lecture refuse tout ; pont 0.5.0), '
+      + 'agent de correction d\'un devoir (« agent » ; pont 0.6.0). Grille d\'évaluation : moodle_set_rubric.',
     inputSchema: {
       cmid: z.number().int().positive(),
       supervised: z.object({
@@ -398,6 +408,14 @@ function registerWriteTools(server, client, safe) {
         vmscript: z.string().optional(),
       }).optional().describe('Champs VM lus dans des fichiers (remplacent ceux de « vm ») : vm-verifications.txt, '
         + 'vm-attendues.txt, vm-script.sh d\'un dossier de TP.'),
+      agent: z.object({
+        agentmode: z.boolean().optional().describe('Correction approfondie par l\'agent : dépôt GitHub, archive, gros rendu.'),
+        agentharmony: z.boolean().optional()
+          .describe('Attendre toutes les copies et les comparer avant d\'appliquer les notes.'),
+        agentnotes: z.string().optional().describe('Conseils : où chercher, ce qui est fourni par l\'enseignant.'),
+        notes_file: z.string().optional().describe('Conseils lus dans un fichier (agent.txt).'),
+      }).strict().optional().describe('Agent de correction (devoir avec Correction IA) ; champs absents gardés. '
+        + 'Pour ne changer que l\'agent, passer avancement=false.'),
       dry_run: dryRun,
     },
     annotations: CREATE,
@@ -411,6 +429,17 @@ function registerWriteTools(server, client, safe) {
       for (const [field, file] of Object.entries(args.vm_files ?? {})) {
         extras.vm[field] = (await fs.readFile(path.resolve(file), 'utf8'))
           .replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+      }
+    }
+    if (args.agent) {
+      const { notes_file: notesFile, agentnotes, ...flags } = args.agent;
+      extras.agent = Object.fromEntries(Object.entries(flags).map(([field, value]) => [field, value ? 1 : 0]));
+      const notes = notesFile ? await readOptional(path.resolve(notesFile)) : agentnotes;
+      if (notes === null) {
+        throw new Error(`${notesFile} : fichier introuvable.`);
+      }
+      if (notes !== undefined) {
+        extras.agent.agentnotes = notes;
       }
     }
     if (args.supervised) {
@@ -428,12 +457,50 @@ function registerWriteTools(server, client, safe) {
     return call('local_aibridge_set_module_extras', { cmid: args.cmid, extras: JSON.stringify(extras), dryrun: args.dry_run });
   }));
 
+  server.registerTool('moodle_set_rubric', {
+    title: 'Moodle : grille d\'évaluation d\'un devoir',
+    description: 'Crée ou remplace la grille d\'évaluation (critères, niveaux décrits, points) d\'un devoir créé par le '
+      + 'pont et encore masqué. Chaque critère peut porter un code EFE (« efe », N2 ou N3) : le report se fait alors '
+      + 'critère par critère, si l\'EFE est activé sur le devoir. La Correction IA et l\'agent choisissent un niveau par '
+      + 'critère, Moodle calcule la note. L\'élève peut lire la grille avant de rendre : aucun élément de corrigé '
+      + 'dedans. Refusé si la grille a déjà servi à noter ; une grille retouchée par un enseignant demande '
+      + 'replace=true. Lire une grille : moodle_get_module (content.grading). Pont 0.6.0 au moins ; toujours un dry_run '
+      + 'd\'abord.',
+    inputSchema: {
+      cmid: z.number().int().positive(),
+      file: z.string().optional().describe('Fichier grille.json (format moodle-ciel/grille@1) ; ou bien « rubric ».'),
+      rubric: z.object({
+        name: z.string().optional(),
+        description: z.string().optional(),
+        criteria: z.array(z.object({
+          description: z.string().describe('Ce qui est évalué, en une phrase.'),
+          efe: z.string().optional().describe('Code EFE du critère, ex. C08.3 ou C08.3.D4.T5.'),
+          levels: z.array(z.object({
+            score: z.number().min(0).describe('Points de ce niveau.'),
+            definition: z.string().describe('Ce qu\'on observe à ce niveau ; les niveaux doivent s\'exclure.'),
+          })).min(2).describe('Du plus bas (0 point) au plus haut.'),
+        })).min(1),
+        options: z.record(z.string(), z.unknown()).optional().describe('Options d\'affichage de Moodle (défaut : celles de Moodle).'),
+      }).optional().describe('Grille donnée directement, sans fichier.'),
+      replace: z.boolean().default(false).describe('Remplacer une grille modifiée par un enseignant.'),
+      dry_run: dryRun,
+    },
+    annotations: CREATE,
+  }, safe(async ({ cmid, file, rubric, replace, dry_run: dryrun }) => {
+    if (!file === !rubric) {
+      throw new Error('Donner « file » ou « rubric », l\'un des deux.');
+    }
+    const grid = { ...(file ? await readRubric(file) : rubric), ...(replace ? { replace: true } : {}) };
+    return call('local_aibridge_set_module_extras', { cmid, extras: JSON.stringify({ rubric: grid }), dryrun });
+  }));
+
   server.registerTool('moodle_deploy_module', {
     title: 'Moodle : déployer un module du skill',
     description: 'Déploie un module du skill moodle-ciel à partir de son manifeste module.deploy.json : section, puis '
       + 'chaque activité dans l\'ordre avec les réglages de son rôle (reglages-moodle.md), ses contenus (leçon, '
       + 'questions, TP ; images de la leçon et liens @@CM:clé@@ remplacés par l\'URL des activités ; vérification VM '
-      + 'd\'un TP avec « vm » et ses fichiers vm-verifications.txt, vm-attendues.txt, vm-script.sh), sa surveillance et '
+      + 'd\'un TP avec « vm » et ses fichiers vm-verifications.txt, vm-attendues.txt, vm-script.sh ; grille d\'évaluation avec '
+      + '« rubric » et grille.json ; agent de correction avec « agent » et agent.txt), sa surveillance et '
       + 'l\'Avancement ; relit enfin chaque activité et renvoie les écarts au '
       + 'manifeste. Tout est créé MASQUÉ dans un cours bac à sable. Toujours lancer d\'abord dry_run, et contrôler le '
       + 'module avec scripts/check-module.mjs du skill.',

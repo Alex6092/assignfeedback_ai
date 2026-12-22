@@ -8,6 +8,7 @@
     "name": "Vérification du circuit notebook",
     "dir": "tp",
     "notebook": {"bundle_file": "bundle.json"},
-    "overrides": {"grade": 100, "aichatenabled": 0, "efenotes_enabled": 0}
+    "efe": {"competences": ["C08.3.D4.T5"], "report": false},
+    "overrides": {"grade": 100, "aichatenabled": 0}
   }]
 }

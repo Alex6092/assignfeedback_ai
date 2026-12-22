@@ -22,7 +22,6 @@ Mx-sujet/
 │   ├── consigne.html      → Instructions de l'activité (HTML, vue par l'élève)
 │   ├── enonce.txt         → Correction IA : énoncé de l'exercice
 │   ├── corrige.txt        → Correction IA : corrigé attendu / barème (score sur 100)
-│   ├── competences.txt    → Correction IA : compétences évaluées (une par ligne)
 │   └── tuteur.txt         → Tuteur IA : consignes supplémentaires (facultatif)
 ├── entrainement.questions.mjs   source des questions (→ scripts/build-questions.mjs)
 ├── entrainement.xml       banque d'entraînement (Moodle XML généré)
@@ -31,6 +30,8 @@ Mx-sujet/
 │                          TP fait sur la VM de cours : vm-verifications.txt, vm-attendues.txt, vm-script.sh
 │                          (vérification VM, facultatifs, voir verification-vm.md)
 ├── tp-evalues.deploy.json manifeste des TP évalués puis du bonus
+├── projet/                projet (facultatif, voir grilles.md) : mêmes fichiers que tp1/, plus grille.json (grille
+│                          d'évaluation) et agent.txt (conseils à l'agent) ; grille.json vaut pour tout TP
 ├── fiche-tp-evalues.html  sujets, corrigés, barèmes (jamais déployée)
 ├── sommatif.questions.mjs source du test sommatif
 ├── sommatif.xml           test sommatif (Moodle XML généré)
@@ -74,11 +75,14 @@ Champs d'une activité :
 | `questions` | `td`, `entrainement`, `quiz-ia`, `sommatif`, `finale` | `{ "file": "…xml", "category": "nom de catégorie", "draw": 10, "draw_ai": 1 }` ; `draw` (tirage aléatoire) seulement pour `entrainement` ; `draw_ai` = nombre de questions IA tirées d'une sous-catégorie à part ; les autres rôles prennent toutes les questions du fichier, dans l'ordre |
 | `points` | `sommatif`, `finale`, `quiz-ia` | total attendu des points (20, 40, 10) : contrôlé |
 | `timelimit_minutes` | `entrainement`, `quiz-ia` | durée |
-| `submission` | `tp` | `{ "type": "file", "filetypes": ".pdf", "maxfiles": 1 }` ou `{ "type": "onlinetext" }` |
+| `submission` | `tp` | `{ "type": "file", "filetypes": ".pdf", "maxfiles": 1 }` ou `{ "type": "onlinetext" }` ; `"onlinetext+file"` : les deux au choix de l'élève (projet : lien du dépôt, ou archive `.zip,.pdf`) |
 | `vision` | `tp` | `true` si la remise contient des images que la Correction IA doit lire (diagramme exporté, capture, image collée dans le texte en ligne) : la vision est alors imposée au devoir (case « remplacer » cochée), quel que soit le réglage du site ; absent : réglage du site |
 | `tutor` | `tp` | `{ "websearch": "none" }` (ou `"web"`, `"material"` avec `"sites": […]`) |
 | `vm` | `tp` évalué ou bonus fait sur la VM de cours | `true` ou `{ "window_hours": 4 }` : vérification VM de la Correction IA, avec les fichiers `vm-*` du dossier du TP (`verification-vm.md`) ; absent : aucune |
-| `efe` | `tp` évalué ou bonus, `quiz-ia`, `sommatif`, `finale` | `{ "competences": ["C04.3"], "ponctualite": ["C03.4.R4.T5"], "after_due": true }` — codes N2/N3 uniquement ; pas de ponctualité sur les tests ni sur un TP évalué ; jamais sur un TD ni un TP d'entraînement |
+| `rubric` | `tp` | `true` : grille d'évaluation lue dans `grille.json` du dossier du TP (`grilles.md`) ; elle fait la note à la place du barème sur 100 |
+| `agent` | `tp` (projet, gros rendu) | `true` ou `{ "harmony": false }` : correction par l'agent, avec les conseils facultatifs d'`agent.txt` (`grilles.md` § 6) |
+| `efe` | `tp` évalué ou bonus, `quiz-ia`, `sommatif`, `finale` | `{ "competences": ["C04.3"], "ponctualite": ["C03.4.R4.T5"], "after_due": true }` — codes N2/N3 uniquement ; pas de ponctualité sur les tests ni sur un TP évalué ; jamais sur un TD ni un TP d'entraînement ; avec une grille, `competences` peut être omis : ce sont les codes des critères |
+| `efe` avec `"report": false` | tous, sauf `label` (obligatoire hors `tp`, `quiz-ia`, `sommatif`, `finale`) | `{ "competences": ["C08.3.D4.T5"], "report": false }` : rien ne part vers EFE, la description affiche « Compétence **travaillée** » au lieu de « Compétence **évaluée** ». Conseillé sur le TP d'entraînement (même code que le TP évalué qu'il prépare) ; facultatif ailleurs |
 | `duedate` | `tp` (date du devoir), tests (date de rendu dans l'Avancement) | `"2026-11-03T17:40"` (heure de Paris) ; obligatoire avec `after_due` |
 | `supervised` | `sommatif`, `finale`, `tp` évalué ou bonus | sommatif : `{ "planned": "2026-11-03T14:00", "sessioncode": true, "exammode": true }` ; TP évalué ou bonus : `{ "sessioncode": true, "exammode": false, "nocatchup": true }` (`nocatchup` : jamais « à rattraper » ; absent : réglage de l'activité gardé ; jamais sur un sommatif) |
 | `requires` | tous (TP bonus surtout) | activités à achever avant d'accéder à celle-ci (condition d'accès « achèvement ») : clés d'activités placées plus haut dans le manifeste, ou cmid d'activités existantes : `["tpe1", "tpe2"]`, `[2313, 2314]` |
@@ -112,9 +116,14 @@ Ce qu'il faut savoir du pont :
   bloc mal formé, une expression régulière invalide ou un script trop long font refuser la création ;
   le rapport donne pour chaque TP un résumé `vm` et signale une vérification non activée dans le cours
   ou une commande qui modifierait la VM (pont 0.5.0 au moins ; détails dans `verification-vm.md` § 9).
+- Il contrôle la **grille d'évaluation** (`rubric`) et les réglages de l'**agent** avant de créer le
+  devoir, simulation comprise : une grille mal formée refuse la création ; le rapport donne un résumé
+  (`rubric` : critères, points, codes EFE ; `agent`), puis la relecture compare chaque critère (pont
+  0.6.0 au moins).
 - Il **ne modifie pas** une activité existante, sauf ses réglages hors formulaire
   (`moodle_set_module_extras` : surveillance, `requires`, durée minimale, Avancement, vérification VM
-  d'un TP avec `vm` ou `vm_files` et `avancement: false`). Changer un autre
+  d'un TP avec `vm` ou `vm_files`, agent avec `agent`, dans les deux cas avec `avancement: false`) et sa
+  grille d'évaluation (`moodle_set_rubric`, tant qu'elle n'a pas servi à noter). Changer un autre
   réglage (EFE, consigne, questions) = `moodle_delete_draft` puis redéploiement, tant que l'activité
   est un brouillon masqué du pont. Pour recréer :
   1. relève d'abord l'activité dans Moodle (`moodle_get_module`). L'enseignant a pu la renommer ou
@@ -169,7 +178,8 @@ le test sommatif à sa date de rendu.
   (brief ready) » sur un TP d'entraînement, « EFE … », « Surveillée (code) » et « Heures de cours
   (auto EFE) » sur un TP évalué ou bonus, « Surveillée (code, examen) » sur un sommatif) ; le bonus a
   une condition d'achèvement par TP évalué ; « Correction IA + vérification VM » sur un TP avec `vm`,
-  sans « (… !) » à la suite.
+  sans « (… !) » à la suite ; « Correction IA par l'agent + grille » et « EFE … (par critère) » sur un
+  projet.
 - `moodle_get_module` sur chaque activité notée : réglages du rôle, codes EFE, dates, questions du
   test dans l'ordre, nombre de points.
 - Le brief du Tuteur IA est généré en tâche de fond : `briefstatus` passe à `ready` après le cron.
@@ -195,6 +205,8 @@ le test sommatif à sa date de rendu.
 - TP avec vérification VM : faire **autoriser l'inspection des VM de cours** dans le cours et installer
   le kit de traçabilité (page des VM de cours, section « Vérification des TP »), puis faire le TP une
   fois sur une VM de test et relire le panneau de la Correction IA (`verification-vm.md` § 9) ;
+- grille d'évaluation : la relire comme un élève (rien du corrigé, des niveaux qui s'excluent) ; projet
+  corrigé par l'agent : vérifier le jeton GitHub du site et faire corriger un dépôt d'essai ;
 - rendre une copie de test sur un TP pour voir arriver la Correction IA ;
 - publier (rendre visible) quand tout est relu ; après chaque sommatif, publier la correction avec le
   bloc Avancement quand tout le monde l'a passé.

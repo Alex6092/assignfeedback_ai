@@ -180,8 +180,8 @@ déduis pas : le format change la durée, le livrable et ce que la Correction IA
   Compromettre un compte » / « TP 6.2 Concevoir une politique d'authentification » ; concevoir puis
   analyser ; réaliser puis réparer).
 - Chaque TP **évalué** vise **une** compétence (un code EFE) ; son barème est centré sur elle. Un TP
-  d'entraînement porte les mêmes compétences dans « compétences évaluées » (champ de la Correction IA)
-  mais ne remonte pas à EFE.
+  d'entraînement porte le même code avec `"report": false` : il s'affiche « Compétence travaillée »,
+  l'IA en tient compte, mais rien ne remonte à EFE.
 - Un **fil rouge** est bienvenu dans les TP d'entraînement : dans Cyber, chaque TP alimente une page
   du rapport d'audit final. Les TP évalués s'en détachent (sujet inédit).
 - Un TP évalué n'est faisable qu'en classe (activité surveillée, restriction automatique aux heures de
@@ -228,6 +228,10 @@ Missions client IA (`local_aimissions`, voir `outils-ia.md`) : un projet par gro
 chaque sprint étant un devoir corrigé par IA avec sa compétence EFE (Cyber : C03 → C04 → C10 → C11
 → C01). Les groupes doivent exister dans le cours avant la génération.
 
+Autre forme : un **projet de code rendu sur GitHub** (ou en archive), corrigé par l'agent avec une grille
+d'évaluation : fonctionnalités, utilisation de Git, tests, documentation, chacun avec sa compétence EFE.
+Voir `grilles.md` et `templates/projet/`.
+
 ## Nommage dans Moodle
 
 | Élément | Modèle | Exemple |
@@ -240,6 +244,7 @@ chaque sprint étant un devoir corrigé par IA avec sa compétence EFE (Cyber : 
 | TP d'entraînement | `TP d'entrainement Mn - Titre` (`Mn.k` s'il y en a deux) | `TP d'entrainement M3.2 - Le salon de discussion` |
 | TP évalué en classe | `TP évalué Mn.k - Titre` | `TP évalué M2.1 - Le distributeur de boissons` |
 | TP bonus | `TP bonus Mn - Titre` | `TP bonus M2 - Le duel du nombre mystère` |
+| Projet | `Projet Mn - Titre` | `Projet M6 - La station météo` |
 | Test IA court | titre parlant | `Lis le scan` |
 | Test sommatif | `Test sommatif : Titre` (+ `(M3 + M8)` si apparié) | `Test sommatif : Reconnaissance & cartographie` |
 | Évaluation finale | `Evaluation finale - Parcours X` | `Evaluation finale - Parcours IA` |

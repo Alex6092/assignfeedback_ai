@@ -23,6 +23,7 @@
       "dir": "tp1",
       "submission": { "type": "onlinetext" },
       "tutor": { "websearch": "none" },
+      "efe": { "competences": ["C08.3.D4.T5"], "report": false },
       "duedate": "2026-10-07T17:45"
     },
     {

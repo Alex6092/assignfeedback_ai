@@ -13,11 +13,11 @@ defined('MOODLE_INTERNAL') || die();
  *     servant de base au brief — le corrigé lui-même n'est JAMAIS transmis au
  *     tuteur.
  */
-$plugin->version   = 2026121500;       // YYYYMMDDXX
+$plugin->version   = 2026122500;       // YYYYMMDDXX
 $plugin->requires  = 2024042200;       // Moodle 4.4 (hook before_footer_html_generation)
 $plugin->component = 'local_aichat';
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.9.1';          // Défilement : on peut remonter lire pendant la génération
+$plugin->release   = '0.9.2';          // Compétences choisies dans EFE transmises au tuteur et au brief
 $plugin->dependencies = array(
     // Dépendance DURE : couche LLM partagée + load balancer + streaming
     // (>= 2.0.0 : X-Job-ID, rang dans la file, jobs asynchrones).

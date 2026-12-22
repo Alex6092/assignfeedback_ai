@@ -1,6 +1,6 @@
 ---
 name: moodle-ciel
-description: Concevoir, rédiger, vérifier et déployer des parcours Moodle pour le BTS CIEL (option A Informatique et réseaux) au format de l'enseignant — leçons HTML aux classes du thème, TD (travail dirigé guidé, non évalué), QCM d'entraînement et tests sommatifs surveillés en Moodle XML (questions corrigées par IA comprises), TP d'entraînement à la maison (Tuteur IA, sans EFE), TP évalués en classe surveillés avec Correction IA et report EFE, TP bonus réservés à ceux qui ont rendu, diagrammes UML/SysML en PlantUML, vidéo + QCM quand c'est pertinent, couverture des compétences, puis création dans Moodle via le serveur MCP « moodle ». Utilise ce skill dès qu'il s'agit de créer, compléter, réviser, contrôler ou déployer un parcours, un module, une leçon, un TP, un QCM, un test sommatif ou une évaluation finale pour une classe de BTS CIEL ou pour Moodle, même si l'utilisateur ne prononce ni « skill » ni « parcours » — par exemple « prépare-moi le module sur le routage », « fais le test sommatif de M4 », « regarde comment est réglé mon cours IA », « ajoute un TP sur Wireshark ». Ne pas l'utiliser pour développer le code PHP des plugins Moodle eux-mêmes.
+description: Concevoir, rédiger, vérifier et déployer des parcours Moodle pour le BTS CIEL (option A Informatique et réseaux) au format de l'enseignant — leçons HTML aux classes du thème, TD (travail dirigé guidé, non évalué), QCM d'entraînement et tests sommatifs surveillés en Moodle XML (questions corrigées par IA comprises), TP d'entraînement à la maison (Tuteur IA, sans report EFE), TP évalués en classe surveillés avec Correction IA et report EFE, TP bonus réservés à ceux qui ont rendu, grilles d'évaluation (critères, niveaux, compétence EFE par critère), projets GitHub et gros rendus corrigés par un agent, diagrammes UML/SysML en PlantUML, vidéo + QCM quand c'est pertinent, couverture des compétences, puis création dans Moodle via le serveur MCP « moodle ». Utilise ce skill dès qu'il s'agit de créer, compléter, réviser, contrôler ou déployer un parcours, un module, une leçon, un TP, un QCM, un test sommatif ou une évaluation finale pour une classe de BTS CIEL ou pour Moodle, même si l'utilisateur ne prononce ni « skill » ni « parcours » — par exemple « prépare-moi le module sur le routage », « fais le test sommatif de M4 », « regarde comment est réglé mon cours IA », « ajoute un TP sur Wireshark », « fais-moi une grille pour ce projet ». Ne pas l'utiliser pour développer le code PHP des plugins Moodle eux-mêmes.
 ---
 
 # Parcours Moodle BTS CIEL
@@ -21,6 +21,8 @@ Le résultat attendu est un parcours **déployable** : des fichiers prêts à ê
    les « Instructions de l'activité » d'un devoir sont transmises au Tuteur IA ; un élément de
    corrigé y fuiterait. Le corrigé va dans « Corrigé attendu / barème » (Correction IA) ou dans
    `<expectedanswer>` (questions IA) ou dans le feedback général des questions (vu après correction).
+   Une **grille d'évaluation** est lue par l'élève avant de rendre : elle dit ce qui est évalué, jamais la
+   réponse.
 2. **Tout ce qui est évalué remonte à EFE, et seulement cela** : les **TP évalués en classe**
    (devoirs surveillés), le **TP bonus** et les tests sommatifs ont leur report EFE **activé par
    défaut**. Jamais le TD, les QCM d'entraînement, la vidéo ni les **TP d'entraînement** : faits à
@@ -40,7 +42,7 @@ Le résultat attendu est un parcours **déployable** : des fichiers prêts à ê
    **QCM d'entraînement** → 1 ou 2 **TP évalués en classe** → au moins un **TP bonus** → **test
    sommatif**. Le **TD** (travail dirigé, 20 à 30 min, non évalué) déroule un cas pratique concret
    en intercalant des textes de guidage et des questions à indices : il fait mettre en œuvre la leçon
-   pas à pas. Le **TP d'entraînement** se fait à la maison, avec le Tuteur IA, sans EFE ni
+   pas à pas. Le **TP d'entraînement** se fait à la maison, avec le Tuteur IA, sans report EFE ni
    surveillance : l'IA est tolérée, c'est de l'apprentissage. Le **TP évalué en classe** est un
    devoir **fermé avant la séance**, surveillé avec **code de séance mais sans mode examen** (la
    leçon et le TD restent consultables), reporté à EFE, que l'enseignant ouvre lui-même pour la
@@ -112,7 +114,8 @@ Avant de produire quoi que ce soit, pose les questions qui manquent :
 - **cas pratiques** : le contexte professionnel qui servira de fil rouge aux TD (une entreprise, un
   service, un produit crédible pour un technicien CIEL), s'il en a un en tête ;
 - compétences visées (s'il en impose) et bloc d'examen visé (U4, U5, U6) ;
-- évaluations attendues ; s'il veut une évaluation finale ; un projet de fin (Missions IA) ;
+- évaluations attendues ; s'il veut une évaluation finale ; un projet (Missions IA, ou projet rendu sur
+  GitHub et corrigé par l'agent avec une grille : `references/grilles.md`) ;
 - le cours Moodle cible (id) et la date de début, pour placer dates prévues et échéances.
 
 ### 2. Carte du parcours (à faire valider avant tout contenu)
@@ -134,9 +137,10 @@ Pour chaque module, dans un dossier `Mx-sujet/`, dans l'ordre du déroulé :
 |---|---|---|
 | `lecon.html` | la leçon, une ou plusieurs pages entre marqueurs ; encadrés 📸 « Capture suggérée » là où une capture d'écran aiderait, et nom de leçon terminé par « (TODO : Captures) » tant qu'il en reste | `references/style-html.md`, `templates/lecon.html`, `templates/exemples-ia/lecon-M2-moodle.html` |
 | `td.questions.mjs` → `td.xml` | le **TD** : un cas pratique en 8 à 14 éléments, textes de guidage (`description`) intercalés avec des questions à indices, 20 à 30 min | `references/anatomie-module.md` § Le TD, `templates/td/td.questions.mjs`, `templates/exemples-cpp/td-M2.questions.mjs` |
-| `tp1/`, `tp2/`… | chaque **TP d'entraînement** (maison, Tuteur IA, sans EFE) : consigne élève, énoncé, corrigé sur 100, compétences, consignes du tuteur | `references/deploiement.md` § 1, `templates/tp/`, `templates/exemples-ia/tp-M3-1-moodle.json` |
+| `tp1/`, `tp2/`… | chaque **TP d'entraînement** (maison, Tuteur IA, compétence travaillée sans report EFE) : consigne élève, énoncé, corrigé sur 100, consignes du tuteur | `references/deploiement.md` § 1, `templates/tp/`, `templates/exemples-ia/tp-M3-1-moodle.json` |
 | `entrainement.xml` | **QCM d'entraînement** : banque de 15 à 25 questions dans le style du sommatif, dont 1 à 3 corrigées par IA | `templates/exemples-ia/entrainement-M2.xml` |
 | `tp-evalues.mjs` → `tpe1/`, `tpe2/`, `tpb/` | les **TP évalués en classe** et le **TP bonus** : un fichier de données (sujet en niveaux, corrigé, barème, erreurs typiques, jeux d'essai ; vérification VM si le TP se fait sur la VM de cours) d'où `scripts/make-tpe.mjs` tire les dossiers de TP, le manifeste `tp-evalues.deploy.json` (TP évalués puis bonus) et la `fiche-tp-evalues.html` | `references/anatomie-module.md` § Les TP, `templates/tp-evalue/tp-evalues.mjs`, `templates/exemples-cpp/tp-evalues-M2.mjs` ; VM de cours : `references/verification-vm.md` |
+| `projet/` et son manifeste | seulement si un **projet** est prévu : consigne, attendus, **grille d'évaluation**, conseils à l'agent de correction | `references/grilles.md`, `templates/projet/` |
 | `sommatif.xml` | le test sommatif (ou dans le dossier du test apparié) | `templates/exemples-ia/sommatif-M1.xml` et sa fiche |
 | `video.json` | seulement si une vidéo est vraiment pertinente ; si elle est produite (sur la voix de l'enseignant, jamais muette), le projet Remotion va dans `video/` | `references/video.md`, `templates/video.json` ; production : `references/video-production.md`, `templates/video-remotion/`, `templates/exemples-video/` |
 | `fiche-enseignant.html` | barème, points de vigilance, corrigés, vérifications de labo | `templates/fiche-enseignant.html` |
@@ -190,7 +194,7 @@ imprimables » dans le cours, ou export en lot par `moodle_export_lessons_pdf`.
 │   ├── lecon.html
 │   ├── images/                  images de la leçon ; diagrammes : source .puml + PNG généré
 │   ├── td.questions.mjs, td.xml TD (source, Moodle XML généré)
-│   ├── tp1/                     TP d'entraînement : consigne.html, enonce.txt, corrige.txt, competences.txt, tuteur.txt
+│   ├── tp1/                     TP d'entraînement : consigne.html, enonce.txt, corrige.txt, tuteur.txt
 │   ├── entrainement.xml         QCM d'entraînement
 │   ├── tp-evalues.mjs           TP évalués + bonus (source), puis générés : tpe1/, tpe2/, tpb/
 │   │                            (+ vm-verifications.txt, vm-attendues.txt, vm-script.sh sur VM de cours),
@@ -227,7 +231,8 @@ styles en ligne superflus, champs obligatoires des TP et **fuite du corrigé dan
 départ), TP évalué et bonus (code de séance sans mode examen, Tuteur IA coupé, report EFE actif,
 bonus réservé par `requires`, niveaux, durée non affichée), vérification VM (format des fichiers
 `vm-*`, piège « active » ⊂ « inactive », commandes qui modifieraient la VM), TP d'entraînement (pas de report EFE),
-TD (textes de guidage intercalés, indices, 6 à 15 questions, durée estimée de 20 à 30 min, ni EFE
+grille d'évaluation (niveaux, points, codes EFE, formulations floues, passages du corrigé, second
+barème chiffré) et agent de correction, TD (textes de guidage intercalés, indices, 6 à 15 questions, durée estimée de 20 à 30 min, ni EFE
 ni surveillance),
 questions XML (idnumbers uniques, étiquettes, total des points, champs IA, part des points sur la
 compétence rapportée à EFE), manifeste (rôles,
@@ -256,6 +261,7 @@ enseignante ; elle conserve les règles de surveillance et de report EFE du rôl
 | `references/video.md` | décider s'il faut une vidéo, la choisir, écrire ses questions |
 | `references/video-production.md` | produire une vidéo sur la voix de l'enseignant : script de voix off, calage mot à mot, montage Remotion, son, sous-titres, contrôles, pièges |
 | `references/outils-ia.md` | générateur de tests IA, Missions client IA, limites et coûts des outils IA |
+| `references/grilles.md` | grille d'évaluation d'un TP ou d'un projet : quand en proposer, écrire critères et niveaux, compétence EFE par critère ; projets GitHub et gros rendus corrigés par l'agent |
 | `references/verification-vm.md` | TP faits sur la VM de cours (SécuVM…) : quand activer la vérification VM, formats des vérifications, traces attendues et script d'analyse, modèles, pièges |
 | `references/deploiement.md` | manifeste, création dans Moodle, vérifications après coup |
 
