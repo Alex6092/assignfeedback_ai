@@ -82,6 +82,9 @@ class facts {
         $days = count(array_unique(array_map(array(__CLASS__, 'day'), $dates)));
         $this->add('history', 'commits', array('count' => $count, 'days' => $days,
             'from' => self::day($dates[0]), 'to' => self::day($last)), $count < 5);
+        if (!empty($git['clock'])) {
+            $this->add('history', 'clock', $git['clock'], true);
+        }
 
         $weeks = array();
         foreach ($dates as $date) {

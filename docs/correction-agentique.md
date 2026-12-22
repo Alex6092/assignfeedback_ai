@@ -96,7 +96,7 @@ Les gros rapports et les ZIP utilisent le même moteur : seule la collecte chang
 |---|---|
 | 60 requêtes par heure sans jeton, 5 000 avec ([limites](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)) | Un jeton est nécessaire, même pour des dépôts publics |
 | Les lignes ajoutées et supprimées ne sont pas dans la liste des commits | GraphQL les donne par pages de 100 commits |
-| Les dates de commit sont déclarées par le poste de l'élève, donc falsifiables | [`/activity`](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repository-activities) donne l'heure des push vue par GitHub |
+| Les dates de commit sont déclarées par le poste de l'élève, donc falsifiables | [`/activity`](https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repository-activities) donne l'heure des push vue par GitHub. Un commit daté après son envoi prouve que l'horloge du poste était en avance : son heure est corrigée (0.2.2) |
 | Un jeton « fine-grained » n'ouvre pas les dépôts où l'on est simple collaborateur ([documentation](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)) | Dépôts privés : une organisation GitHub par promotion, et une GitHub App en lecture seule |
 | [GitHub Classroom est arrêté](https://blog.github.com/changelog/2026-08-27-github-classroom-deprecated/) depuis le 28 août 2026 | Ne pas s'appuyer dessus |
 
@@ -106,7 +106,7 @@ Ce dossier est utile seul, avant toute IA.
 
 | Thème | Faits |
 |---|---|
-| Régularité | Commits par semaine, part faite dans les 48 dernières heures, plus long arrêt |
+| Régularité | Commits par semaine, part faite dans les 48 dernières heures, plus long arrêt, horloge du poste en avance |
 | Commits | Taille médiane, commits géants, messages vagues (« update », « fix », « test »), messages en double |
 | Travail avec Git | Branches, pull requests relues ou fusionnées sans relecture, réécriture d'historique, commits après l'échéance |
 | Gestion de projet | Issues ouvertes et fermées, liens entre commits et issues, étiquettes, jalons |

@@ -290,7 +290,7 @@ class workspace {
         }
         $lines = array();
         foreach ($slice as $c) {
-            $lines[] = substr($c['sha'], 0, 7) . ' ' . userdate($c['date'], '%Y-%m-%d %H:%M', 99, false) . ' ' . $c['author']
+            $lines[] = substr($c['sha'], 0, 7) . ' ' . self::time($c) . ' ' . $c['author']
                 . (($c['files'] !== null) ? ' +' . $c['add'] . '/-' . $c['del'] : '') . ($c['merge'] ? ' [fusion]' : '')
                 . ' ' . \core_text::substr((string)strtok($c['message'], "\n"), 0, 150);
         }
@@ -299,12 +299,16 @@ class workspace {
             . " (SHA, date, auteur, lignes, message)\n" . implode("\n", $lines));
     }
 
+    private static function time(array $commit): string {
+        return userdate($commit['date'], '%Y-%m-%d %H:%M', 99, false) . (empty($commit['shift']) ? '' : ' (heure corrigée)');
+    }
+
     private function show_commit(string $sha): string {
         $commit = $this->archive->commit($sha);
         if ($commit === null) {
             return 'Commit introuvable : ' . $sha . '.';
         }
-        $text = substr($commit['sha'], 0, 7) . ', ' . userdate($commit['date'], '%Y-%m-%d %H:%M', 99, false) . ', auteur '
+        $text = substr($commit['sha'], 0, 7) . ', ' . self::time($commit) . ', auteur '
             . $commit['author'] . "\n" . $commit['message'] . "\n";
         if ($commit['files'] === null) {
             return $text . '[modifications non collectées pour ce commit]';

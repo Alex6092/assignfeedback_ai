@@ -196,7 +196,7 @@ class github {
      * Réponses de l'API réduites à ce qui sert, auteurs remplacés par A, B, C…
      *
      * @param array $data réponses brutes
-     * @return array {repo, people, commits, branches, tickets, milestones, runs, forced}
+     * @return array {repo, people, commits, branches, tickets, milestones, runs, forced, clock}
      */
     public static function normalize(array $data): array {
         $people  = new people();
@@ -301,6 +301,7 @@ class github {
             $commit['message'] = $people->mask($commit['message']);
         }
         unset($commit);
+        list($commits, $clock) = clock::fix($commits, $data['commits'], $data['activity']);
         foreach ($tickets as &$ticket) {
             $ticket['author']    = $people->letter($ticket['author']);
             $ticket['assignees'] = array_map(array($people, 'letter'), $ticket['assignees']);
@@ -324,6 +325,7 @@ class github {
             'milestones' => array_values(array_filter(array_column($data['milestones'], 'title'))),
             'runs'       => $runs,
             'forced'     => $forced,
+            'clock'      => $clock,
         );
     }
 
