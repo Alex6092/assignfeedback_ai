@@ -1,0 +1,4 @@
+[Conseils à l'agent, vus de l'enseignant seulement. Où chercher, critère par critère, et ce qu'il ne faut pas évaluer.]
+Fonctionnalités : les fonctionnalités obligatoires sont F1, F2 et F3 de l'énoncé ; le code est dans src/.
+Tests : dossier tests/, ou un document docs/tests.md.
+À ne pas évaluer : le dossier lib/ est fourni par l'enseignant.

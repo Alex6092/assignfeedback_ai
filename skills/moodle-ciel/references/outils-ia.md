@@ -103,9 +103,13 @@ la question peut se répondre en quelques phrases.
 | Prompt système | pré-rempli avec le prompt du site. À adapter pour un TP particulier |
 | Énoncé de l'exercice | le texte de l'exercice **tel que l'élève l'a reçu** |
 | Corrigé attendu / barème | la référence de correction, avec la répartition des points. **Ne jamais le mettre dans la description du devoir** |
-| Compétences évaluées | une par ligne (référentiel) |
+| Compétences évaluées | une par ligne (référentiel) ; guide le jugement de l'IA, n'est jamais envoyé à EFE |
 | Surcharges (URL de l'API, modèle, clé, vision) | à laisser décochées en usage normal ; vision = images des remises envoyées au modèle |
 | Vérifier la VM de cours de l'élève | seulement avec `local_proxmoxvm` et la vérification activée dans le cours : à la remise, la VM est inspectée (trace des commandes, état) et le rapport y est confronté ; champs « Activité lue (heures avant la remise) », « Vérifications d'état exécutées dans la VM », « Commandes attendues dans l'historique de la VM », « Script d'analyse exécuté dans la VM » ; voir `verification-vm.md` |
+
+**Avec une grille d'évaluation** sur le devoir, l'IA choisit un niveau par critère et Moodle calcule la
+note : le barème du corrigé ne compte plus. **Correction approfondie par l'agent** (`local_projectreview`) :
+pour les projets GitHub et les gros rendus, enquête critère par critère avec preuves. Voir `grilles.md`.
 
 **Ce que l'IA renvoie** (schéma JSON strict, utile pour rédiger le barème) :
 `niveau` (Maîtrise insuffisante 0–24, fragile 25–49, satisfaisante 50–79, très bonne 80–100),
@@ -197,7 +201,8 @@ RGPD, réduction de budget.
 
 Section **EFE** du formulaire de devoir : activation, **une ou plusieurs compétences**,
 libellé de devoir de remplacement, enseignant responsable, seuils de couleur. À la notation,
-la note est reportée sur la compétence. Utile pour garantir la **variété des compétences**
+la note est reportée sur la compétence ; avec une grille dont les critères portent des codes, chaque
+compétence reçoit les points de ses critères, à la place de la note globale. Utile pour garantir la **variété des compétences**
 couvertes par le parcours : chaque devoir noté porte son code.
 
 ---

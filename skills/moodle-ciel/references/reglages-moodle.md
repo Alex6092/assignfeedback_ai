@@ -80,6 +80,8 @@ ci-dessous sont ceux du **TP d'entraînement** ; les écarts des deux autres son
 | `requiresubmissionstatement` | 0 (1 si l'enseignant veut la déclaration « travail personnel ») | |
 | `maxattempts` / `attemptreopenmethod` | **2 / `manual`** | l'enseignant rouvre une 2e tentative s'il le juge utile |
 | Note | **échelle « Barème officiel »** (4 niveaux) | |
+| Grille d'évaluation | **aucune** par défaut (barème sur 100 dans le corrigé) ; avec `rubric: true`, celle de `grille.json` : un niveau par critère, Moodle calcule la note | projet, plusieurs compétences, ou demande de l'enseignant : `grilles.md` |
+| Agent de correction | **aucun** par défaut ; avec `agent: true` : `agentmode = 1`, `agentharmony = 1`, `agentnotes` = `agent.txt` | projet GitHub ou gros rendu seulement : plusieurs minutes par copie |
 | `duedate` | échéance indicative dans l'Avancement (suivi du cours) ; `cutoffdate` = 0 | un TP d'entraînement ne remonte pas à EFE : la date ne sert qu'au suivi |
 | Achèvement | remettre un travail (`completionsubmit = 1`) | |
 | Plugins de feedback | commentaires, fichiers, **Correction IA** ; pas d'annotation PDF ni de feuille hors ligne | |
@@ -110,6 +112,13 @@ Les TP évalués et le bonus se déploient avec un seul manifeste (`tp-evalues.d
 `deploiement.md`) : TP évalués d'abord, bonus ensuite, dont `requires` désigne les TP évalués par leur
 clé. Pour un module dont les TP évalués existent déjà, `make-tpe.mjs --bonus-seul <cmid,cmid>`
 produit le manifeste du seul bonus.
+
+### Variante : projet
+
+`Projet Mn - Titre`, rôle `tp` : remise `onlinetext+file` (lien du dépôt GitHub, ou archive), grille et
+agent de correction, EFE par critère après la date de rendu, date limite (`overrides.cutoffdate`) pour que
+l'harmonisation de la classe n'attende pas un absent. Pas de séance surveillée. Détails et gabarit :
+`grilles.md` § 7, `templates/projet/`.
 
 ## `quiz-ia` — test court de questions IA (`mod_quiz`)
 

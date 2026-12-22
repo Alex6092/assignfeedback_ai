@@ -16,7 +16,7 @@ class site_reader {
     const COMPONENTS = array(
         'local_aibridge', 'local_lessonexport',
         'local_notebook', 'assignsubmission_notebook',
-        'local_aifeedback', 'assignfeedback_ai', 'qtype_aiessay', 'qtype_aishortanswer',
+        'local_aifeedback', 'assignfeedback_ai', 'local_projectreview', 'gradingform_rubric', 'qtype_aiessay', 'qtype_aishortanswer',
         'local_aiquizgen', 'local_aichat', 'local_aimissions', 'local_moodlesearch',
         'local_classhours', 'availability_classhours', 'availability_supervised',
         'quizaccess_classhours', 'block_supervised', 'local_attemptcheck',
@@ -33,6 +33,7 @@ class site_reader {
     const SETTINGS = array(
         'local_aifeedback'      => array('model_feedback', 'vision_enabled', 'defaultsystemprompt', 'max_attempts_to_grade'),
         'assignfeedback_ai'     => array('default', 'showscore'),
+        'local_projectreview'   => array('opinions', 'lanes', 'maxparallel', 'maxturns', 'thinking'),
         'local_aichat'          => array('model_tutor', 'includeintrodefault', 'websearch_enabled', 'quota_messages',
             'quota_tokens', 'quota_window_hours', 'moderation_enabled'),
         'local_efenotes'        => array('seuil_jaune_default', 'seuil_bleu_default', 'seuil_vert_default', 'showinstructions'),

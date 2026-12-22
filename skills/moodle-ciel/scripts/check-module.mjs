@@ -94,6 +94,21 @@ if (efeFile) {
 }
 
 const activities = Array.isArray(manifest?.activities) ? manifest.activities : [];
+
+// Grille d'évaluation d'un TP (grille.json), lue une fois ; null si absente ou illisible (signalé dans checkRubric).
+const rubrics = new Map();
+function rubricOf(a) {
+  if (!rubrics.has(a)) {
+    let rubric = null;
+    try { rubric = JSON.parse(read(path.join(a.dir ?? a.key ?? '', 'grille.json')).replace(/^\uFEFF/, '')); } catch { /* voir checkRubric */ }
+    rubrics.set(a, rubric);
+  }
+  return rubrics.get(a);
+}
+const criterionCodes = (a) => {
+  const criteria = rubricOf(a)?.criteria;
+  return [...new Set((Array.isArray(criteria) ? criteria : []).map((c) => String(c?.efe ?? '').trim()).filter(Boolean))];
+};
 const keys = new Set();
 if (manifest) {
   const m = manifestName;
@@ -144,7 +159,7 @@ for (const [i, a] of activities.entries()) {
   }
   if (a.role === 'tp') {
     if (!a.dir || !fs.existsSync(file(a.dir))) err(where, `dossier du TP « ${a.dir} » introuvable`);
-    if (!a.submission?.type) warn(where, 'submission.type manquant (file ou onlinetext)');
+    if (!a.submission?.type) warn(where, 'submission.type manquant (file, onlinetext ou onlinetext+file)');
     if (a.supervised) {
       // TP évalué en classe (ou TP bonus) : devoir fermé avant la séance, surveillé, noté par la Correction IA seule
       const bonus = /bonus/i.test(a.name ?? '');
@@ -155,6 +170,8 @@ for (const [i, a] of activities.entries()) {
       if (a.overrides?.aichatenabled !== 0) warn(where, 'Tuteur IA actif sur un TP évalué : ajouter overrides.aichatenabled = 0 (aucune aide en séance évaluée)');
       if (!a.efe || a.overrides?.efenotes_enabled === 0) err(where, `${bonus ? 'TP bonus' : 'TP évalué'} sans report EFE : tout ce qui est évalué remonte à EFE (code N2/N3)`);
       if (bonus && !a.requires?.length) err(where, 'TP bonus sans « requires » : il n\'ouvre qu\'à ceux qui ont rendu les TP évalués du module (leurs clés ou cmid)');
+    } else if (a.agent && a.efe && a.overrides?.efenotes_enabled !== 0) {
+      info(where, 'projet fait hors séance surveillée avec report EFE : à confirmer par l\'enseignant (il a pu être fait avec une IA)');
     } else if (a.efe && a.overrides?.efenotes_enabled !== 0) {
       warn(where, "TP d'entraînement (non surveillé) avec report EFE actif : seuls les TP évalués en classe et les tests sommatifs remontent à EFE (ajouter overrides.efenotes_enabled = 0 ou retirer efe)");
     }
@@ -169,12 +186,29 @@ for (const [i, a] of activities.entries()) {
     else if (!a.supervised) info(where, 'vérification VM sur un TP d\'entraînement : chaque remise réveille la VM de l\'élève si elle est éteinte (charge du cluster) ; en principe réservée aux TP évalués');
   }
 
+  if (a.rubric !== undefined && a.rubric !== true && a.rubric !== false) err(where, '« rubric » : true (grille lue dans grille.json, voir references/grilles.md)');
+  if (a.rubric && a.role !== 'tp') err(where, '« rubric » ne s\'applique qu\'à un TP (rôle tp)');
+  if (a.agent !== undefined && a.agent !== false) {
+    // Agent de correction (local_projectreview) : projets GitHub, archives, gros rendus
+    if (a.role !== 'tp') err(where, '« agent » ne s\'applique qu\'à un TP (rôle tp)');
+    else if (a.agent !== true && (typeof a.agent !== 'object' || Array.isArray(a.agent) || Object.keys(a.agent).some((k) => k !== 'harmony') || typeof a.agent.harmony !== 'boolean')) err(where, '« agent » : true, ou { "harmony": false }');
+    else {
+      if (!a.rubric) warn(where, 'agent sans grille d\'évaluation : il juge chaque ligne de competences.txt, sans niveaux décrits (ajouter grille.json et "rubric": true)');
+      if (a.vm) warn(where, 'agent et vérification VM sur le même devoir : la vérification VM sera inactive');
+      if (a.notebook) err(where, 'l\'agent ne lit pas les notebooks : retirer « agent » ou « notebook »');
+      if (a.agent.harmony !== false && !a.supervised && !a.overrides?.cutoffdate) warn(where, 'harmonisation sans date limite (overrides.cutoffdate) : un élève qui ne rend jamais retient les notes de toute la classe, jusqu\'au bouton « Harmoniser sans attendre »');
+    }
+  }
+
   // EFE
+  const gridCodes = a.rubric ? criterionCodes(a) : [];
+  if (gridCodes.length && !a.efe) warn(where, 'grille avec des compétences EFE, mais pas de clé « efe » : rien ne remontera');
   if (a.efe) {
     if (!EFE_ROLES.includes(a.role)) err(where, `pas d'EFE pour le rôle « ${a.role} » (TD, entraînement et vidéo restent hors EFE)`);
-    const codes = a.efe.competences ?? [];
+    const codes = a.efe.competences?.length ? a.efe.competences : gridCodes;
     if (!codes.length) err(where, 'efe.competences vide');
-    if (codes.length > 1) warn(where, 'plusieurs compétences EFE : une seule par activité notée, en principe');
+    if (gridCodes.length) info(where, `report EFE par critère de la grille : ${gridCodes.join(', ')}`);
+    else if (codes.length > 1) warn(where, 'plusieurs compétences EFE : une seule par activité notée, en principe');
     for (const code of [...codes, ...(a.efe.ponctualite ?? [])]) {
       if (N1.test(code)) err(where, `code EFE « ${code} » de niveau N1 : N2 au minimum`);
       else if (!N2N3.test(code)) err(where, `code EFE « ${code} » mal formé`);
@@ -380,9 +414,12 @@ for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSy
   }
   const corrige = read(p('corrige.txt'));
   checkDrawings(p('corrige.txt'), corrige);
-  if (!/sur 100/i.test(corrige)) warn(p('corrige.txt'), 'le barème doit être noté sur 100 (la Correction IA renvoie un score sur 100)');
+  if (a.rubric) {
+    // La grille fait la note : un second barème, chiffré, la contredirait.
+    if (/noter sur 100|^\s*\[\d+(?:[.,]\d+)?\s*pts?\]/im.test(corrige)) warn(p('corrige.txt'), 'barème chiffré dans le corrigé d\'un devoir noté avec une grille : seule la grille fait la note ; garder les attendus et les erreurs typiques, retirer les points');
+  } else if (!/sur 100/i.test(corrige)) warn(p('corrige.txt'), 'le barème doit être noté sur 100 (la Correction IA renvoie un score sur 100)');
   const blocks = [...corrige.matchAll(/^\s*\[(\d+(?:[.,]\d+)?)\s*pts?\]/gim)].map((m) => Number(m[1].replace(',', '.')));
-  if (blocks.length && Math.abs(blocks.reduce((x, y) => x + y, 0) - 100) > 0.01) {
+  if (!a.rubric && blocks.length && Math.abs(blocks.reduce((x, y) => x + y, 0) - 100) > 0.01) {
     warn(p('corrige.txt'), `les blocs [xx pts] totalisent ${blocks.reduce((x, y) => x + y, 0)} et non 100`);
   }
   // Fuite du corrigé : une suite de 8 mots du corrigé retrouvée telle quelle dans la consigne.
@@ -401,6 +438,104 @@ for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSy
       if (!/^C(0[1-9]|1[01])\s*[—-]/.test(line.trim())) warn(p('competences.txt'), `ligne « ${line.trim()} » : format « Cxx — Libellé » attendu`);
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Grille d'évaluation et agent (references/grilles.md) : mêmes refus que le pont (local/aibridge/classes/writer/
+// rubric_writer.php), plus des conseils de rédaction : deux niveaux flous ou qui se recouvrent donnent des notes instables.
+// ---------------------------------------------------------------------------------------------
+
+const RUBRIC_LIMITS = { criteria: 20, levels: 10, score: 1000 };
+const VAGUE = /\b(en partie|partiellement|partiels?|partielles?|globalement|plus ou moins|assez (?:bien|bon|bonne|clair|claire)s?|satisfaisante?s?|insuffisante?s?|moyen(?:ne)?s?|correctement|de qualité|bonne qualité)(?![\p{L}])/iu;
+const MARKUP = /<\/?(p|br|strong|em|b|i|ul|ol|li|div|span|code|pre|table|h[1-6])\b[^>]*>/i;
+
+function checkRubric(a, p) {
+  const where = p('grille.json');
+  if (!a.rubric) {
+    if (exists(where)) warn(where, 'présent, mais « rubric » absent du manifeste : grille non créée (ajouter "rubric": true au TP, ou supprimer le fichier)');
+  } else if (!exists(where)) {
+    err(where, 'absent (le manifeste demande une grille : "rubric": true)');
+  } else {
+    const rubric = rubricOf(a);
+    if (!rubric || typeof rubric !== 'object') err(where, 'JSON invalide');
+    else checkCriteria(a, p, where, rubric);
+  }
+  if (!a.agent && exists(p('agent.txt'))) warn(p('agent.txt'), 'présent, mais « agent » absent du manifeste : non envoyé');
+  if (a.agent && !exists(p('agent.txt'))) info(a.dir, 'agent sans agent.txt : les conseils (où chercher, ce qui est fourni) l\'aident à ne rien manquer');
+}
+
+function checkCriteria(a, p, where, rubric) {
+  const unknown = (o, known, w) => {
+    const extra = Object.keys(o).filter((k) => !known.includes(k));
+    if (extra.length) err(where, `${w} : champ(s) inconnu(s) ${extra.join(', ')} (attendus : ${known.join(', ')})`);
+  };
+  if (rubric.format !== 'moodle-ciel/grille@1') err(where, 'format attendu « moodle-ciel/grille@1 »');
+  unknown(rubric, ['format', 'name', 'description', 'options', 'criteria'], 'grille');
+  if (!String(rubric.name ?? '').trim()) warn(where, 'name manquant (nom de la grille, vu par l\'élève)');
+  const criteria = Array.isArray(rubric.criteria) ? rubric.criteria : [];
+  if (!criteria.length) return err(where, '« criteria » : liste non vide attendue');
+  if (criteria.length > RUBRIC_LIMITS.criteria) err(where, `${criteria.length} critères : ${RUBRIC_LIMITS.criteria} au plus`);
+  else if (criteria.length > (a.agent ? 6 : 8)) warn(where, `${criteria.length} critères : ${a.agent ? '6 au plus avec l\'agent (chacun est une enquête, faite deux fois)' : 'au-delà de 8, la grille se lit mal'}`);
+  let points = 0;
+  const seen = new Set();
+  const without = [];
+  criteria.forEach((c, i) => {
+    const w = `critère ${i + 1}`;
+    if (!c || typeof c !== 'object') return err(where, `${w} : objet { description, levels } attendu`);
+    unknown(c, ['id', 'description', 'efe', 'levels'], w);
+    const description = String(c.description ?? '').trim();
+    if (!description) err(where, `${w} : description vide`);
+    else if (seen.has(description)) err(where, `${w} : même description qu'un autre critère`);
+    seen.add(description);
+    if (MARKUP.test(description)) warn(where, `${w} : balises HTML, affichées telles quelles par Moodle`);
+    const code = String(c.efe ?? '').trim();
+    if (!code) without.push(i + 1);
+    else if (N1.test(code)) err(where, `${w} : code EFE « ${code} » de niveau N1 : N2 au minimum`);
+    else if (!N2N3.test(code)) err(where, `${w} : code EFE « ${code} » mal formé`);
+    else if (efeCodes && !efeCodes.has(code)) err(where, `${w} : code EFE « ${code} » absent du référentiel EFE`);
+    const levels = Array.isArray(c.levels) ? c.levels : [];
+    if (levels.length < 2) return err(where, `${w} : deux niveaux au moins`);
+    if (levels.length > RUBRIC_LIMITS.levels) err(where, `${w} : ${RUBRIC_LIMITS.levels} niveaux au plus`);
+    else if (levels.length > 5) warn(where, `${w} : ${levels.length} niveaux ; 3 ou 4 suffisent, au-delà ils se recouvrent`);
+    const scores = [];
+    const definitions = new Set();
+    levels.forEach((l, j) => {
+      const here = `${w}, niveau ${j + 1}`;
+      if (!l || typeof l !== 'object') return err(where, `${here} : objet { score, definition } attendu`);
+      unknown(l, ['id', 'score', 'definition'], here);
+      if (typeof l.score !== 'number' || !(l.score >= 0 && l.score <= RUBRIC_LIMITS.score)) err(where, `${here} : score, nombre entre 0 et ${RUBRIC_LIMITS.score}`);
+      else if (scores.includes(l.score)) err(where, `${here} : deux niveaux à ${l.score} point(s)`);
+      else scores.push(l.score);
+      const definition = String(l.definition ?? '').trim();
+      if (!definition) return err(where, `${here} : definition vide`);
+      if (definitions.has(definition)) err(where, `${here} : même définition qu'un autre niveau`);
+      definitions.add(definition);
+      if (MARKUP.test(definition)) warn(where, `${here} : balises HTML, affichées telles quelles par Moodle`);
+      const vague = definition.match(VAGUE);
+      if (vague) warn(where, `${here} : « ${vague[0]} » est flou, l'IA hésitera entre deux niveaux ; dire ce qui est présent et ce qui manque`);
+    });
+    if (scores.length && Math.min(...scores) > 0) warn(where, `${w} : aucun niveau à 0 point ; un travail absent garderait ${Math.min(...scores)} point(s)`);
+    points += scores.length ? Math.max(...scores) : 0;
+  });
+  if (a.efe && without.length && without.length < criteria.length) warn(where, `critère(s) ${without.join(', ')} sans compétence : leurs points comptent dans la note, mais ne remontent pas à EFE`);
+  const declared = a.efe?.competences ?? [];
+  const used = criterionCodes(a);
+  const extra = used.length ? declared.filter((code) => !used.includes(code)) : [];
+  if (extra.length) warn(where, `compétence(s) ${extra.join(', ')} du manifeste absente(s) des critères : elles ne seront pas reportées (le report se fait par critère)`);
+  // L'élève lit la grille avant de rendre : rien du corrigé ne doit s'y trouver.
+  if (exists(p('corrige.txt'))) {
+    const words = (s) => normalize(s).split(' ').filter(Boolean);
+    const grams = (list) => list.slice(0, Math.max(0, list.length - 7)).map((_, k) => list.slice(k, k + 8).join(' '));
+    const answer = new Set(grams(words(read(p('corrige.txt')))));
+    const leak = criteria.flatMap((c) => [c?.description, ...(Array.isArray(c?.levels) ? c.levels : []).map((l) => l?.definition)])
+      .flatMap((t) => grams(words(String(t ?? '')))).find((g) => answer.has(g));
+    if (leak) warn(where, `passage commun avec le corrigé : « ${leak} » ; l'élève lit la grille avant de rendre, vérifier que ce n'est pas la réponse`);
+  }
+  info(where, `${criteria.length} critère(s), ${points} point(s)`);
+}
+
+for (const a of activities.filter((x) => x.role === 'tp' && x.dir && fs.existsSync(file(x.dir)))) {
+  checkRubric(a, (n) => path.join(a.dir, n));
 }
 
 // ---------------------------------------------------------------------------------------------

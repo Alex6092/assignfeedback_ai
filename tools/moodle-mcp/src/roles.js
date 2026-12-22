@@ -140,19 +140,32 @@ function vm(activity) {
   return { assignfeedback_ai_vmcheck: 1, assignfeedback_ai_vmwindow: window };
 }
 
+/**
+ * Agent de correction (assignfeedback_ai 2.6.0, local_projectreview) : « agent » vaut true, ou { "harmony": false }
+ * pour appliquer chaque note sans attendre la classe. Absent ou false : aucun champ de l'agent n'est envoyé.
+ */
+function agent(activity) {
+  if (!activity.agent) {
+    return {};
+  }
+  return { assignfeedback_ai_agentmode: 1, assignfeedback_ai_agentharmony: activity.agent.harmony === false ? 0 : 1 };
+}
+
 /** TP : devoir avec Correction IA, Tuteur IA et EFE ; 2 tentatives, réouverture à la main. */
 function tp(activity, manifest) {
   const submission = activity.submission ?? { type: 'onlinetext' };
-  const files = submission.type === 'file';
+  // « onlinetext+file » : un lien (dépôt GitHub) dans le texte en ligne, ou une archive.
+  const both = submission.type === 'onlinetext+file';
+  const files = both || submission.type === 'file';
   const tutor = activity.tutor ?? { websearch: 'none' };
   return {
     alwaysshowdescription: 0, submissiondrafts: 1, requiresubmissionstatement: 0,
-    assignsubmission_onlinetext_enabled: files ? 0 : 1,
+    assignsubmission_onlinetext_enabled: files && !both ? 0 : 1,
     assignsubmission_file_enabled: files ? 1 : 0,
     ...(files ? {
       assignsubmission_file_maxfiles: submission.maxfiles ?? 1,
       assignsubmission_file_maxsizebytes: 0,
-      assignsubmission_file_filetypes: submission.filetypes ?? '.pdf',
+      assignsubmission_file_filetypes: submission.filetypes ?? (both ? '.zip,.pdf' : '.pdf'),
     } : {}),
     assignsubmission_comments_enabled: 1,
     maxattempts: 2, attemptreopenmethod: 'manual',
@@ -169,6 +182,7 @@ function tp(activity, manifest) {
     aichatwebsearch: WEBSEARCH[tutor.websearch] ?? 0,
     ...(tutor.sites ? { aichatwebsearchsites: tutor.sites.join('\n') } : {}),
     ...vm(activity),
+    ...agent(activity),
     ...efe(activity, manifest),
   };
 }

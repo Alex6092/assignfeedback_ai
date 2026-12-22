@@ -306,6 +306,7 @@ appel refusé.
 | Vérifier la connexion | « Donne-moi les informations du site Moodle. » |
 | Voir un cours | « Montre-moi le plan du cours 57. » |
 | Concevoir | « Prépare la carte d'un parcours sur … » puis « Produis le module M1. » |
+| Faire une grille | « Fais une grille d'évaluation pour le projet du dossier …, avec une compétence EFE par critère. » |
 | Contrôler | « Contrôle le module du dossier … » |
 | Déployer | « Déploie le module du dossier … dans le cours 74 (simulation d'abord). » |
 | Recommencer | « Supprime les brouillons du module M2 dans le cours 74. » |
@@ -315,7 +316,7 @@ appel refusé.
 
 | Lecture | Écriture (bac à sable, `MOODLE_MCP_READONLY=0`) |
 |---|---|
-| `moodle_site_info`, `moodle_list_courses`, `moodle_get_course`, `moodle_get_module`, `moodle_get_questions`, `moodle_get_efe_competences`, `moodle_snapshot_course`, `moodle_export_lessons_pdf` | `moodle_deploy_module`, `moodle_create_course`, `moodle_upsert_section`, `moodle_create_module`, `moodle_set_lesson_pages`, `moodle_import_questions`, `moodle_set_quiz_layout`, `moodle_set_module_extras`, `moodle_delete_draft` |
+| `moodle_site_info`, `moodle_list_courses`, `moodle_get_course`, `moodle_get_module`, `moodle_get_questions`, `moodle_get_efe_competences`, `moodle_snapshot_course`, `moodle_export_lessons_pdf` | `moodle_deploy_module`, `moodle_create_course`, `moodle_upsert_section`, `moodle_create_module`, `moodle_set_rubric`, `moodle_set_lesson_pages`, `moodle_import_questions`, `moodle_set_quiz_layout`, `moodle_set_module_extras`, `moodle_delete_draft` |
 
 **Pour aller plus loin**
 

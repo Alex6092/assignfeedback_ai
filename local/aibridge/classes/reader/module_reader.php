@@ -415,7 +415,8 @@ class module_reader {
                         'name'        => $definition->name,
                         'description' => $definition->description,
                         'status'      => (int)$definition->status,
-                        'criteria'    => self::grading_criteria($area->activemethod, (int)$definition->id),
+                        'criteria'    => self::grading_criteria($area->activemethod, (int)$definition->id,
+                            self::criterion_competences((int)$context->instanceid)),
                     );
                 }
             }
@@ -424,20 +425,40 @@ class module_reader {
         return $out;
     }
 
-    private static function grading_criteria(string $method, int $definitionid): array {
+    /** Compétence EFE de chaque critère : identifiant du critère => code. */
+    private static function criterion_competences(int $cmid): array {
+        $config = '\local_efenotes\activity_config';
+        if (!class_exists($config) || !method_exists($config, 'get_criterion_competences')) {
+            return array();
+        }
+        $cfg = $config::get_for_cmid($cmid);
+        return $cfg ? $config::get_criterion_competences($cfg) : array();
+    }
+
+    /**
+     * Critères d'une grille, au format que le pont sait réécrire (rubric_writer), ou d'un guide.
+     *
+     * @param string   $method
+     * @param int      $definitionid
+     * @param string[] $competences voir criterion_competences()
+     */
+    private static function grading_criteria(string $method, int $definitionid, array $competences): array {
         global $DB;
         $out = array();
         if ($method === 'rubric' && util::table_exists('gradingform_rubric_criteria')) {
             foreach ($DB->get_records('gradingform_rubric_criteria', array('definitionid' => $definitionid), 'sortorder') as $criterion) {
                 $levels = array();
                 foreach ($DB->get_records('gradingform_rubric_levels', array('criterionid' => $criterion->id), 'score') as $level) {
-                    $levels[] = array('score' => $level->score, 'definition' => $level->definition);
+                    $levels[] = array('score' => (float)$level->score, 'definition' => $level->definition);
                 }
-                $out[] = array('description' => $criterion->description, 'levels' => $levels);
+                $out[] = array('id' => (int)$criterion->id, 'description' => $criterion->description,
+                    'efe' => $competences[$criterion->id] ?? '', 'levels' => $levels);
             }
         } else if ($method === 'guide' && util::table_exists('gradingform_guide_criteria')) {
             foreach ($DB->get_records('gradingform_guide_criteria', array('definitionid' => $definitionid), 'sortorder') as $criterion) {
                 $out[] = array(
+                    'id'          => (int)$criterion->id,
+                    'efe'         => $competences[$criterion->id] ?? '',
                     'shortname'   => $criterion->shortname,
                     'description' => $criterion->description,
                     'descriptionmarkers' => $criterion->descriptionmarkers,

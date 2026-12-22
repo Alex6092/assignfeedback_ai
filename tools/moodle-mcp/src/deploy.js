@@ -12,6 +12,7 @@ import path from 'node:path';
 import { extractBlocks, readField } from './content.js';
 import { ROLE_MODULES, roleSettings, shuffles, VM_FILES } from './roles.js';
 import { readNotebookBundle } from './notebook.js';
+import { AGENT_FILE, readOptional, readRubric, RUBRIC_FILE, rubricCodes, rubricLines } from './rubric.js';
 
 const QUIZ_ROLES = new Set(['entrainement', 'td', 'quiz-ia', 'sommatif', 'finale']);
 const AI_QTYPES = new Set(['aiessay', 'aishortanswer']);
@@ -242,6 +243,26 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
     }
   }
 
+  // Grilles d'évaluation et agent, lus avant toute création. Sans compétence donnée, un TP reporte celles de sa grille.
+  const rubrics = new Map();
+  for (const activity of manifest.activities) {
+    for (const option of ['rubric', 'agent']) {
+      if (activity[option] && activity.role !== 'tp') {
+        throw new Error(`${activity.key} : « ${option} » ne s'applique qu'à un TP (rôle tp).`);
+      }
+    }
+    if (activity.agent && activity.notebook) {
+      throw new Error(`${activity.key} : l'agent ne lit pas les notebooks ; retirer « agent » ou « notebook ».`);
+    }
+    if (activity.rubric) {
+      const rubric = await readRubric(path.join(activity.dir ?? activity.key, RUBRIC_FILE), dir);
+      rubrics.set(activity.key, rubric);
+      if (activity.efe && !activity.efe.competences?.length) {
+        activity.efe = { ...activity.efe, competences: rubricCodes(rubric) };
+      }
+    }
+  }
+
   // Références entre activités (before, requires) : un cmid, ou la clé d'une activité placée plus haut.
   manifest.activities.forEach((a, i) => {
     for (const ref of [...(a.requires ?? []), ...(a.before === undefined ? [] : [a.before])]) {
@@ -385,6 +406,19 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
         report.warnings.push(`${activity.key} : ${found.map((f) => VM_FILES[f]).join(', ')} présent(s) dans ${tpdir}/, `
           + 'mais « vm » absent du manifeste : vérification VM non activée.');
       }
+      // Grille d'évaluation et conseils à l'agent : même règle.
+      if (rubrics.has(activity.key)) {
+        settings.rubric = rubrics.get(activity.key);
+      }
+      const notes = await readOptional(path.resolve(dir, tpdir, AGENT_FILE));
+      if (activity.agent) {
+        settings.assignfeedback_ai_agentnotes = notes ?? '';
+      }
+      const unused = [...(!activity.rubric && await readOptional(path.resolve(dir, tpdir, RUBRIC_FILE)) !== null
+        ? [[RUBRIC_FILE, 'rubric']] : []), ...(!activity.agent && notes !== null ? [[AGENT_FILE, 'agent']] : [])];
+      for (const [name, option] of unused) {
+        report.warnings.push(`${activity.key} : ${name} présent dans ${tpdir}/, mais « ${option} » absent du manifeste : non envoyé.`);
+      }
     } else if (activity.vm) {
       throw new Error(`${activity.key} : « vm » ne s'applique qu'à un TP (rôle tp).`);
     }
@@ -444,6 +478,15 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
       entry.vm = created.vm ?? null;
       if (!created.vm) {
         report.warnings.push(`${activity.key} : vérification VM non contrôlée par le pont (local_aibridge 0.5.0 au moins).`);
+      }
+    }
+    // Résumés du contrôle par le pont (0.6.0) : critères et points de la grille, réglages de l'agent.
+    for (const [option, label] of [['rubric', 'grille d\'évaluation'], ['agent', 'agent de correction']]) {
+      if (activity[option]) {
+        entry[option] = created[option] ?? null;
+        if (!created[option]) {
+          report.warnings.push(`${activity.key} : ${label} non prise en charge par le pont (local_aibridge 0.6.0 au moins).`);
+        }
       }
     }
     if (notebook) {
@@ -522,13 +565,13 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
       step(`section ${section} : résumé (liens vers les activités)`, await client.callJson('local_aibridge_upsert_section',
         { courseid: target, section, summary: resolve(summary) }));
     }
-    await verify(client, manifest, report);
+    await verify(client, manifest, report, rubrics);
   }
   return report;
 }
 
 /** Relit chaque activité créée et compare l'essentiel au manifeste. */
-async function verify(client, manifest, report) {
+async function verify(client, manifest, report, rubrics) {
   for (const entry of report.activities) {
     if (!entry.cmid) {
       continue;
@@ -566,6 +609,20 @@ async function verify(client, manifest, report) {
         diff('vérifications VM', entry.vm?.checks ?? '', vmStatus.checks ?? '');
         diff('script d\'analyse VM (octets)', entry.vm?.script_bytes ?? '', vmStatus.script_bytes ?? '');
         diff('erreurs de vérification VM', '', (vmStatus.errors ?? []).join(' ; '));
+      }
+      if (activity.agent) {
+        const config = module.extensions?.aifeedback?.config ?? {};
+        diff('agent de correction', 1, config.agentmode);
+        diff('harmonisation de la classe', activity.agent.harmony === false ? 0 : 1, config.agentharmony);
+      }
+      if (rubrics.has(activity.key)) {
+        const grading = (module.content?.grading ?? []).find((g) => g.method === 'rubric' && g.definition);
+        const expected = rubricLines(rubrics.get(activity.key).criteria);
+        const actual = rubricLines(grading?.definition?.criteria);
+        diff('critères de la grille', expected.length, actual.length);
+        // Sans report EFE, Moodle n'a nulle part où garder les compétences des critères.
+        const plain = (line) => (activity.efe ? line : line?.replace(/ \[[^\]]*\](?= \| |$)/, ''));
+        expected.forEach((line, i) => diff(`grille, critère ${i + 1}`, plain(line), plain(actual[i])));
       }
     }
     if (entry.requires) {

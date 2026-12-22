@@ -51,7 +51,8 @@ visé par le référentiel.
   appliqué à une tâche professionnelle (`C04.3.D4.T4`) ou un item créé par un enseignant
   (`C04.4.1`). L'inspection impose **N2 au minimum, N3 de préférence. Jamais N1 seul.**
 - **Une compétence par activité notée**, sur laquelle porte le barème. Le TP ou le test est conçu
-  pour faire observer **ce critère-là** ; ne choisis pas le code après coup.
+  pour faire observer **ce critère-là** ; ne choisis pas le code après coup. Exception : un TP ou un
+  projet noté avec une grille porte un code **par critère** (`grilles.md` § 5).
 - **Ponctualité** (TP) : en plus, une compétence de respect des délais est rapportée par la note de
   ponctualité. Dans les parcours existants, on trouve `C03.3.R4.T5` (l'équipe gère retards et aléas),
   `C03.4.R4.T5` (travaux livrés conformes), `C03.5.R4.T5` et `C11.5` (travail réalisé dans le calme

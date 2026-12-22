@@ -228,6 +228,10 @@ Missions client IA (`local_aimissions`, voir `outils-ia.md`) : un projet par gro
 chaque sprint étant un devoir corrigé par IA avec sa compétence EFE (Cyber : C03 → C04 → C10 → C11
 → C01). Les groupes doivent exister dans le cours avant la génération.
 
+Autre forme : un **projet de code rendu sur GitHub** (ou en archive), corrigé par l'agent avec une grille
+d'évaluation : fonctionnalités, utilisation de Git, tests, documentation, chacun avec sa compétence EFE.
+Voir `grilles.md` et `templates/projet/`.
+
 ## Nommage dans Moodle
 
 | Élément | Modèle | Exemple |
@@ -240,6 +244,7 @@ chaque sprint étant un devoir corrigé par IA avec sa compétence EFE (Cyber : 
 | TP d'entraînement | `TP d'entrainement Mn - Titre` (`Mn.k` s'il y en a deux) | `TP d'entrainement M3.2 - Le salon de discussion` |
 | TP évalué en classe | `TP évalué Mn.k - Titre` | `TP évalué M2.1 - Le distributeur de boissons` |
 | TP bonus | `TP bonus Mn - Titre` | `TP bonus M2 - Le duel du nombre mystère` |
+| Projet | `Projet Mn - Titre` | `Projet M6 - La station météo` |
 | Test IA court | titre parlant | `Lis le scan` |
 | Test sommatif | `Test sommatif : Titre` (+ `(M3 + M8)` si apparié) | `Test sommatif : Reconnaissance & cartographie` |
 | Évaluation finale | `Evaluation finale - Parcours X` | `Evaluation finale - Parcours IA` |

@@ -52,6 +52,12 @@ class efe implements extension {
         if (!$codes && !empty($data['competence_n1_code'])) {
             $codes = array($data['competence_n1_code']);
         }
+        // Critères de grille reliés à des compétences : ce sont eux qui sont reportés, pas la note globale.
+        $criteria = $data['competences_json']['criteria'] ?? array();
+        $criteria = is_array($criteria) ? array_values(array_unique(array_filter($criteria))) : array();
+        if ($criteria) {
+            return 'EFE ' . implode(', ', $criteria) . ' (par critère)';
+        }
         return 'EFE ' . ($codes ? implode(', ', $codes) : '(aucune compétence !)');
     }
 }

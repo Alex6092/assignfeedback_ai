@@ -36,6 +36,9 @@
 //     consigne,                   HTML vu par l'élève (niveaux progressifs, dernier niveau = défi)
 //     solution | fichiers,        corrigé (texte) ou { 'Nom.h': '…', 'Nom.cpp': '…' } ; solutionCompile? (voir verifier-tpe)
 //     bareme: [{ titre, pts, items: [[texte, pts], …] }],   total = 100, chaque bloc = somme de ses lignes
+//     grille?,                    à la place de bareme : { name?, criteria: [{ description, efe?, levels: [{ score,
+//                                 definition }, …] }] } → grille.json (voir references/grilles.md) ; les compétences
+//                                 reportées à EFE sont alors celles des critères (sinon : code)
 //     erreurs: [texte, …], vigilance?: [html, …],
 //     vision?,                    comme meta.vision, pour ce TP seulement
 //     vm?: {                      vérification VM (TP fait sur la VM de cours, voir references/verification-vm.md) :
@@ -88,6 +91,11 @@ const nomTp = (tp) => (tp.bonus ? `TP bonus M${meta.n} - ${tp.titre}` : `TP éva
 const solutionTexte = (tp) => (tp.fichiers
   ? Object.entries(tp.fichiers).map(([f, c]) => `// ===== ${f} =====\n${c.trim()}`).join('\n\n')
   : tp.solution);
+// Compétences reportées à EFE : celles des critères de la grille, sinon le code du TP.
+const codesTp = (tp) => {
+  const codes = [...new Set((tp.grille?.criteria ?? []).map((c) => c.efe).filter(Boolean))];
+  return codes.length ? codes : [tp.code];
+};
 const cleTp = (tp) => (tp.bonus ? 'tpb' : `tpe${tp.num}`);
 // Fichiers de la vérification VM lus par le déploiement (moodle-mcp, src/roles.js : VM_FILES).
 const VM_FICHIERS = { verifications: 'vm-verifications.txt', attendues: 'vm-attendues.txt', script: 'vm-script.sh' };
@@ -99,9 +107,11 @@ const acts = [];
 for (const tp of tps) {
   const sub = path.join(dir, cleTp(tp));
   fs.mkdirSync(sub, { recursive: true });
-  const total = tp.bareme.reduce((s, b) => s + b.pts, 0);
-  if (total !== 100) throw new Error(`${nomTp(tp)} : barème = ${total} points (attendu 100)`);
-  for (const b of tp.bareme) {
+  if (!tp.grille === !tp.bareme) throw new Error(`${nomTp(tp)} : donner « bareme » (sur 100) ou « grille », l'un des deux`);
+  const bareme = tp.bareme ?? [];
+  const total = bareme.reduce((s, b) => s + b.pts, 0);
+  if (tp.bareme && total !== 100) throw new Error(`${nomTp(tp)} : barème = ${total} points (attendu 100)`);
+  for (const b of bareme) {
     const s = b.items.reduce((x, i) => x + i[1], 0);
     if (s !== b.pts) throw new Error(`${nomTp(tp)} : « ${b.titre} » vaut ${b.pts} mais ses lignes totalisent ${s}`);
   }
@@ -109,14 +119,21 @@ for (const tp of tps) {
   fs.writeFileSync(path.join(sub, 'enonce.txt'), htmlToText(tp.consigne) + '\n');
   const corrige = [
     'Corrigé type :', '', solutionTexte(tp).trim(), '',
-    'Noter sur 100. Répartition :', '',
-    ...tp.bareme.flatMap((b) => [`[${b.pts} pts] ${b.titre}`, ...b.items.map((i) => ` • ${i[0]} [${i[1]}]`), '']),
+    // Avec une grille, c'est elle qui fait la note : pas de second barème.
+    ...(tp.grille ? ['La note vient de la grille d\'évaluation du devoir.', ''] : ['Noter sur 100. Répartition :', '']),
+    ...bareme.flatMap((b) => [`[${b.pts} pts] ${b.titre}`, ...b.items.map((i) => ` • ${i[0]} [${i[1]}]`), '']),
     'ERREURS TYPIQUES À SIGNALER :',
     ...tp.erreurs.map((e) => ` - ${e}`),
     'Consigne de feedback bienveillant : valoriser ce qui est réussi, nommer l\'erreur et la ligne concernée, expliquer posément pourquoi, sans réécrire le code à la place de l\'élève. Toute solution correcte différente du corrigé type reçoit tous les points.',
   ].join('\n');
   fs.writeFileSync(path.join(sub, 'corrige.txt'), corrige + '\n');
   fs.writeFileSync(path.join(sub, 'competences.txt'), tp.competences + '\n');
+  if (tp.grille) {
+    fs.writeFileSync(path.join(sub, 'grille.json'),
+      JSON.stringify({ format: 'moodle-ciel/grille@1', name: nomTp(tp), ...tp.grille }, null, 2) + '\n');
+  } else {
+    fs.rmSync(path.join(sub, 'grille.json'), { force: true });
+  }
   // Vérification VM : un fichier par champ ; ceux d'une génération précédente sont retirés s'ils ne servent plus.
   for (const [champ, nom] of Object.entries(VM_FICHIERS)) {
     const texte = tp.vm?.[champ]?.trim();
@@ -131,7 +148,8 @@ for (const tp of tps) {
     // TP fait sur la VM de cours : le rapport est confronté à la trace et à l'état de la VM à la remise.
     ...(tp.vm ? { vm: tp.vm.window_hours ? { window_hours: tp.vm.window_hours } : true } : {}),
     // Tout ce qui est évalué remonte à EFE, bonus compris ; sans date de rendu : la séance fermée tient lieu d'échéance.
-    efe: { competences: [tp.code], after_due: false },
+    ...(tp.grille ? { rubric: true } : {}),
+    efe: { competences: codesTp(tp), after_due: false },
     // Séance surveillée avec code, sans mode examen : la leçon et le TD restent consultables pendant le TP.
     // Pas de rattrapage : un TP fait en classe ne se rattrape pas, et la plupart des élèves ne feront pas le bonus.
     supervised: { sessioncode: true, exammode: false, nocatchup: true },
@@ -171,18 +189,22 @@ if (bonusSeul) {
 // ---------- fiche enseignant ----------
 const remise = meta.onlinetext || !meta.filetypes ? 'texte saisi en ligne' : `<code>${meta.filetypes}</code>`;
 const blocs = tps.map((tp) => {
-  const lignes = tp.bareme.map((b) => `  <tr><td><strong>${esc(b.titre)}</strong></td><td>${b.pts}</td><td><ul>${b.items.map((i) => `<li>${esc(i[0])} (${i[1]})</li>`).join('')}</ul></td></tr>`).join('\n');
+  const lignes = (tp.bareme ?? []).map((b) => `  <tr><td><strong>${esc(b.titre)}</strong></td><td>${b.pts}</td><td><ul>${b.items.map((i) => `<li>${esc(i[0])} (${i[1]})</li>`).join('')}</ul></td></tr>`).join('\n');
   return `<h2>${esc(nomTp(tp))}${tp.bonus ? ' <small>(bonus, pour ceux qui sont en avance)</small>' : ''}</h2>
-<p><strong>Code EFE :</strong> ${tp.code} (${esc(tp.codeLibelle)}) · <strong>Durée indicative :</strong> environ ${tp.duree} min (non communiquée aux élèves) · <strong>Remise :</strong> ${remise}</p>
+<p><strong>Code EFE :</strong> ${tp.grille && codesTp(tp).join() !== tp.code ? `${codesTp(tp).join(', ')} (par critère)` : `${tp.code} (${esc(tp.codeLibelle)})`} · <strong>Durée indicative :</strong> environ ${tp.duree} min (non communiquée aux élèves) · <strong>Remise :</strong> ${remise}</p>
 <h3>Sujet vu par l'élève</h3>
 <div class="sujet">${tp.consigne}</div>
 <h3>Corrigé type</h3>
 <pre><code>${esc(solutionTexte(tp).trim())}</code></pre>
-<h3>Barème (sur 100, repris dans le champ « Corrigé attendu » de la Correction IA)</h3>
+${tp.grille ? `<h3>Grille d'évaluation (vue par l'élève ; elle fait la note)</h3>
+<table>
+  <tr><th>Critère</th><th>EFE</th><th>Niveaux</th></tr>
+${tp.grille.criteria.map((c) => `  <tr><td><strong>${esc(c.description)}</strong></td><td>${esc(c.efe ?? '—')}</td><td><ul>${c.levels.map((l) => `<li>${l.score} pt : ${esc(l.definition)}</li>`).join('')}</ul></td></tr>`).join('\n')}
+</table>` : `<h3>Barème (sur 100, repris dans le champ « Corrigé attendu » de la Correction IA)</h3>
 <table>
   <tr><th>Bloc</th><th>Pts</th><th>Détail</th></tr>
 ${lignes}
-</table>
+</table>`}
 <h3>Erreurs typiques</h3>
 <ul>
 ${tp.erreurs.map((e) => `  <li>${esc(e)}</li>`).join('\n')}

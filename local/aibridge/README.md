@@ -142,7 +142,7 @@ résultat et message d'erreur de chaque appel.
 | `local_aibridge_set_lesson_pages` | Écriture : remplace les pages d'une leçon du pont (boutons Suivant / Précédent / Terminer), avec les images qu'elles citent en relatif (`files`, voir ci-dessous). |
 | `local_aibridge_import_questions` | Écriture : Moodle XML dans une catégorie de la banque du cours (banque « système » créée masquée si besoin ; catégorie refusée si elle contient déjà des questions). |
 | `local_aibridge_set_quiz_layout` | Écriture : remplit un test vide du pont (questions fixes par idnumber, tirages aléatoires par catégorie, mélange). |
-| `local_aibridge_set_module_extras` | Écriture : activité surveillée (code de séance, mode examen, date prévue), activités à achever d'abord (`requires` : conditions d'accès « achèvement », ajoutées aux conditions existantes), durée minimale, Avancement (date de rendu ; jamais recopiée dans la fermeture d'un test), vérification VM d'un devoir (`vm`, 0.5.0 : champs absents gardés). |
+| `local_aibridge_set_module_extras` | Écriture : activité surveillée (code de séance, mode examen, date prévue), activités à achever d'abord (`requires` : conditions d'accès « achèvement », ajoutées aux conditions existantes), durée minimale, Avancement (date de rendu ; jamais recopiée dans la fermeture d'un test), vérification VM d'un devoir (`vm`, 0.5.0 : champs absents gardés), grille d'évaluation (`rubric`) et agent de correction (`agent`) d'un devoir (0.6.0). |
 | `local_aibridge_delete_draft` | Écriture : supprime une activité, une section vide ou un cours créés par le pont et encore masqués ; ou (0.3.4) une catégorie de questions créée par le pont (`questioncategory`), avec ses sous-catégories et leurs questions, si toutes viennent du compte du pont et ne servent plus (supprimer d’abord le test), pour réimporter au même nom. |
 
 Chaque fonction d'écriture accepte `dryrun` : Moodle vérifie les droits, le bac à sable et les
@@ -171,6 +171,34 @@ l'élève (`local_proxmoxvm`). Le pont :
 
 Sans les classes de la vérification VM sur le site, `vmcheck = 1` est refusé (`error_vmplugin`) ; le
 pont reste utilisable sans `local_proxmoxvm` (réglages enregistrés, avec un avertissement).
+
+### Grille d'évaluation et agent de correction (0.6.0)
+
+Une grille se donne à la création d'un devoir (clé `rubric` de `settings`) ou sur un brouillon existant
+(clé `rubric` de `local_aibridge_set_module_extras`) :
+
+```json
+{"name": "Projet capteur", "criteria": [
+  {"description": "Tests du programme", "efe": "C08.4.D2.T4", "levels": [
+    {"score": 0, "definition": "Aucun test."},
+    {"score": 4, "definition": "Chaque fonctionnalité a au moins un test."}]}]}
+```
+
+- Elle est écrite par le contrôleur de grille de Moodle, comme avec son éditeur, et devient la méthode
+  d'évaluation du devoir.
+- `efe` relie un critère à une compétence (configuration de `local_efenotes` 1.9.0) : le report se fait
+  alors critère par critère. Il faut que l'EFE soit réglé sur le devoir ; sinon, un avertissement.
+- **Refus** (`error_rubric`), simulation comprise : champ inconnu, moins de deux niveaux, points en double
+  ou illisibles, texte vide, code EFE N1, devoir non noté, autre méthode d'évaluation en place, grille
+  **déjà utilisée pour noter**, grille **retouchée par un enseignant** (sauf `"replace": true`).
+- Capacité demandée en plus : `moodle/grade:managegradingforms`.
+- `local_aibridge_get_module` renvoie la grille sous la même forme (`content.grading`), avec le code EFE
+  de chaque critère.
+
+L'agent de correction (`local_projectreview`) se règle par les champs `assignfeedback_ai_agentmode`,
+`assignfeedback_ai_agentharmony` et `assignfeedback_ai_agentnotes` à la création, ou par la clé `agent`
+(sans préfixe, champs absents gardés) ensuite. Avertissements : plugin absent, aucun jeton GitHub sur le
+site, pas de grille, vérification VM sur le même devoir. Le jeton n'est jamais lu ni renvoyé.
 
 ### Images des leçons (0.3.3)
 

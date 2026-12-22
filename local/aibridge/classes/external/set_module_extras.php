@@ -13,7 +13,7 @@ use local_aibridge\writer\extras_writer;
 /**
  * Réglages hors formulaire d'une activité créée par le pont : activité
  * surveillée, activités à achever d'abord, durée minimale, Avancement,
- * vérification VM de la Correction IA.
+ * vérification VM de la Correction IA, grille d'évaluation, agent de correction.
  */
 class set_module_extras extends base {
 
@@ -24,7 +24,9 @@ class set_module_extras extends base {
                 . '"sessioncode": true, "exammode": true, "nocatchup": false}, "requires": [cmid, …], '
                 . '"minduration": 300, '
                 . '"avancement": {"duedate": "AAAA-MM-JJTHH:MM"}, "vm": {"vmcheck": 1, "vmwindow": 0, '
-                . '"vmchecks": "…", "vmexpected": "…", "vmscript": "…"}}'),
+                . '"vmchecks": "…", "vmexpected": "…", "vmscript": "…"}, "rubric": {"name": "…", "criteria": '
+                . '[{"description": "…", "efe": "C08.3", "levels": [{"score": 0, "definition": "…"}, …]}, …]}, '
+                . '"agent": {"agentmode": 1, "agentharmony": 1, "agentnotes": "…"}}'),
             'dryrun' => new external_value(PARAM_BOOL, 'Vérifier sans modifier', VALUE_DEFAULT, false),
         ));
     }

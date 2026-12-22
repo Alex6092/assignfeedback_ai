@@ -1545,6 +1545,9 @@ Conception, mesures et suite prévue : [`docs/correction-agentique.md`](docs/cor
 
 ### Mise en route
 
+Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
+[skill « moodle-ciel »](#skill--moodle-ciel-) (pont 0.6.0).
+
 1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.0 et `assignfeedback_ai`
    2.6.0 ou plus.
 2. Dans **Administration → Plugins locaux → Agent de correction des projets**, collez un
@@ -1718,7 +1721,9 @@ parcours complet.
 au format des parcours existants : carte du parcours, leçons, QCM d'entraînement, TP avec Correction
 IA, Tuteur IA et EFE, tests sommatifs surveillés, vidéo quand elle est pertinente, puis déploiement
 par le pont. Ses réglages de référence ont été relevés dans Moodle sur les parcours Cyber et IA, puis
-ajustés après une reproduction à l'aveugle du module M5 du parcours IA. Un script génère le Moodle XML
+ajustés après une reproduction à l'aveugle du module M5 du parcours IA. Il sait aussi écrire une **grille
+d'évaluation** (critères, niveaux, points, compétence EFE de chaque critère) et préparer un **projet GitHub**
+confié à l'agent de correction ([`references/grilles.md`](skills/moodle-ciel/references/grilles.md)). Un script génère le Moodle XML
 des questions (`scripts/build-questions.mjs`), un autre vérifie chaque module avant déploiement
 (`scripts/check-module.mjs`).
 
