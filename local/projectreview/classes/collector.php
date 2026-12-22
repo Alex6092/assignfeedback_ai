@@ -40,11 +40,40 @@ class collector {
         }
     }
 
+    /**
+     * Dépôts cités par l'élève ou son groupe dans les commentaires de remise, le
+     * dernier commentaire d'abord : il corrige souvent le précédent. Un lien
+     * donné par l'enseignant (exemple, corrigé) n'est jamais lu.
+     *
+     * @return array[] voir github::find_links
+     */
+    private function commented_links(): array {
+        global $DB;
+
+        if (!$this->submission) {
+            return array();
+        }
+        $users = $this->assign->get_instance()->teamsubmission
+            ? array_column($this->assign->get_submission_group_members((int)$this->submission->groupid, true), 'id')
+            : array($this->userid);
+        if (!$users) {
+            return array();
+        }
+        list($in, $params) = $DB->get_in_or_equal($users, SQL_PARAMS_NAMED);
+        return github::find_links(implode("\n", $DB->get_fieldset_select('comments', 'content',
+            "component = 'assignsubmission_comments' AND contextid = :context AND itemid = :submission AND userid $in
+             ORDER BY timecreated DESC, id DESC",
+            $params + array('context' => $this->assign->get_context()->id, 'submission' => $this->submission->id))));
+    }
+
     /** Empreinte de la remise : change dès que l'élève la modifie. */
     public function stamp(): string {
         $parts = array($this->submission ? (int)$this->submission->id : 0, sha1($this->onlinetext));
         foreach ($this->files as $file) {
             $parts[] = $file->get_filepath() . $file->get_filename() . $file->get_contenthash();
+        }
+        if (!github::find_links($this->onlinetext) && ($links = $this->commented_links())) {
+            $parts[] = $links;
         }
         return sha1(json_encode($parts));
     }
@@ -62,14 +91,14 @@ class collector {
     }
 
     /**
-     * Dépôts cités dans la remise. Un lien peut aussi être remis dans un petit
-     * fichier texte ; ailleurs (README, rapport), un lien peut désigner tout
-     * autre chose que le travail de l'élève.
+     * Dépôts cités dans la remise : le texte en ligne, sinon les commentaires
+     * de remise des élèves, sinon un petit fichier texte. Ailleurs (README,
+     * rapport), un lien peut désigner tout autre chose que leur travail.
      *
      * @return array[] voir github::find_links
      */
     public function links(): array {
-        $links = github::find_links($this->onlinetext);
+        $links = github::find_links($this->onlinetext) ?: $this->commented_links();
         if (!$links) {
             foreach ($this->files as $file) {
                 if ($file->get_filesize() < 5000 && preg_match('/\.(?:txt|url|webloc|md|html?)$/i', $file->get_filename())) {

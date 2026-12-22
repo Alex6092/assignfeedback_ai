@@ -1556,8 +1556,9 @@ Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
 3. Dans le devoir, donnez une **grille d'évaluation**, puis cochez **« Correction
    approfondie par l'agent »** (section Feedback IA). Le champ « Conseils à l'agent » dit
    où chercher.
-4. L'élève colle le lien de son dépôt dans le texte en ligne, ou remet un ZIP ou des
-   fichiers.
+4. L'élève colle le lien de son dépôt dans le texte en ligne ou, à défaut, dans un
+   commentaire de remise ; il peut aussi remettre un ZIP ou des fichiers. Un devoir resté en
+   brouillon n'est pas corrigé.
 
 ### Déroulement
 

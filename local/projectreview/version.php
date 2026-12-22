@@ -2,10 +2,10 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_projectreview';
-$plugin->version   = 2026122501;
+$plugin->version   = 2026122502;
 $plugin->requires  = 2022112800; // Moodle 4.1.
 $plugin->maturity  = MATURITY_BETA;
-$plugin->release   = '0.2.2'; // Heures des commits corrigées quand l'horloge du poste était en avance.
+$plugin->release   = '0.2.3'; // Lien du dépôt lu aussi dans les commentaires de remise.
 $plugin->dependencies = array(
     // >= 2.4.0 : appels d'outils.
     'local_aifeedback'  => 2026122301,

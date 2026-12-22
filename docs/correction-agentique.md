@@ -337,7 +337,7 @@ La phase 1 est utile même si la phase 0 est décevante. La phase 2 dépend de l
 
 | Prévu | Fait | Conséquence |
 |---|---|---|
-| Champ « dépôt GitHub » dans la remise | Le lien est lu dans le texte en ligne | Une erreur de lien apparaît à la correction, pas à la remise |
+| Champ « dépôt GitHub » dans la remise | Le lien est lu dans le texte en ligne, sinon dans les commentaires de remise des élèves | Une erreur de lien apparaît à la correction, pas à la remise |
 | Commit figé à la remise | Commit figé quand la correction démarre | Un commit fait entre les deux peut être lu ; les commits postérieurs à l'échéance sont comptés dans les faits |
 | Session et réservation dans le load balancer | Une copie à la fois, deux enquêtes de front, et `strata_prefix` | Les deux serveurs gardent le même dossier en cache. Seule la suite d'une enquête est relue si elle change de serveur |
 | GraphQL pour les lignes modifiées | API REST, commit par commit | 100 commits détaillés au plus par projet, 10 sans jeton |

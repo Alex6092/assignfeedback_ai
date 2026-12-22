@@ -50,7 +50,7 @@ $string['grid_validated']       = 'La grille a été enregistrée par un enseign
 
 // Agent de correction des projets (local_projectreview, 2.5.0)
 $string['agentmode']            = 'Correction approfondie par l\'agent';
-$string['agentmode_help']       = 'Pour les projets et les gros rendus. L\'agent lit le dépôt GitHub dont le lien se trouve dans la remise (texte en ligne), ou l\'archive et les fichiers remis. Il enquête séparément sur chaque critère de la grille d\'évaluation du devoir, puis cite les fichiers, les lignes et les commits sur lesquels il s\'appuie.
+$string['agentmode_help']       = 'Pour les projets et les gros rendus. L\'agent lit le dépôt GitHub dont le lien se trouve dans la remise (texte en ligne ou commentaire de remise), ou l\'archive et les fichiers remis. Il enquête séparément sur chaque critère de la grille d\'évaluation du devoir, puis cite les fichiers, les lignes et les commits sur lesquels il s\'appuie.
 
 Chaque critère est jugé deux fois, séparément. Si les deux avis diffèrent, l\'agent les confronte et tranche.
 
