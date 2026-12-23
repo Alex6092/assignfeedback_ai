@@ -12,10 +12,31 @@ list($course, $cm) = get_course_and_cm_from_cmid($cmid, 'assign');
 require_login($course, false, $cm);
 
 $context = context_module::instance($cm->id);
-require_capability('assignfeedback/ai:generate', $context);
+// Mêmes droits que la page « Corrections IA en échec » : relancer une correction, c'est noter.
+require_all_capabilities(array('mod/assign:grade', 'assignfeedback/ai:generate'), $context);
 
 $assign   = new assign($context, $cm, $course);
 $assignid = (int)$assign->get_instance()->id;
+
+// Copies remises, limitées aux groupes que cet enseignant peut voir : la page
+// et ses actions ne portent que sur elles.
+$copies = array_filter(assign_feedback_ai::submitted_copies($assign), function($copy) use ($course, $cm) {
+    return groups_user_groups_visible($course, $copy->userid, $cm);
+});
+// Lignes de correction visibles, avec leur tentative (sans les preuves VM, volumineuses).
+$fbrows = array_filter($DB->get_records_sql('SELECT fb.id, fb.assignment, fb.grade, fb.userid, fb.status, fb.attempts,
+               fb.error_message, fb.timemodified, fb.vmstatus, fb.leadrow, fb.notbefore, g.attemptnumber
+          FROM {' . assign_feedback_ai::TABLE_GRADE . '} fb JOIN {assign_grades} g ON g.id = fb.grade
+         WHERE fb.assignment = ? ORDER BY fb.id', array($assignid)), function($row) use ($course, $cm) {
+    return groups_user_groups_visible($course, (int)$row->userid, $cm);
+});
+$rowof = array();
+foreach ($fbrows as $row) {
+    $rowof[$row->userid . '/' . $row->attemptnumber] = $row;
+}
+// L'harmonisation concerne toute la classe : elle demande de la voir en entier.
+$wholeclass = groups_get_activity_groupmode($cm, $course) != SEPARATEGROUPS
+    || has_capability('moodle/site:accessallgroups', $context);
 
 $pageurl = new moodle_url('/mod/assign/feedback/ai/manage.php', array('id' => $cmid));
 $PAGE->set_url($pageurl);
@@ -32,45 +53,67 @@ if ($action !== '') {
     require_sesskey();
 
     $count = 0;
-
-    if ($action === 'requeue_one') {
-        $rowid = required_param('rowid', PARAM_INT);
-        $row   = $DB->get_record(assign_feedback_ai::TABLE_GRADE, array(
-            'id'         => $rowid,
-            'assignment' => $assignid,
-        ), '*', MUST_EXIST);
-        assign_feedback_ai::enqueue_for_grade($assignid, (int)$row->userid, (int)$row->grade, true);
-        $count = 1;
-
-    } else if ($action === 'requeue_failed') {
-        $failed = $DB->get_records(assign_feedback_ai::TABLE_GRADE, array(
-            'assignment' => $assignid,
-            'status'     => assign_feedback_ai::STATUS_FAILED,
-        ));
-        foreach ($failed as $row) {
-            assign_feedback_ai::enqueue_for_grade($assignid, (int)$row->userid, (int)$row->grade, true);
+    // Remise de groupe : relancer un membre relance tout le groupe, donc une seule fois.
+    $done    = array();
+    $requeue = function($row, $recollect = false) use (&$done, &$count) {
+        $lead = (int)$row->leadrow ?: (int)$row->id;
+        if (!isset($done[$lead])) {
+            $done[$lead] = true;
+            assign_feedback_ai::requeue_row($row, $recollect);
             $count++;
         }
+    };
+    // Une ligne d'un autre devoir, ou d'un groupe que l'enseignant ne voit pas, n'existe pas ici.
+    $chosen = function() use ($fbrows) {
+        $rowid = required_param('rowid', PARAM_INT);
+        if (!isset($fbrows[$rowid])) {
+            throw new moodle_exception('invalidrecord', 'error', '', assign_feedback_ai::TABLE_GRADE);
+        }
+        return $fbrows[$rowid];
+    };
 
-    } else if ($action === 'requeue_all') {
-        // Pour toutes les soumissions soumises, on (re)génère.
-        $submissions = $DB->get_records('assign_submission', array(
-            'assignment' => $assignid,
-            'status'     => 'submitted',
-            'latest'     => 1,
-        ));
-        foreach ($submissions as $sub) {
-            $grade = $assign->get_user_grade((int)$sub->userid, true);
-            if (!$grade) {
-                continue;
+    if ($action === 'requeue_one') {
+        $requeue($chosen());
+
+    } else if ($action === 'requeue_failed') {
+        foreach ($fbrows as $row) {
+            if ($row->status === assign_feedback_ai::STATUS_FAILED) {
+                $requeue($row);
             }
-            assign_feedback_ai::enqueue_for_grade($assignid, (int)$sub->userid, (int)$grade->id, true);
-            $count++;
+        }
+
+    } else if ($action === 'requeue_all' || $action === 'requeue_missing') {
+        // Toutes les copies remises, ou seulement celles qui n'ont pas de ligne (rare, défense).
+        // Remise de groupe : une seule relance, de préférence par la ligne qui existe déjà.
+        $known = $new = array();
+        foreach ($copies as $copy) {
+            $copy->row = $rowof[$copy->userid . '/' . $copy->attemptnumber] ?? null;
+            if ($copy->row) {
+                $known[] = $copy;
+            } else {
+                $new[] = $copy;
+            }
+        }
+        $teams = array();
+        foreach (($action === 'requeue_all') ? array_merge($known, $new) : $new as $copy) {
+            if ($copy->team !== null) {
+                if (isset($teams[$copy->team])) {
+                    continue;
+                }
+                $teams[$copy->team] = true;
+            }
+            if ($copy->row) {
+                $requeue($copy->row);
+            } else {
+                $grade = $assign->get_user_grade($copy->userid, true, $copy->attemptnumber);
+                assign_feedback_ai::enqueue_for_grade($assignid, $copy->userid, (int)$grade->id);
+                $count++;
+            }
         }
 
     } else if ($action === 'harmonize') {
         // Agent : l'enseignant n'attend plus les copies manquantes.
-        if (class_exists('\\local_projectreview\\harmony')) {
+        if ($wholeclass && class_exists('\\local_projectreview\\harmony')) {
             \local_projectreview\harmony::check($assignid, true);
         }
         redirect(new moodle_url($pageurl, null, 'harmony'));
@@ -81,35 +124,15 @@ if ($action !== '') {
         // figée à la remise. De même pour le dépôt lu par l'agent.
         $vmcfg = $DB->get_record(assign_feedback_ai::TABLE_CONFIG, array('assignment' => $assignid));
         if (assign_feedback_ai::vm_active($vmcfg) || assign_feedback_ai::agent_active($vmcfg)) {
-            $conditions = array('assignment' => $assignid);
             if ($action === 'recheckvm_one') {
-                $conditions['id'] = required_param('rowid', PARAM_INT);
-            }
-            foreach ($DB->get_records(assign_feedback_ai::TABLE_GRADE, $conditions) as $row) {
-                assign_feedback_ai::enqueue_for_grade($assignid, (int)$row->userid, (int)$row->grade, true, true);
-                $count++;
-            }
-        }
-
-    } else if ($action === 'requeue_missing') {
-        // Soumissions soumises sans ligne assignfeedback_ai_grade (rare, défense).
-        $submissions = $DB->get_records('assign_submission', array(
-            'assignment' => $assignid,
-            'status'     => 'submitted',
-            'latest'     => 1,
-        ));
-        foreach ($submissions as $sub) {
-            $grade = $assign->get_user_grade((int)$sub->userid, true);
-            if (!$grade) {
-                continue;
-            }
-            $exists = $DB->record_exists(assign_feedback_ai::TABLE_GRADE, array(
-                'assignment' => $assignid,
-                'grade'      => (int)$grade->id,
-            ));
-            if (!$exists) {
-                assign_feedback_ai::enqueue_for_grade($assignid, (int)$sub->userid, (int)$grade->id);
-                $count++;
+                $requeue($chosen(), true);
+            } else {
+                // Les tentatives précédentes gardent leur correction.
+                foreach ($copies as $copy) {
+                    if (isset($rowof[$copy->userid . '/' . $copy->attemptnumber])) {
+                        $requeue($rowof[$copy->userid . '/' . $copy->attemptnumber], true);
+                    }
+                }
             }
         }
     }
@@ -130,13 +153,9 @@ $counts = array(
     'generated' => 0,
     'failed'    => 0,
 );
-foreach ($DB->get_records_sql(
-    'SELECT status, COUNT(*) AS n FROM {' . assign_feedback_ai::TABLE_GRADE
-    . '} WHERE assignment = ? GROUP BY status',
-    array($assignid)
-) as $r) {
-    if (isset($counts[$r->status])) {
-        $counts[$r->status] = (int)$r->n;
+foreach ($fbrows as $row) {
+    if (isset($counts[$row->status])) {
+        $counts[$row->status]++;
     }
 }
 
@@ -167,6 +186,7 @@ echo $OUTPUT->single_button(
     get_string('requeueall', 'assignfeedback_ai'), 'post'
 );
 echo html_writer::end_div();
+echo html_writer::div(get_string('requeue_desc', 'assignfeedback_ai'), 'small text-muted mb-2');
 
 echo html_writer::tag('p', html_writer::link(new moodle_url('/local/aifeedback/failures.php'),
     get_string('failuresall', 'assignfeedback_ai')));
@@ -199,26 +219,29 @@ if ($agentactive) {
     echo html_writer::div($OUTPUT->single_button(
         new moodle_url($pageurl, array_merge($baseparams, array('action' => 'recheckvm_all'))),
         get_string('agentreread', 'assignfeedback_ai'), 'post'), 'mb-3');
-    echo \local_projectreview\harmony::panel($assign,
-        new moodle_url($pageurl, array_merge($baseparams, array('action' => 'harmonize'))));
+    if ($wholeclass) {
+        echo \local_projectreview\harmony::panel($assign,
+            new moodle_url($pageurl, array_merge($baseparams, array('action' => 'harmonize'))));
+    }
 }
 
-// Liste détaillée.
-$sql = "SELECT s.id AS subid, s.userid,
-               u.firstname, u.lastname, u.firstnamephonetic, u.lastnamephonetic, u.middlename, u.alternatename, u.email,
-               fb.id AS fbid, fb.status, fb.attempts, fb.error_message, fb.timemodified, fb.vmstatus
-          FROM {assign_submission} s
-          JOIN {user} u ON u.id = s.userid
-     LEFT JOIN {" . assign_feedback_ai::TABLE_GRADE . "} fb
-            ON fb.assignment = s.assignment AND fb.userid = s.userid
-         WHERE s.assignment = :assignid
-           AND s.status = :submitted
-           AND s.latest = 1
-      ORDER BY u.lastname, u.firstname";
-$rows = $DB->get_records_sql($sql, array(
-    'assignid'  => $assignid,
-    'submitted' => 'submitted',
-));
+// Liste détaillée. Correction anonyme : ni nom, ni ordre alphabétique.
+$blind = $assign->is_blind_marking();
+$users = $DB->get_records_list('user', 'id', array_column($copies, 'userid'), '',
+    'id, ' . implode(', ', \core_user\fields::get_name_fields()));
+$rows  = array();
+foreach ($copies as $copy) {
+    if (!isset($users[$copy->userid])) {
+        continue;
+    }
+    $row = $rowof[$copy->userid . '/' . $copy->attemptnumber] ?? new stdClass();
+    $row->name = $blind
+        ? get_string('hiddenuser', 'assign') . $assign->get_uniqueid_for_user($copy->userid)
+        : fullname($users[$copy->userid]);
+    $row->sort = $blind ? $row->name : $users[$copy->userid]->lastname . ' ' . $users[$copy->userid]->firstname;
+    $rows[] = $row;
+}
+core_collator::asort_objects_by_property($rows, 'sort', core_collator::SORT_NATURAL);
 
 if (empty($rows)) {
     echo $OUTPUT->notification(get_string('nosubmissions', 'assignfeedback_ai'), 'info');
@@ -238,9 +261,7 @@ if (empty($rows)) {
     $table->attributes['class'] = 'generaltable';
 
     foreach ($rows as $r) {
-        $name = fullname($r);
-
-        if (empty($r->fbid)) {
+        if (empty($r->id)) {
             $statushtml = html_writer::span(
                 get_string('nofbrow', 'assignfeedback_ai'), 'badge badge-secondary');
             $action_btn = '';
@@ -251,13 +272,15 @@ if (empty($rows)) {
                 case assign_feedback_ai::STATUS_FAILED:
                     $cls = 'danger';  $lbl = get_string('statusfailed',    'assignfeedback_ai'); break;
                 default:
-                    $cls = 'info';    $lbl = get_string('statuspending',   'assignfeedback_ai'); break;
+                    $cls = 'info';
+                    $lbl = get_string(((int)$r->notbefore > time()) ? 'statuswaiting' : 'statuspending', 'assignfeedback_ai');
+                    break;
             }
             $statushtml = html_writer::span($lbl, 'badge badge-' . $cls);
 
             $btnurl = new moodle_url($pageurl, array_merge(
                 $baseparams,
-                array('action' => 'requeue_one', 'rowid' => (int)$r->fbid)
+                array('action' => 'requeue_one', 'rowid' => (int)$r->id)
             ));
             $action_btn = $OUTPUT->single_button($btnurl,
                 get_string('retry', 'assignfeedback_ai'), 'post',
@@ -271,9 +294,9 @@ if (empty($rows)) {
         $time = !empty($r->timemodified) ? userdate((int)$r->timemodified) : '—';
 
         $cells = array(
-            $name,
+            $r->name,
             $statushtml,
-            !empty($r->fbid) ? (int)$r->attempts : '—',
+            !empty($r->id) ? (int)$r->attempts : '—',
             $err,
             $time,
         );
@@ -281,15 +304,15 @@ if (empty($rows)) {
             $vmcell = !empty($r->vmstatus)
                 ? html_writer::span(\assignfeedback_ai\vm_render::status_label($r->vmstatus), 'small')
                 : '—';
-            if (!empty($r->fbid)) {
+            if (!empty($r->id)) {
                 $vmcell .= $OUTPUT->single_button(new moodle_url($pageurl, array_merge($baseparams,
-                    array('action' => 'recheckvm_one', 'rowid' => (int)$r->fbid))),
+                    array('action' => 'recheckvm_one', 'rowid' => (int)$r->id))),
                     get_string('vmrecheck', 'assignfeedback_ai'), 'post', array('class' => 'btn-sm'));
             }
             $cells[] = $vmcell;
         }
-        if ($agentactive && !empty($r->fbid)) {
-            $action_btn .= \local_projectreview\review::teacher_link((int)$r->fbid);
+        if ($agentactive && !empty($r->id)) {
+            $action_btn .= \local_projectreview\review::teacher_link((int)$r->leadrow ?: (int)$r->id);
         }
         $cells[] = $action_btn;
         $table->data[] = $cells;

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20261223" COMMENT="assignfeedback_ai">
+<XMLDB PATH="mod/assign/feedback/ai/db" VERSION="20261227" COMMENT="assignfeedback_ai">
   <TABLES>
 
     <TABLE NAME="assignfeedback_ai" COMMENT="AI feedback configuration per assignment">
@@ -27,6 +27,7 @@
         <FIELD NAME="agentmode"       TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0" COMMENT="1 = graded by the project review agent (local_projectreview)"/>
         <FIELD NAME="agentnotes"      TYPE="text"               NOTNULL="false" COMMENT="Teacher's hints for the agent: where to look for each criterion"/>
         <FIELD NAME="agentharmony"    TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="1" COMMENT="1 = the agent's grades wait until the whole class has been compared"/>
+        <FIELD NAME="commentafterdue" TYPE="int" LENGTH="1"  NOTNULL="true" DEFAULT="0" COMMENT="1 = the student reads the AI comment only once the due date has passed; the grade is not held"/>
         <FIELD NAME="timecreated"     TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"    TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>
@@ -44,11 +45,15 @@
         <FIELD NAME="userid"        TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="aifeedback"    TYPE="text"               NOTNULL="false"/>
         <FIELD NAME="pdfgenerators" TYPE="text"               NOTNULL="false" COMMENT="Recognized PDF generators for teacher review"/>
+        <FIELD NAME="unreadfiles"   TYPE="text"               NOTNULL="false" COMMENT="Submitted files that could not be read (JSON list), for the teacher"/>
         <FIELD NAME="vmstatus"      TYPE="char" LENGTH="20"  NOTNULL="false" COMMENT="VM inspection: collecting, then ok, busy, novm, disabled, noagent, error, timeout, unavailable"/>
         <FIELD NAME="vmtrace"       TYPE="text"               NOTNULL="false" COMMENT="Frozen VM evidence (JSON): inspection at submission and its comparison with the report"/>
         <FIELD NAME="status"        TYPE="char" LENGTH="20"  NOTNULL="true" DEFAULT="pending"/>
         <FIELD NAME="attempts"      TYPE="int"  LENGTH="4"   NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="error_message" TYPE="text"               NOTNULL="false"/>
+        <FIELD NAME="revision"      TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0" COMMENT="Incremented by each new submission or relaunch: a late result carries an older number"/>
+        <FIELD NAME="leadrow"       TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0" COMMENT="Team submission: row whose correction this one copies, 0 if it has its own"/>
+        <FIELD NAME="notbefore"     TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0" COMMENT="The correction starts at this time: until then the student may still change the submission"/>
         <FIELD NAME="timecreated"   TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"  TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>
@@ -59,6 +64,7 @@
       <INDEXES>
         <INDEX NAME="userid" UNIQUE="false" FIELDS="userid"/>
         <INDEX NAME="status" UNIQUE="false" FIELDS="status"/>
+        <INDEX NAME="leadrow" UNIQUE="false" FIELDS="leadrow"/>
       </INDEXES>
     </TABLE>
 

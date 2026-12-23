@@ -41,10 +41,16 @@ class collect_vm_evidence extends \core\task\adhoc_task {
      *
      * @param int $rowid ligne assignfeedback_ai_grade
      * @param int $stamp timemodified de la ligne (une remise plus récente l'annule)
+     * @param int $delay secondes d'attente avant l'inspection (remise encore modifiable)
      */
-    public static function queue($rowid, $stamp) {
-        $task = new self();
-        $task->set_custom_data(array('rowid' => (int)$rowid, 'stamp' => (int)$stamp, 'queued' => time()));
+    public static function queue($rowid, $stamp, $delay = 0) {
+        $task  = new self();
+        $start = time() + max(0, (int)$delay);
+        // L'attente d'un créneau (MAX_WAIT) et la période inspectée partent du moment prévu.
+        $task->set_custom_data(array('rowid' => (int)$rowid, 'stamp' => (int)$stamp, 'queued' => $start));
+        if ($delay > 0) {
+            $task->set_next_run_time($start);
+        }
         \core\task\manager::queue_adhoc_task($task);
     }
 
@@ -118,8 +124,10 @@ class collect_vm_evidence extends \core\task\adhoc_task {
             MUST_EXIST);
         $cfg = $DB->get_record(\assign_feedback_ai::TABLE_CONFIG, array('assignment' => $fb->assignment));
 
-        $submission = $DB->get_record('assign_submission', array('assignment' => $fb->assignment,
-            'userid' => $fb->userid, 'latest' => 1), 'id, timemodified');
+        // La tentative corrigée, qui n'est pas forcément la dernière.
+        $submission = $DB->get_record_sql('SELECT s.id, s.timemodified FROM {assign_submission} s
+                JOIN {assign_grades} g ON g.assignment = s.assignment AND g.userid = s.userid AND g.attemptnumber = s.attemptnumber
+               WHERE g.id = ? AND s.groupid = 0', array((int)$fb->grade));
         $submitted = ($submission && (int)$submission->timemodified > 0)
             ? min((int)$submission->timemodified, time()) : (int)$queued;
 

@@ -23,6 +23,16 @@ if ($ADMIN->fulltree) {
         0
     ));
 
+    // Attente avant de corriger une remise que l'élève peut encore modifier.
+    $settings->add(new admin_setting_configtext(
+        'assignfeedback_ai/submitdelay',
+        new lang_string('submitdelay', 'assignfeedback_ai'),
+        new lang_string('submitdelay_help', 'assignfeedback_ai'),
+        3,
+        PARAM_INT,
+        4
+    ));
+
     $settings->add(new admin_setting_description(
         'assignfeedback_ai/sharedconfignote',
         '',

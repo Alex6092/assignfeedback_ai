@@ -15,7 +15,8 @@ class hook_callbacks {
     /**
      * Page d'un devoir avec vérification VM, vue par un élève : l'avertir que
      * ses commandes sur la VM de cours sont enregistrées et que l'état de la
-     * VM est vérifié à la correction.
+     * VM est vérifié à la correction. Pas d'avertissement quand l'agent corrige :
+     * la VM n'est alors pas inspectée.
      *
      * Affiché comme notification de page (rendue avec l'en-tête du contenu,
      * qui suit le haut du corps de page).
@@ -37,8 +38,9 @@ class hook_callbacks {
             if (has_capability('mod/assign:grade', $context) || !has_capability('mod/assign:submit', $context)) {
                 return;
             }
-            $cfg = $DB->get_record('assignfeedback_ai', array('assignment' => $cm->instance), 'id, vmcheck');
-            if (!$cfg || empty($cfg->vmcheck)) {
+            $cfg = $DB->get_record('assignfeedback_ai', array('assignment' => $cm->instance), 'id, vmcheck, agentmode');
+            if (!$cfg || empty($cfg->vmcheck)
+                    || (!empty($cfg->agentmode) && class_exists('\\local_projectreview\\review'))) {
                 return;
             }
             $enabled = $DB->get_field('assign_plugin_config', 'value', array('assignment' => $cm->instance,

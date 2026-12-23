@@ -65,7 +65,7 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
             'vision_enabled', 'vision_enabled_override',
             'autograde',
             'vmcheck', 'vmwindow', 'vmexpected', 'vmchecks', 'vmscript',
-            'agentmode', 'agentnotes', 'agentharmony',
+            'agentmode', 'agentnotes', 'agentharmony', 'commentafterdue',
             'timecreated', 'timemodified',
         ));
 
@@ -92,7 +92,7 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
         $subplugin = $this->get_subplugin_element();
         $subpluginwrapper = new backup_nested_element($this->get_recommended_name());
         $subpluginelement = new backup_nested_element('feedback_ai_grade', null, array(
-            'grade', 'userid', 'aifeedback', 'status', 'attempts',
+            'grade', 'userid', 'aifeedback', 'pdfgenerators', 'unreadfiles', 'status', 'attempts',
             'error_message', 'vmstatus', 'vmtrace', 'timecreated', 'timemodified',
         ));
 
@@ -102,6 +102,8 @@ class backup_assignfeedback_ai_subplugin extends backup_subplugin {
         $subpluginelement->set_source_table('assignfeedback_ai_grade',
             array('grade' => backup::VAR_PARENTID));
 
+        // « revision », « leadrow » et « notbefore » ne sont pas sauvegardés : ils ne
+        // valent que pour les demandes en cours et les lignes de ce site.
         // Pour le remappage des utilisateurs à la restauration.
         $subpluginelement->annotate_ids('user', 'userid');
 

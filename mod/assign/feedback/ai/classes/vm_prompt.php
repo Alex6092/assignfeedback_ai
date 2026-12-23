@@ -36,6 +36,7 @@ class vm_prompt {
         'noagent' => 'impossible (l\'agent de la VM ne répond pas)',
         'error' => 'impossible (erreur technique)',
         'timeout' => 'impossible (collecte non terminée à temps)',
+        'reset' => 'impossible (VM réinitialisée ou recréée, plus utilisée depuis)',
         'unavailable' => 'impossible (module VM absent du site)',
         'notcollected' => 'impossible (VM non inspectée pour cette remise)',
     );
@@ -49,6 +50,7 @@ class vm_prompt {
         'history_disabled' => 'historique du shell désactivé dans',
         'files_truncated' => 'liste des fichiers modifiés tronquée',
         'output_truncated' => 'sortie de l\'inspection tronquée',
+        'vm_restored' => 'VM réinitialisée ou recréée pendant la période, rien n\'est connu avant le',
     );
 
     /**

@@ -30,12 +30,28 @@ $string['autograde_help']       = 'Ticked: the AI assesses the submission and it
 
 Unticked: the AI still assesses the submission and writes its feedback, but you enter the grade. The grade the AI proposes is shown to you in the grading interface without being applied. Students see the feedback (strengths, improvements, comments) but neither the level nor the score proposed by the AI: your grade is the one that counts.
 
-If the assignment is graded with a rubric (Advanced grading), the AI fills in the rubric: one level and one remark per criterion. Ticked, this rubric gives the grade. Unticked, it is filled in for you and you have to save it. A rubric you have filled in is never replaced.
+If the assignment is graded with a rubric (Advanced grading), the AI fills in the rubric: one level and one remark per criterion. Ticked, this rubric gives the grade. Unticked, it is filled in for you and you have to save it.
+
+A grade or a rubric that you have saved is never replaced: the next correction is only proposed to you. The grade is also only proposed when the work contains a text that tries to influence the correction; the student then sees nothing until you have validated it.
 
 EFE reporting does not depend on this setting: it happens as soon as a grade is given, by the AI or by you.';
 $string['autograde_proposed']   = 'Grade proposed by the AI: {$a}. It is not applied automatically: enter the grade yourself.';
+$string['autograde_kept']       = 'Grade proposed by the AI: {$a}, for information. For the AI to grade this work itself, clear your grade first, then run the correction again.';
 $string['autograde_off']        = 'The grade is not applied automatically for this assignment: enter it yourself.';
 $string['autograde_off_badge']  = 'grade to enter';
+$string['commentafterdue']      = 'AI comment visible only after the due date';
+$string['commentafterdue_help'] = 'Unticked: students read the AI comment as soon as their work is marked.
+
+Ticked: the grade is given and shown as usual, but students read the comment (strengths, improvements, level, competencies) only once the due date has passed. Until then, a message gives them this date. It is useful when they can still change their submission, or when other students have not submitted yet.
+
+The date used is the later of the due date of the assignment and that of the student (override or extension). Without a due date, this option has no effect.
+
+Two texts leave with the grade and are therefore not held back:
+
+* the levels and remarks of the rubric, which Moodle shows itself. To hide the remarks, untick their display to students in the rubric options;
+* the comment reported to EFE. To delay it, also tick "Report to EFE only after the due date".';
+$string['commentlater']         = 'The comment on your work will be visible after the due date, from: {$a}.';
+$string['commentlater_teacher'] = 'The student sees the grade, but will read this comment only after the due date, from: {$a}.';
 $string['verdict_by_teacher']   = 'Graded by your teacher';
 
 // === Moodle rubric filled in by the AI (2.4.0) ===
@@ -44,7 +60,9 @@ $string['gridlevel']            = 'Proposed level';
 $string['grid_badge']           = 'rubric to confirm';
 $string['grid_prefilled']       = 'The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees neither the rubric nor the grade. Moodle may say that the rubric definition was changed: ignore this message.';
 $string['grid_held']            = 'A submitted PDF comes from a known generator: the grade is not applied. The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Moodle may say that the rubric definition was changed: ignore this message.';
-$string['grid_held_flag']       = 'The work contains a text that tries to influence the correction (see the report): the grade is not applied. The agent has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees nothing. Moodle may say that the rubric definition was changed: ignore this message.';
+$string['grid_held_flag']       = 'The work contains a text that tries to influence the correction (see the report): the grade is not applied. The AI has filled in the rubric: {$a}. Check it, change it if needed, then save to give the grade. Until then, the student sees nothing. Moodle may say that the rubric definition was changed: ignore this message.';
+$string['grid_held_source']     = 'The repository read may not be this student\'s (see the agent\'s file): the grade is not applied. The AI has filled in the rubric: {$a}. Review it, correct it if needed, then save to award the grade.';
+$string['grid_held_teacher']    = 'You have already graded this work without filling in the rubric: your grade is kept. The AI has filled in the rubric: {$a}. Save it only if it must replace your grade.';
 $string['grid_kept']            = 'You have already filled in the rubric for this submission: it is kept. This is what the AI proposes, for information.';
 $string['grid_validated']       = 'A teacher has saved the rubric. This is what the AI had proposed: {$a}.';
 
@@ -74,6 +92,7 @@ $string['agent_awaiting']       = 'Your work is being graded by your teacher.';
 $string['agent_unsure']         = 'The agent could not assess {$a} item(s) for lack of evidence: see its file before grading.';
 $string['agent_flag']           = 'The work contains a text that tries to influence the correction: the grade is not applied. See the report.';
 $string['agent_pdf']            = 'A submitted PDF comes from a known generator: the grade is not applied.';
+$string['agent_source']         = 'The repository read may not be this student\'s: the grade is not applied. See the agent\'s file.';
 $string['agent_teacher']        = 'You have already graded this submission: your grade is kept.';
 $string['agent_arbitrated']     = 'The agent\'s two opinions differed on {$a} criterion(s). It made a decision: review these first in its file.';
 $string['grid_incomplete']      = 'The agent has pre-filled the rubric, except for the criteria it could not assess for lack of evidence. Complete them, review the rest, then save to give the grade. Until then, the student sees neither the rubric, nor the comment, nor the grade.';
@@ -116,19 +135,29 @@ $string['commentary']            = 'Commentary';
 $string['score']                 = 'Score';
 $string['showscore']             = 'Show the /100 score to students';
 $string['showscore_help']        = 'If disabled (default), students only see the mastery level and the feedback, without the numeric score or the progress bar. Teachers always see the score. Prevents students from chasing "100/100" when mastery is already achieved. The Moodle grade (gradebook) is not affected.';
+$string['submitdelay']           = 'Wait before marking a submission that can still change (minutes)';
+$string['submitdelay_help']      = 'While the student can still change the submission, the correction waits for this time, and each new save restarts it: only the latest version is marked. A final submission ("Submit assignment" button, cut-off date passed) is marked at once, and so is a relaunch by a teacher. 0: never wait. Maximum: 60.';
 $string['flag']                  = 'Alert';
 
-$string['nosubmissiontext']      = '(No submission text found)';
 $string['imagesubmission'] = '(The response is in the attached images)';
 $string['pdfgeneratorbadge'] = 'Generation tool detected';
 $string['pdfgeneratornotice'] = 'Generation tool reported in the PDF metadata: {$a}. The AI grade proposal is capped at the “Maîtrise fragile” level.';
 $string['pdfgradecapped'] = 'The AI grade proposal was capped at the “Maîtrise fragile” level because of the generation tool reported in the PDF metadata.';
 $string['unreadablepdf'] = 'PDF reading was incomplete. Automatic grading was stopped. File(s): {$a}.';
+$string['nothingread']           = 'Nothing could be read in this submission: empty file, too large, or unsupported format ({$a}). The work is not graded. Open it and grade it yourself, or ask the student for a PDF.';
+$string['nothingsubmitted']      = 'This submission has no readable text or file. The work is not graded: open it and grade it yourself.';
+$string['unreadbadge']           = 'Unread files';
+$string['unreadnotice']          = 'The AI did not read part of the submission: {$a}. It was told so, but open these files before you rely on its grade.';
+$string['unreadpictures']        = '{$a->file}: {$a->count} picture(s) of the document';
+$string['unreadmore']            = '{$a->file}: {$a->count} more file(s)';
+$string['teamnotice']            = 'Group submission: the AI marked this work once, and every member gets the same feedback and the same grade. You can change the grade of one student: it will be kept.';
 $string['noconfiguration']       = 'AI Feedback is not configured for this assignment.';
 $string['generationerror']       = 'Error calling the AI. Check the service connection (URL, key, model).';
 $string['apicalldetail']         = 'AI call failed: {$a}';
 $string['generationsuccess']     = 'AI feedback generated successfully.';
 $string['generationpending']     = 'AI feedback generation in progress…';
+$string['waiting_student']       = 'Your submission is saved. It will be marked in a few minutes. If you change it before then, the latest version will be marked.';
+$string['waiting_teacher']       = 'The correction will start around {$a}: the student can still change the submission, and only the latest version will be marked. To start now, use "Retry" on the management page.';
 $string['generationfailed']      = 'Generation failed';
 $string['queued']                = 'Feedback added to the generation queue.';
 $string['queuedcount']           = '{$a} generation(s) added to the queue.';
@@ -147,6 +176,7 @@ $string['lastupdate']            = 'Last update';
 $string['actions']               = 'Actions';
 $string['retry']                 = 'Retry';
 $string['statuspending']         = 'In progress';
+$string['statuswaiting']         = 'Waiting for the final version';
 $string['statusgenerated']       = 'Generated';
 $string['statusfailed']          = 'Failed';
 $string['nofbrow']               = 'No row';
@@ -154,6 +184,7 @@ $string['nosubmissions']         = 'No submitted submissions for this assignment
 $string['failuresall']           = 'See the failed AI corrections in all my courses';
 $string['requeuefailed']         = 'Retry failed';
 $string['requeueall']            = 'Regenerate all';
+$string['requeue_desc']          = 'A grade or a rubric that you saved is never replaced: the new correction is then only proposed to you.';
 $string['requeuemissing']        = 'Generate for submissions without feedback';
 $string['countgenerated']        = '{$a} generated';
 $string['countpending']          = '{$a} in progress';
@@ -162,7 +193,7 @@ $string['countfailed']           = '{$a} failed';
 // === Course VM check (2.3.0, local_proxmoxvm) ===
 $string['task_collectvm']        = 'Inspect the course VM of a submission (AI feedback)';
 $string['vmcheck']               = 'Check the student\'s course VM';
-$string['vmcheck_help']          = 'Requires the Proxmox VM plugin (local_proxmoxvm) and lab verification enabled in the course. At each submission, the student\'s course VM is inspected through its guest agent: commands actually typed (with their time), sudo, packages, logins, services, modified files, plus the state checks below, run as root in the VM. A stopped VM is started for that, without being opened to the student. The AI compares the report with this evidence: a step of the report that the VM does not confirm is not proven and weighs on the grade. The evidence is frozen at submission and reused when the correction is run again; "Check the VM again" on the management page takes a new one. Students are told on the assignment page.';
+$string['vmcheck_help']          = 'Requires the Proxmox VM plugin (local_proxmoxvm) and lab verification enabled in the course. At each submission, the student\'s course VM is inspected through its guest agent: commands actually typed (with their time), sudo, packages, logins, services, modified files, plus the state checks below, run as root in the VM. A stopped VM is started for that, without being opened to the student. The AI compares the report with this evidence: a step of the report that the VM does not confirm is not proven and weighs on the grade. The evidence is frozen at submission and reused when the correction is run again; "Check the VM again" on the management page takes a new one. Group submission: the VM inspected is that of the student who submitted the work. Students are told on the assignment page.';
 $string['vmcheck_courseoff']     = 'Lab verification is not enabled in this course (Proxmox VM plugin, course VMs page): the VM will not be inspected and the AI grades the report alone.';
 $string['vmwindow']              = 'Activity read (hours before the submission)';
 $string['vmwindow_help']         = 'Commands and events of the VM read before the submission. 0: since the assignment opened ("Allow submissions from"), or 7 days without that date. The course VM serves several labs in a row: keep the window to the lab.';
@@ -200,7 +231,7 @@ Other ideas: nft list ruleset, iptables -S, fail2ban-client status sshd, stat -c
 $string['vmexpected']            = 'Commands expected in the VM history';
 $string['vmexpected_help']       = 'One per line: a command fragment (e.g. "ufw enable"), or re:regex. The AI and the teacher panel tell which ones are found in the history of the VM.';
 $string['vmscript']              = 'Analysis script run in the VM';
-$string['vmscript_help']         = 'Bash script run as root in the VM at each inspection, before the checks above: 60 s and 12,000 bytes at most, 32 KB of output read. Use it for finer analyses than a single command (loops, conditions, several files). Available functions:
+$string['vmscript_help']         = 'Bash script run as root in the VM at each inspection, before the checks above: 60 s and 12,000 bytes at most, 32 KB of output read. Use it for finer analyses than a single command (loops, conditions, several files). Students are root in their VM and can read this script: keep the expected values in the checks above ("attendu:"), which stay in Moodle. Available functions:
 <ul>
 <li><code>ok "label" ["detail"]</code>: passed point;</li>
 <li><code>ko "label" ["detail"]</code>: failed point;</li>
@@ -236,6 +267,7 @@ $string['vmstatus_stopped']      = 'VM stopped';
 $string['vmstatus_noagent']      = 'The VM guest agent does not answer';
 $string['vmstatus_error']        = 'VM inspection error';
 $string['vmstatus_timeout']      = 'VM inspection not finished in time';
+$string['vmstatus_reset']        = 'VM reset: the student\'s work is no longer in it';
 $string['vmstatus_unavailable']  = 'Proxmox VM plugin missing';
 $string['vmstatus_notcollected'] = 'VM not inspected for this submission';
 $string['vmverdict_concordant']  = 'Consistent with the VM';
@@ -276,6 +308,7 @@ $string['vmflag_history_devnull']   = 'Shell history sent to /dev/null for';
 $string['vmflag_history_disabled']  = 'Shell history switched off in';
 $string['vmflag_files_truncated']   = 'Modified files list truncated';
 $string['vmflag_output_truncated']  = 'Inspection output truncated';
+$string['vmflag_vm_restored']       = 'VM reset or created again: nothing is known before';
 $string['vmmatch_exact']         = 'found';
 $string['vmmatch_similar']       = 'similar command found';
 $string['vmmatch_untimed']       = 'only in the untimed history';

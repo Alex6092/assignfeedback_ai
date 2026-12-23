@@ -173,5 +173,34 @@ function xmldb_assignfeedback_ai_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122401, 'assignfeedback', 'ai');
     }
 
+    // 2026122700 : numéro de version d'une copie, remises de groupe, fichiers non lus,
+    // attente d'une remise définitive, commentaire lisible après la date de remise.
+    // Une demande déjà en file ne porte pas de numéro : elle vaut pour le numéro 0,
+    // donc tant que la copie n'est ni remise ni relancée.
+    if ($oldversion < 2026122700) {
+        $table = new xmldb_table('assignfeedback_ai_grade');
+        $fields = array(
+            new xmldb_field('unreadfiles', XMLDB_TYPE_TEXT, null, null, null, null, null, 'pdfgenerators'),
+            new xmldb_field('revision', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'error_message'),
+            new xmldb_field('leadrow', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'revision'),
+            new xmldb_field('notbefore', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'leadrow'),
+        );
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $index = new xmldb_index('leadrow', XMLDB_INDEX_NOTUNIQUE, array('leadrow'));
+        if (!$dbman->index_exists($table, $index)) {
+            $dbman->add_index($table, $index);
+        }
+        $table = new xmldb_table('assignfeedback_ai');
+        $field = new xmldb_field('commentafterdue', XMLDB_TYPE_INTEGER, '1', null, XMLDB_NOTNULL, null, '0', 'agentharmony');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122700, 'assignfeedback', 'ai');
+    }
+
     return true;
 }

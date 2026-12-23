@@ -43,6 +43,22 @@ class observer {
         $userid   = !empty($event->relateduserid) ? (int)$event->relateduserid : (int)$event->userid;
         $assignid = (int)$assign->get_instance()->id;
 
+        // Remise de groupe : l'événement ne nomme jamais le propriétaire. C'est
+        // le groupe, et la correction commence quand la remise du groupe est
+        // validée (tous ses membres ont pu devoir la confirmer).
+        $members = array();
+        if (!empty($assign->get_instance()->teamsubmission)) {
+            $submission = $DB->get_record('assign_submission', array('id' => (int)$event->objectid));
+            if (!$submission || $submission->status !== ASSIGN_SUBMISSION_STATUS_SUBMITTED) {
+                return;
+            }
+            $members = array_column($assign->get_submission_group_members((int)$submission->groupid, true, true), 'id');
+            if ($members && !in_array($userid, array_map('intval', $members), true)) {
+                $userid = (int)reset($members); // Envoyée par un enseignant.
+            }
+            $userid = $members ? $userid : 0;
+        }
+
         if ($userid <= 0 || $assignid <= 0) {
             return;
         }
@@ -54,7 +70,32 @@ class observer {
         }
 
         // Nouvelle remise : la VM de cours est réinspectée (état au moment du rendu).
-        \assign_feedback_ai::enqueue_for_grade($assignid, $userid, (int)$grade->id, false, true);
+        // Encore modifiable, elle attend un peu : chaque enregistrement remplace la
+        // demande précédente, et seule la dernière version est corrigée.
+        $delay = self::is_editable($assign, $members ?: array($userid)) ? \assign_feedback_ai::submission_delay() : 0;
+        \assign_feedback_ai::enqueue_for_grade($assignid, $userid, (int)$grade->id, false, true, $delay);
+    }
+
+    /**
+     * L'un de ces élèves peut-il encore modifier la remise ?
+     *
+     * @param \assign $assign  instance propre à cet appel : ses dates sont modifiées
+     * @param int[]   $userids élève, ou membres du groupe
+     */
+    private static function is_editable(\assign $assign, array $userids): bool {
+        $default = $assign->get_default_instance();
+        foreach ($userids as $userid) {
+            // submissions_open() lit les dates de l'utilisateur connecté, qui peut être
+            // un enseignant, ou le cron qui ramasse les brouillons.
+            $own = $assign->override_exists((int)$userid);
+            foreach (array('allowsubmissionsfromdate', 'cutoffdate') as $date) {
+                $assign->get_instance()->$date = $own->$date ?? $default->$date;
+            }
+            if ($assign->submissions_open((int)$userid)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -162,31 +203,17 @@ class observer {
             'model',  'model_override',
             'apikey', 'apikey_override',
             'vision_enabled', 'vision_enabled_override',
+            'autograde', 'commentafterdue',
+            'agentmode', 'agentharmony', 'agentnotes',                  // Avec local_projectreview.
+            'vmcheck', 'vmwindow', 'vmchecks', 'vmexpected', 'vmscript', // Avec local_proxmoxvm.
         );
+        // Un champ n'est transmis que s'il a été posté. Le navigateur n'envoie
+        // pas ceux que le formulaire a masqués ou grisés : save_settings() garde
+        // alors la valeur enregistrée. Les remplir avec '' l'effacerait.
         foreach ($fields as $f) {
-            $key = 'assignfeedback_ai_' . $f;
-            $formdata->{$key} = isset($_POST[$key]) ? $_POST[$key] : '';
-        }
-
-        // Report automatique de la note : transmis SEULEMENT s'il a été posté.
-        // Absent, save_settings() garde la valeur enregistrée (ou le défaut
-        // « automatique ») ; le remplir avec '' reviendrait à le décocher.
-        if (isset($_POST['assignfeedback_ai_autograde'])) {
-            $formdata->assignfeedback_ai_autograde = $_POST['assignfeedback_ai_autograde'];
-        }
-        // Agent : même règle (champs absents sans local_projectreview).
-        foreach (array('agentmode', 'agentharmony', 'agentnotes') as $f) {
             $key = 'assignfeedback_ai_' . $f;
             if (isset($_POST[$key])) {
                 $formdata->{$key} = $_POST[$key];
-            }
-        }
-        // Vérification VM : même règle (champs absents sans local_proxmoxvm,
-        // ou quand le cours ne l'autorise pas).
-        if (isset($_POST['assignfeedback_ai_vmcheck'])) {
-            foreach (array('vmcheck', 'vmwindow', 'vmchecks', 'vmexpected', 'vmscript') as $f) {
-                $key = 'assignfeedback_ai_' . $f;
-                $formdata->{$key} = isset($_POST[$key]) ? $_POST[$key] : '';
             }
         }
         return $formdata;

@@ -30,12 +30,28 @@ $string['autograde_help']       = 'Coché : l\'IA évalue la remise et sa note e
 
 Décoché : l\'IA évalue toujours la remise et rédige son feedback, mais c\'est vous qui saisissez la note. La note proposée par l\'IA vous est affichée dans l\'interface de notation, sans être reportée. L\'élève voit le feedback (points forts, points à améliorer, commentaire), mais ni le niveau ni le score proposés par l\'IA : c\'est votre note qui fait foi.
 
-Si le devoir est noté avec une grille d\'évaluation (Notation avancée), l\'IA remplit la grille : un niveau et une remarque par critère. Coché, cette grille fait la note. Décoché, elle est pré-remplie et c\'est à vous de l\'enregistrer. Une grille que vous avez remplie n\'est jamais remplacée.
+Si le devoir est noté avec une grille d\'évaluation (Notation avancée), l\'IA remplit la grille : un niveau et une remarque par critère. Coché, cette grille fait la note. Décoché, elle est pré-remplie et c\'est à vous de l\'enregistrer.
+
+Une note ou une grille que vous avez enregistrée n\'est jamais remplacée : la correction suivante vous est seulement proposée. La note est aussi seulement proposée quand la copie contient un texte qui cherche à influencer la correction ; l\'élève ne voit alors rien avant votre validation.
 
 Le report EFE ne dépend pas de ce réglage : il se fait dès qu\'une note est attribuée, par l\'IA ou par vous.';
 $string['autograde_proposed']   = 'Note proposée par l\'IA : {$a}. Elle n\'est pas reportée automatiquement : saisissez la note vous-même.';
+$string['autograde_kept']       = 'Note proposée par l\'IA : {$a}, à titre indicatif. Pour que l\'IA note elle-même cette copie, effacez d\'abord votre note, puis relancez la correction.';
 $string['autograde_off']        = 'La note n\'est pas reportée automatiquement pour ce devoir : saisissez-la vous-même.';
 $string['autograde_off_badge']  = 'note à saisir';
+$string['commentafterdue']      = 'Commentaire de l\'IA visible seulement après la date de remise';
+$string['commentafterdue_help'] = 'Décoché : l\'élève lit le commentaire de l\'IA dès que sa copie est corrigée.
+
+Coché : la note est attribuée et affichée comme d\'habitude, mais l\'élève ne lit le commentaire (points forts, points à améliorer, niveau, compétences) qu\'une fois la date de remise passée. D\'ici là, un message lui donne cette date. C\'est utile s\'il peut encore modifier sa remise, ou si d\'autres élèves n\'ont pas encore rendu.
+
+La date retenue est la plus tardive entre la date de remise du devoir et celle de l\'élève (dérogation ou prolongation). Sans date de remise, cette option n\'a aucun effet.
+
+Deux textes partent avec la note et ne sont donc pas retenus :
+
+* les niveaux et les remarques de la grille d\'évaluation, que Moodle affiche lui-même. Pour cacher les remarques, décochez leur affichage aux élèves dans les options de la grille ;
+* le commentaire reporté vers EFE. Pour le retarder, cochez aussi « Reporter vers EFE seulement après la date de rendu ».';
+$string['commentlater']         = 'Le commentaire de votre travail sera visible après la date de remise, à partir du : {$a}.';
+$string['commentlater_teacher'] = 'L\'élève voit sa note, mais ne lira ce commentaire qu\'après la date de remise, à partir du : {$a}.';
 $string['verdict_by_teacher']   = 'Note attribuée par ton enseignant';
 
 // === Grille d'évaluation Moodle remplie par l'IA (2.4.0) ===
@@ -44,7 +60,9 @@ $string['gridlevel']            = 'Niveau proposé';
 $string['grid_badge']           = 'grille à valider';
 $string['grid_prefilled']       = 'L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille ni la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
 $string['grid_held']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
-$string['grid_held_flag']       = 'Le travail contient un texte qui cherche à influencer la correction (voir le signalement) : la note n\'est pas appliquée. L\'agent a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit rien. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
+$string['grid_held_flag']       = 'Le travail contient un texte qui cherche à influencer la correction (voir le signalement) : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit rien. Moodle peut afficher que la définition de la grille a changé : n\'en tenez pas compte.';
+$string['grid_held_source']     = 'Le dépôt lu n\'est peut-être pas celui de l\'élève (voir le dossier de l\'agent) : la note n\'est pas appliquée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Relisez-la, corrigez-la si besoin, puis enregistrez pour attribuer la note.';
+$string['grid_held_teacher']    = 'Vous avez déjà noté cette copie sans remplir la grille : votre note est conservée. L\'IA a pré-rempli la grille d\'évaluation : {$a}. Enregistrez-la seulement si elle doit remplacer votre note.';
 $string['grid_kept']            = 'Vous avez déjà rempli la grille de cette copie : elle est conservée. Voici ce que l\'IA propose, à titre indicatif.';
 $string['grid_validated']       = 'La grille a été enregistrée par un enseignant. Voici ce que l\'IA avait proposé : {$a}.';
 
@@ -74,6 +92,7 @@ $string['agent_awaiting']       = 'Votre travail est en cours de correction par 
 $string['agent_unsure']         = 'L\'agent n\'a pas pu juger {$a} point(s) faute de preuve : voyez son dossier avant de noter.';
 $string['agent_flag']           = 'Le travail contient un texte qui cherche à influencer la correction : la note n\'est pas appliquée. Voyez le signalement.';
 $string['agent_pdf']            = 'Un PDF remis provient d\'un générateur reconnu : la note n\'est pas appliquée.';
+$string['agent_source']         = 'Le dépôt lu n\'est peut-être pas celui de l\'élève : la note n\'est pas appliquée. Voyez le dossier de l\'agent.';
 $string['agent_teacher']        = 'Vous avez déjà noté cette copie : votre note est conservée.';
 $string['agent_arbitrated']     = 'Les deux avis de l\'agent différaient sur {$a} critère(s). Il a tranché : relisez-les en priorité dans son dossier.';
 $string['grid_incomplete']      = 'L\'agent a pré-rempli la grille d\'évaluation, sauf les critères qu\'il n\'a pas pu juger faute de preuve. Complétez-les, relisez le reste, puis enregistrez pour attribuer la note. D\'ici là, l\'élève ne voit ni la grille, ni le commentaire, ni la note.';
@@ -116,19 +135,29 @@ $string['commentary']            = 'Commentaire';
 $string['score']                 = 'Score';
 $string['showscore']             = 'Afficher le score /100 aux étudiants';
 $string['showscore_help']        = 'Si désactivé (défaut), les étudiants ne voient que le niveau de maîtrise et le feedback, sans le score chiffré ni la barre de progression. Les enseignants voient toujours le score. Évite que les étudiants cherchent à « faire 100/100 » alors que la maîtrise est déjà acquise. La note Moodle (carnet) n\'est pas concernée.';
+$string['submitdelay']           = 'Attente avant de corriger une remise encore modifiable (minutes)';
+$string['submitdelay_help']      = 'Quand l\'élève peut encore modifier sa remise, la correction attend ce délai, et chaque nouvel enregistrement le fait repartir : seule la dernière version est corrigée. Une remise envoyée définitivement (bouton « Envoyer le devoir », date limite passée) est corrigée tout de suite, comme une relance par un enseignant. 0 : ne jamais attendre. Maximum : 60.';
 $string['flag']                  = 'Signalement';
 
-$string['nosubmissiontext']      = '(Aucun texte de soumission trouvé)';
 $string['imagesubmission'] = '(Réponse fournie dans les images jointes)';
 $string['pdfgeneratorbadge'] = 'Outil de génération détecté';
 $string['pdfgeneratornotice'] = 'Outil de génération indiqué dans les métadonnées du PDF : {$a}. La note proposée par la correction IA est plafonnée à « Maîtrise fragile ».';
 $string['pdfgradecapped'] = 'La note proposée par la correction IA a été plafonnée à « Maîtrise fragile » en raison de l’outil de génération indiqué dans les métadonnées du PDF.';
 $string['unreadablepdf'] = 'Lecture PDF incomplète. La correction automatique est suspendue. Fichier(s) : {$a}.';
+$string['nothingread']           = 'Rien n\'a pu être lu dans cette remise : fichier vide, trop gros ou d\'un format non pris en charge ({$a}). La copie n\'est pas notée. Ouvrez-la et notez-la vous-même, ou demandez un PDF à l\'élève.';
+$string['nothingsubmitted']      = 'Cette remise ne contient ni texte ni fichier lisible. La copie n\'est pas notée : ouvrez-la et notez-la vous-même.';
+$string['unreadbadge']           = 'Fichiers non lus';
+$string['unreadnotice']          = 'L\'IA n\'a pas lu une partie de la remise : {$a}. Elle en a été prévenue, mais ouvrez ces fichiers avant de vous fier à sa note.';
+$string['unreadpictures']        = '{$a->file} : {$a->count} image(s) du document';
+$string['unreadmore']            = '{$a->file} : {$a->count} autre(s) fichier(s)';
+$string['teamnotice']            = 'Remise de groupe : l\'IA a corrigé ce travail une seule fois, et chaque membre reçoit le même commentaire et la même note. Vous pouvez modifier la note d\'un seul élève : elle sera conservée.';
 $string['noconfiguration']       = 'La Correction IA n\'est pas configurée pour ce devoir.';
 $string['generationerror']       = 'Erreur lors de l\'appel à l\'IA. Vérifiez la connexion au service (URL, clé, modèle).';
 $string['apicalldetail']         = 'Échec de l\'appel à l\'IA : {$a}';
 $string['generationsuccess']     = 'Feedback IA généré avec succès.';
 $string['generationpending']     = 'Génération du feedback IA en cours…';
+$string['waiting_student']       = 'Votre remise est enregistrée. Elle sera corrigée dans quelques minutes. Si vous la modifiez d\'ici là, c\'est la dernière version qui sera corrigée.';
+$string['waiting_teacher']       = 'La correction commencera vers {$a} : l\'élève peut encore modifier sa remise, et seule la dernière version sera corrigée. Pour ne pas attendre, utilisez « Relancer » dans la page de gestion.';
 $string['generationfailed']      = 'Échec de la génération';
 $string['queued']                = 'Feedback ajouté à la file de génération.';
 $string['queuedcount']           = '{$a} génération(s) ajoutée(s) à la file.';
@@ -147,12 +176,14 @@ $string['lastupdate']            = 'Dernière mise à jour';
 $string['actions']               = 'Actions';
 $string['retry']                 = 'Relancer';
 $string['statuspending']         = 'En cours';
+$string['statuswaiting']         = 'Attend la version définitive';
 $string['statusgenerated']       = 'Généré';
 $string['statusfailed']          = 'Échec';
 $string['nofbrow']               = 'Aucune ligne';
 $string['nosubmissions']         = 'Aucune soumission validée pour ce devoir.';
 $string['requeuefailed']         = 'Relancer les échecs';
 $string['requeueall']            = 'Tout regénérer';
+$string['requeue_desc']          = 'Une note ou une grille que vous avez enregistrée n\'est jamais remplacée : la nouvelle correction vous est alors seulement proposée.';
 $string['failuresall']           = 'Voir les corrections IA en échec de tous mes cours';
 $string['requeuemissing']        = 'Générer pour les soumissions sans feedback';
 $string['countgenerated']        = '{$a} généré(s)';
@@ -162,7 +193,7 @@ $string['countfailed']           = '{$a} échec(s)';
 // === Vérification de la VM de cours (2.3.0, local_proxmoxvm) ===
 $string['task_collectvm']        = 'Inspecter la VM de cours d\'une remise (Correction IA)';
 $string['vmcheck']               = 'Vérifier la VM de cours de l\'élève';
-$string['vmcheck_help']          = 'Nécessite le plugin VM Proxmox (local_proxmoxvm) et la vérification des TP activée dans le cours. À chaque remise, la VM de cours de l\'élève est inspectée par son agent invité : commandes réellement tapées (avec leur heure), sudo, paquets, connexions, services, fichiers modifiés, et les vérifications d\'état ci-dessous, exécutées en root dans la VM. Une VM éteinte est démarrée pour cela, sans être ouverte à l\'élève. L\'IA confronte le rapport à cette preuve : une étape du rapport que la VM ne confirme pas n\'est pas prouvée et pèse sur la note. La preuve est figée à la remise et réutilisée quand la correction est relancée ; « Revérifier la VM » sur la page de gestion en prend une nouvelle. Les élèves en sont avertis sur la page du devoir.';
+$string['vmcheck_help']          = 'Nécessite le plugin VM Proxmox (local_proxmoxvm) et la vérification des TP activée dans le cours. À chaque remise, la VM de cours de l\'élève est inspectée par son agent invité : commandes réellement tapées (avec leur heure), sudo, paquets, connexions, services, fichiers modifiés, et les vérifications d\'état ci-dessous, exécutées en root dans la VM. Une VM éteinte est démarrée pour cela, sans être ouverte à l\'élève. L\'IA confronte le rapport à cette preuve : une étape du rapport que la VM ne confirme pas n\'est pas prouvée et pèse sur la note. La preuve est figée à la remise et réutilisée quand la correction est relancée ; « Revérifier la VM » sur la page de gestion en prend une nouvelle. Remise de groupe : la VM inspectée est celle de l\'élève qui a remis le travail. Les élèves en sont avertis sur la page du devoir.';
 $string['vmcheck_courseoff']     = 'La vérification des TP n\'est pas activée dans ce cours (plugin VM Proxmox, page des VM de cours) : la VM ne sera pas inspectée et l\'IA corrige sur le rapport seul.';
 $string['vmwindow']              = 'Activité lue (heures avant la remise)';
 $string['vmwindow_help']         = 'Commandes et événements de la VM lus avant la remise. 0 : depuis l\'ouverture du devoir (« Autoriser la remise dès le »), ou 7 jours sans cette date. La VM de cours sert à plusieurs TP successifs : limitez la période au TP.';
@@ -200,7 +231,7 @@ Autres idées : nft list ruleset, iptables -S, fail2ban-client status sshd, stat
 $string['vmexpected']            = 'Commandes attendues dans l\'historique de la VM';
 $string['vmexpected_help']       = 'Une par ligne : un fragment de commande (ex. « ufw enable »), ou re:regex. L\'IA et le panneau enseignant indiquent celles qui sont retrouvées dans l\'historique de la VM.';
 $string['vmscript']              = 'Script d\'analyse exécuté dans la VM';
-$string['vmscript_help']         = 'Script bash exécuté en root dans la VM à chaque inspection, avant les vérifications ci-dessus : 60 s et 12 000 octets au plus, 32 Ko de sortie lus. Il sert aux analyses plus fines qu\'une commande seule (boucles, conditions, plusieurs fichiers). Fonctions disponibles :
+$string['vmscript_help']         = 'Script bash exécuté en root dans la VM à chaque inspection, avant les vérifications ci-dessus : 60 s et 12 000 octets au plus, 32 Ko de sortie lus. Il sert aux analyses plus fines qu\'une commande seule (boucles, conditions, plusieurs fichiers). L\'élève, root dans sa VM, peut lire ce script : gardez les valeurs attendues dans les vérifications ci-dessus (« attendu: »), qui restent dans Moodle. Fonctions disponibles :
 <ul>
 <li><code>ok "libellé" ["détail"]</code> : point réussi ;</li>
 <li><code>ko "libellé" ["détail"]</code> : point échoué ;</li>
@@ -236,6 +267,7 @@ $string['vmstatus_stopped']      = 'VM éteinte';
 $string['vmstatus_noagent']      = 'L\'agent invité de la VM ne répond pas';
 $string['vmstatus_error']        = 'Erreur pendant l\'inspection de la VM';
 $string['vmstatus_timeout']      = 'Inspection de la VM non terminée à temps';
+$string['vmstatus_reset']        = 'VM réinitialisée : le travail de l\'élève n\'y est plus';
 $string['vmstatus_unavailable']  = 'Plugin VM Proxmox absent';
 $string['vmstatus_notcollected'] = 'VM non inspectée pour cette remise';
 $string['vmverdict_concordant']  = 'Conforme à la VM';
@@ -276,6 +308,7 @@ $string['vmflag_history_devnull']   = 'Historique du shell envoyé vers /dev/nul
 $string['vmflag_history_disabled']  = 'Historique du shell désactivé dans';
 $string['vmflag_files_truncated']   = 'Liste des fichiers modifiés tronquée';
 $string['vmflag_output_truncated']  = 'Sortie de l\'inspection tronquée';
+$string['vmflag_vm_restored']       = 'VM réinitialisée ou recréée : rien n\'est connu avant le';
 $string['vmmatch_exact']         = 'retrouvée';
 $string['vmmatch_similar']       = 'commande proche retrouvée';
 $string['vmmatch_untimed']       = 'seulement dans l\'historique non horodaté';

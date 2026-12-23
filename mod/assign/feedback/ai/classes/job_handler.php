@@ -25,13 +25,53 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
      *
      * @param int  $rowid
      * @param bool $restart remplacer une correction en cours (copie modifiée, relance)
+     * @param int  $delay   secondes d'attente avant de commencer
      */
-    public static function enqueue($rowid, $restart = false) {
-        $payload = (object)array('rowid' => (int)$rowid);
+    public static function enqueue($rowid, $restart = false, $delay = 0) {
+        global $DB;
+        self::load_plugin_class();
+        $fb = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => (int)$rowid), 'id, revision');
+        if (!$fb) {
+            return;
+        }
         if ($restart) {
-            \local_aifeedback\jobs::restart('assignfeedback_ai', $payload);
+            self::cancel_previous($fb);
+            \local_aifeedback\jobs::restart('assignfeedback_ai', self::payload($fb), (int)$delay);
         } else {
-            \local_aifeedback\jobs::enqueue('assignfeedback_ai', $payload);
+            \local_aifeedback\jobs::enqueue('assignfeedback_ai', self::payload($fb), (int)$delay);
+        }
+    }
+
+    /**
+     * Demande de correction d'une ligne, pour la version actuelle de la copie.
+     * Sans numéro : version 0, celle d'une copie jamais remise ni relancée
+     * depuis que ce numéro existe.
+     *
+     * @param \stdClass $fb ligne {assignfeedback_ai_grade}
+     */
+    private static function payload(\stdClass $fb): \stdClass {
+        return (object)(array('rowid' => (int)$fb->id)
+            + ((int)$fb->revision > 0 ? array('revision' => (int)$fb->revision) : array()));
+    }
+
+    /** La demande porte-t-elle sur la version actuelle de la copie ? */
+    private static function is_current(\stdClass $fb, \stdClass $payload): bool {
+        return (int)($payload->revision ?? 0) === (int)$fb->revision;
+    }
+
+    /**
+     * La demande pour la version précédente a un autre numéro, donc jobs::restart()
+     * ne la connaît pas : si elle attend encore au load balancer, elle est
+     * annulée ici. Déjà commencée, son résultat sera ignoré (is_current).
+     */
+    private static function cancel_previous(\stdClass $fb) {
+        if ((int)$fb->revision < 1) {
+            return;
+        }
+        $old = \local_aifeedback\jobs::active_job('assignfeedback_ai',
+            self::payload((object)array('id' => $fb->id, 'revision' => (int)$fb->revision - 1)));
+        if ($old !== null && $old->status === 'submitted' && (string)$old->lbjobid !== '') {
+            \local_aifeedback\lb\client::cancel_if_queued((string)$old->lbjobid);
         }
     }
 
@@ -58,35 +98,72 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
             return null;
         }
         $fb    = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => $rowid));
-        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING) {
+        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING || !self::is_current($fb, $payload)) {
             return null;
         }
-        $fb->attempts      = (int)$fb->attempts + 1;
-        $fb->error_message = (string)$error;
-        $fb->timemodified  = time();
-        $fb->status        = ($permanent || (int)$fb->attempts >= self::MAX_ATTEMPTS)
-            ? \assign_feedback_ai::STATUS_FAILED
-            : \assign_feedback_ai::STATUS_PENDING;
-        $DB->update_record(\assign_feedback_ai::TABLE_GRADE, $fb);
-
-        return ($fb->status === \assign_feedback_ai::STATUS_PENDING) ? self::RETRY_DELAY : null;
+        $attempts = (int)$fb->attempts + 1;
+        $failed   = $permanent || $attempts >= self::MAX_ATTEMPTS;
+        $DB->execute('UPDATE {assignfeedback_ai_grade}
+                         SET attempts = ?, error_message = ?, timemodified = ?, status = ?
+                       WHERE id = ? AND revision = ?',
+            array($attempts, (string)$error, time(),
+                $failed ? \assign_feedback_ai::STATUS_FAILED : \assign_feedback_ai::STATUS_PENDING,
+                $rowid, (int)$fb->revision));
+        if ($failed) {
+            \assign_feedback_ai::fail_members($rowid, $error);
+            return null;
+        }
+        return self::RETRY_DELAY;
     }
 
     public function pending_payloads(int $before): array {
         global $DB;
         self::load_plugin_class();
 
-        $ids = $DB->get_fieldset_select(\assign_feedback_ai::TABLE_GRADE, 'id',
-            'status = ? AND timemodified < ?', array(\assign_feedback_ai::STATUS_PENDING, $before));
+        self::settle_members($before);
+        $rows = $DB->get_recordset_select(\assign_feedback_ai::TABLE_GRADE,
+            'status = ? AND timemodified < ? AND notbefore < ? AND leadrow = 0',
+            array(\assign_feedback_ai::STATUS_PENDING, $before, $before),
+            'timemodified', 'id, revision');
         $out = array();
-        foreach (array_slice($ids, 0, 50) as $id) {
-            if (self::agent_owns((int)$id)
-                    || (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback((int)$id))) {
+        foreach ($rows as $fb) {
+            if (self::agent_owns((int)$fb->id)
+                    || (class_exists('\\local_notebook\\grading') && \local_notebook\grading::owns_feedback((int)$fb->id))) {
                 continue;
             }
-            $out[] = (object)array('rowid' => (int)$id);
+            $out[] = self::payload($fb);
+            if (count($out) >= 50) {
+                break;
+            }
         }
+        $rows->close();
         return $out;
+    }
+
+    /**
+     * Remises de groupe : copies qui attendent une correction déjà terminée.
+     * L'échec de l'agent n'est connu que de la ligne qui porte la correction ;
+     * les autres cas viennent d'un arrêt du serveur ou d'une copie supprimée.
+     */
+    private static function settle_members(int $before) {
+        global $DB;
+        $rows = $DB->get_records_sql('SELECT m.*, l.status AS leadstatus, l.error_message AS leaderror
+                FROM {assignfeedback_ai_grade} m LEFT JOIN {assignfeedback_ai_grade} l ON l.id = m.leadrow
+               WHERE m.leadrow > 0 AND m.status = ? AND (l.id IS NULL OR l.status = ? OR (l.status = ? AND l.timemodified < ?))',
+            array(\assign_feedback_ai::STATUS_PENDING, \assign_feedback_ai::STATUS_FAILED,
+                \assign_feedback_ai::STATUS_GENERATED, $before));
+        foreach ($rows as $row) {
+            if ($row->leadstatus === \assign_feedback_ai::STATUS_FAILED) {
+                \assign_feedback_ai::fail_members((int)$row->leadrow, (string)$row->leaderror);
+            } else if ($DB->get_field(\assign_feedback_ai::TABLE_GRADE, 'status', array('id' => $row->id))
+                    === \assign_feedback_ai::STATUS_PENDING && (int)$row->timemodified < $before) {
+                try {
+                    \assign_feedback_ai::requeue_row($row);
+                } catch (\Throwable $e) {
+                    debugging('assignfeedback_ai: ' . $e->getMessage(), DEBUG_DEVELOPER);
+                }
+            }
+        }
     }
 
     // === Page « Corrections IA en échec » (stuck_source) ===================
@@ -96,8 +173,10 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
         self::load_plugin_class();
 
         // Seulement la dernière remise de l'élève, dans un devoir où la
-        // correction IA est toujours active. L'inspection d'une VM de cours a
-        // ses propres délais : elle n'est pas une attente anormale.
+        // correction IA est toujours active. Remise de groupe : une ligne pour
+        // le groupe, celle qui porte la correction. L'inspection d'une VM de
+        // cours a ses propres délais, et une remise encore modifiable attend
+        // volontairement : ce ne sont pas des attentes anormales.
         $rows = $DB->get_records_sql("
             SELECT fb.id, fb.userid, fb.status, fb.error_message, fb.timemodified,
                    cm.id AS cmid, cm.course AS courseid, ag.grade, ag.grader,
@@ -109,8 +188,9 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
                    AND s.attemptnumber = ag.attemptnumber AND s.latest = 1 AND s.status = :submitted
               JOIN {course_modules} cm ON cm.instance = a.id
               JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
-             WHERE (fb.status = :failed
-                    OR (fb.status = :pending AND fb.timemodified < :before
+             WHERE fb.leadrow = 0
+               AND (fb.status = :failed
+                    OR (fb.status = :pending AND fb.timemodified < :before AND fb.notbefore < :before2
                         AND (fb.vmstatus IS NULL OR fb.vmstatus <> :collecting)))
                AND EXISTS (SELECT 1
                              FROM {assign_plugin_config} pc
@@ -122,6 +202,7 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
                 'failed'     => \assign_feedback_ai::STATUS_FAILED,
                 'pending'    => \assign_feedback_ai::STATUS_PENDING,
                 'before'     => $before,
+                'before2'    => $before,
                 'collecting' => \assign_feedback_ai::VM_COLLECTING,
             ) + ($courseid ? array('courseid' => $courseid) : array()));
 
@@ -160,7 +241,7 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
         if (!$row) {
             return false;
         }
-        \assign_feedback_ai::enqueue_for_grade((int)$row->assignment, (int)$row->userid, (int)$row->grade, true);
+        \assign_feedback_ai::requeue_row($row);
         return true;
     }
 
@@ -188,7 +269,7 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
     /**
      * Plugin de feedback du devoir de la ligne, si elle est encore à traiter.
      *
-     * @param \stdClass $payload {rowid}
+     * @param \stdClass $payload {rowid, revision}
      * @return \assign_feedback_ai|null
      */
     private function plugin_for(\stdClass $payload) {
@@ -206,8 +287,9 @@ class job_handler implements \local_aifeedback\async_handler, \local_aifeedback\
             return null;
         }
         $fb = $DB->get_record(\assign_feedback_ai::TABLE_GRADE, array('id' => $rowid));
-        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING || self::agent_owns($rowid)) {
-            return null; // ligne supprimée entre-temps, déjà traitée, ou confiée à l'agent
+        if (!$fb || $fb->status !== \assign_feedback_ai::STATUS_PENDING || !self::is_current($fb, $payload)
+                || self::agent_owns($rowid)) {
+            return null; // ligne supprimée, déjà traitée, remise à nouveau depuis, ou confiée à l'agent
         }
 
         list($course, $cm) = get_course_and_cm_from_instance($fb->assignment, 'assign');
