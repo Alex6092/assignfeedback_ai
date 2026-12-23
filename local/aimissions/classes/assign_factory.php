@@ -288,7 +288,7 @@ class assign_factory {
 
     /**
      * Le barème porte-t-il les 4 niveaux de la Correction IA ? Comparaison sans
-     * accents ni casse, comme assign_feedback_ai::apply_grade_from_result().
+     * accents ni casse, comme assign_feedback_ai::compute_grade_from_result().
      */
     public static function scale_matches_levels(string $scale): bool {
         $items = array();

@@ -3,7 +3,8 @@
  * MoodleSearch — page de recherche : des résultats, et rien d'autre.
  *
  * GET q, tab (web|news), period (any|day|week|month|year), more : l'adresse de
- * la page décrit la recherche, qu'on peut donc partager ou retrouver.
+ * la page décrit la recherche, qu'on peut donc partager ou retrouver. Ouvrir une
+ * adresse reçue remplit le formulaire ; la recherche part au clic (voir launched).
  *
  * @package local_moodlesearch
  */
@@ -11,6 +12,7 @@
 require_once(__DIR__ . '/../../config.php');
 
 use local_moodlesearch\access;
+use local_moodlesearch\launched;
 use local_moodlesearch\opnsense_bridge;
 use local_moodlesearch\output;
 use local_moodlesearch\searcher;
@@ -30,6 +32,12 @@ $period = in_array($period, searcher::PERIODS, true) ? $period : 'any';
 $params = array();
 if ($q !== '') {
     $params = array('q' => $q, 'tab' => $tab, 'period' => $period);
+}
+// Recherche lancée ici : retenue, puis affichée à son adresse sans sesskey.
+$sesskey = optional_param('sesskey', '', PARAM_RAW);
+if ($q !== '' && $sesskey !== '' && confirm_sesskey($sesskey)) {
+    launched::remember($q, $tab, $period, $more);
+    redirect(new moodle_url('/local/moodlesearch/index.php', $params + ($more ? array('more' => 1) : array())));
 }
 $PAGE->set_url(new moodle_url('/local/moodlesearch/index.php', $params));
 $PAGE->set_context(context_system::instance());
@@ -55,7 +63,12 @@ echo html_writer::div(get_string('notice_monitoring', 'local_moodlesearch'), 'mo
 
 if ($reason === access::NOKEY) {
     echo $OUTPUT->notification(output::reason_message($reason), \core\output\notification::NOTIFY_INFO);
+} else if ($q !== '' && !launched::known($q, $tab, $period, $more)) {
+    echo html_writer::div(get_string('search_confirm', 'local_moodlesearch'), 'alert alert-info moodlesearch-message');
 } else if ($q !== '') {
+    // Le moteur et le pare-feu peuvent mettre plusieurs secondes à répondre : la
+    // session est rendue pour ne pas figer les autres onglets de la personne.
+    \core\session\manager::write_close();
     echo output::tabs($q, $tab, $period);
     $res = searcher::search((int)$USER->id, $q, $tab, $period, $more);
     $blocked = $res->ok ? opnsense_bridge::blocked((int)$USER->id, array_column($res->items, 'url')) : array();

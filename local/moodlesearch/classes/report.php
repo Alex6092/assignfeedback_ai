@@ -68,8 +68,9 @@ class report {
      */
     public static function course_students(\context_course $context): array {
         $out = array();
+        $staff = get_enrolled_users($context, 'local/moodlesearch:viewreport', 0, 'u.id');
         foreach (get_enrolled_users($context, '', 0, 'u.*', 'u.lastname, u.firstname') as $user) {
-            if (!has_capability('local/moodlesearch:viewreport', $context, $user)) {
+            if (!isset($staff[$user->id]) && !is_siteadmin($user)) {
                 $out[(int)$user->id] = fullname($user);
             }
         }

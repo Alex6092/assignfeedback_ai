@@ -58,24 +58,18 @@ class access {
     /**
      * Les cohortes de l'utilisateur l'autorisent-elles ?
      * Désactivée l'emporte ; sinon activée ; sinon le réglage par défaut.
+     *
+     * Lues dans cohort_members : cohort_get_user_cohorts() laisse de côté les
+     * cohortes invisibles, que la page « accès par cohorte » permet de régler.
      */
     public static function cohort_allowed(int $userid): bool {
-        global $DB, $CFG;
-        require_once($CFG->dirroot . '/cohort/lib.php');
-
-        $cohortids = array_keys(cohort_get_user_cohorts($userid));
-        if (!empty($cohortids)) {
-            list($insql, $params) = $DB->get_in_or_equal($cohortids);
-            $states = array_map('intval', $DB->get_fieldset_select(self::TABLE, 'enabled',
-                "cohortid $insql", $params));
-            if (in_array(0, $states, true)) {
-                return false;
-            }
-            if (in_array(1, $states, true)) {
-                return true;
-            }
+        global $DB;
+        $states = array_map('intval', $DB->get_fieldset_select(self::TABLE, 'enabled',
+            'cohortid IN (SELECT cohortid FROM {cohort_members} WHERE userid = ?)', array($userid)));
+        if (in_array(0, $states, true)) {
+            return false;
         }
-        return self::default_allowed();
+        return in_array(1, $states, true) || self::default_allowed();
     }
 
     /** Accès des personnes qu'aucune cohorte réglée ne concerne. */

@@ -13,6 +13,33 @@ class group_helper {
     const MAXNAME = 254;
 
     /**
+     * Noms affichables des groupes de plusieurs projets, y compris supprimés.
+     *
+     * @param \stdClass[] $projects
+     * @return string[] id du groupe => nom
+     */
+    public static function labels(array $projects): array {
+        global $DB;
+        $ids = array_unique(array_map('intval', array_column($projects, 'groupid')));
+        $names = $DB->get_records_list('groups', 'id', $ids, '', 'id, name');
+        $out = array();
+        foreach ($ids as $id) {
+            if ($id === 0) {
+                $out[$id] = get_string('manage_nogroup', 'local_aimissions');
+            } else {
+                $out[$id] = isset($names[$id]) ? format_string($names[$id]->name)
+                    : get_string('manage_groupdeleted', 'local_aimissions');
+            }
+        }
+        return $out;
+    }
+
+    /** Nom affichable du groupe d'un projet. */
+    public static function label(\stdClass $project): string {
+        return self::labels(array($project))[(int)$project->groupid];
+    }
+
+    /**
      * Noms saisis, un par ligne : nettoyés, sans vide ni doublon.
      *
      * @param string $text

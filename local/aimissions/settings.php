@@ -39,8 +39,7 @@ if ($hassiteconfig) {
         PARAM_INT
     ));
 
-    // Code de la compétence EFE « Communiquer » (ex. C01) pour l'évaluation de
-    // la communication client. Laisser vide pour désactiver cette évaluation.
+    // Barème des devoirs générés.
     $settings->add(new admin_setting_configtext(
         'local_aimissions/scalename',
         get_string('setting_scalename', 'local_aimissions'),
@@ -49,6 +48,8 @@ if ($hassiteconfig) {
         PARAM_TEXT
     ));
 
+    // Code de la compétence EFE « Communiquer » (ex. C01) pour l'évaluation de
+    // la communication client. Laisser vide pour désactiver cette évaluation.
     $settings->add(new admin_setting_configtext(
         'local_aimissions/communication_competency',
         get_string('setting_commcomp', 'local_aimissions'),
@@ -67,13 +68,31 @@ if ($hassiteconfig) {
         PARAM_RAW
     ));
 
-    // Multiplicateur global des délais (1.0 = réaliste ; <1 compresse pour test).
+    // Limites de messages au client, par étudiant (0 = aucune).
+    $settings->add(new admin_setting_configtext(
+        'local_aimissions/maxpending',
+        get_string('setting_maxpending', 'local_aimissions'),
+        get_string('setting_maxpending_desc', 'local_aimissions'),
+        \local_aimissions\thread::DEFAULT_PENDING,
+        PARAM_INT
+    ));
+    $settings->add(new admin_setting_configtext(
+        'local_aimissions/maxperday',
+        get_string('setting_maxperday', 'local_aimissions'),
+        get_string('setting_maxperday_desc', 'local_aimissions'),
+        \local_aimissions\thread::DEFAULT_DAY,
+        PARAM_INT
+    ));
+
+    // Multiplicateur global des délais (1 = réaliste ; <1 compresse pour test).
+    // Motif plutôt que PARAM_FLOAT, qui refuse « 1.0 » ou « 0,10 » (comparés à
+    // leur forme nettoyée).
     $settings->add(new admin_setting_configtext(
         'local_aimissions/replydelayfactor',
         get_string('setting_replyfactor', 'local_aimissions'),
         get_string('setting_replyfactor_desc', 'local_aimissions'),
-        '1.0',
-        PARAM_FLOAT
+        '1',
+        '/^[0-9]+([.,][0-9]+)?$/'
     ));
 
     $ADMIN->add('localplugins', $settings);

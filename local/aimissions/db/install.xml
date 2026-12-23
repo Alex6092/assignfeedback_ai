@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/aimissions/db" VERSION="20260605" COMMENT="Schéma de local_aimissions (missions client génératives et suivies)">
+<XMLDB PATH="local/aimissions/db" VERSION="20261227" COMMENT="Schéma de local_aimissions (missions client génératives et suivies)">
   <TABLES>
 
     <TABLE NAME="local_aimissions_project" COMMENT="Le « dossier permanent » d'un groupe : une entreprise fictive persistante par groupe.">
@@ -44,7 +44,7 @@
         <FIELD NAME="pedagogicalcontext" TYPE="text"              NOTNULL="false" SEQUENCE="false" COMMENT="Contexte pédagogique donné par l'enseignant (attentes, contraintes, choix technologiques imposés)."/>
         <FIELD NAME="sourcemissionid"   TYPE="int"  LENGTH="10"  NOTNULL="true"  SEQUENCE="false" DEFAULT="0" COMMENT="Mission d'origine d'une copie ou d'une adaptation (0 = générée)."/>
         <FIELD NAME="assigncmid"        TYPE="int"  LENGTH="10"  NOTNULL="true"  SEQUENCE="false" DEFAULT="0" COMMENT="course_modules.id du devoir généré (0 tant que non créé)."/>
-        <FIELD NAME="status"            TYPE="char" LENGTH="20"  NOTNULL="true"  SEQUENCE="false" DEFAULT="draft" COMMENT="draft|published|archived."/>
+        <FIELD NAME="status"            TYPE="char" LENGTH="20"  NOTNULL="true"  SEQUENCE="false" DEFAULT="draft" COMMENT="Dernière action de l'enseignant dans « Sprints générés » : draft|published|archived. La visibilité réelle est celle du devoir."/>
         <FIELD NAME="timecreated"       TYPE="int"  LENGTH="10"  NOTNULL="true"  SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
       <KEYS>
@@ -64,8 +64,8 @@
         <FIELD NAME="userid"       TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="Étudiant qui pose la question."/>
         <FIELD NAME="question"     TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="answer"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Réponse du client IA."/>
-        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" DEFAULT="pending" COMMENT="pending|answered|failed."/>
-        <FIELD NAME="reaction"     TYPE="char" LENGTH="16" NOTNULL="false" SEQUENCE="false" COMMENT="Réaction du client sur ce message : null|warning|ended (recadrage / rupture)."/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" DEFAULT="pending" COMMENT="pending|answered|closed|failed."/>
+        <FIELD NAME="reaction"     TYPE="char" LENGTH="16" NOTNULL="false" SEQUENCE="false" COMMENT="Réaction du client à ce message : null|warning|ended (recadrage / rupture) ; warning_team|ended_team : à l'équipe, sans message désigné."/>
         <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timeanswered" TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>
@@ -132,7 +132,9 @@
         <FIELD NAME="colour"       TYPE="char" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="vert|bleu|jaune|rouge."/>
         <FIELD NAME="score"        TYPE="int"  LENGTH="4"  NOTNULL="true"  SEQUENCE="false" DEFAULT="0" COMMENT="Score 0-100 estimé."/>
         <FIELD NAME="comment"      TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Commentaire d'évaluation (IA)."/>
-        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" DEFAULT="draft" COMMENT="pending|failed|draft|sent."/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" DEFAULT="draft" COMMENT="pending|failed|draft|sent|discarded."/>
+        <FIELD NAME="edited"       TYPE="int"  LENGTH="1"  NOTNULL="true"  SEQUENCE="false" DEFAULT="0" COMMENT="1 : niveau ou commentaire corrigé par l'enseignant."/>
+        <FIELD NAME="timeevaluated" TYPE="int" LENGTH="10" NOTNULL="true"  SEQUENCE="false" DEFAULT="0" COMMENT="Lecture des messages par la dernière évaluation (0 = à refaire)."/>
         <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" DEFAULT="0"/>
         <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" DEFAULT="0"/>
       </FIELDS>

@@ -64,7 +64,7 @@ class personas {
             $max = $min;
         }
 
-        $factor = (float)get_config('local_aimissions', 'replydelayfactor');
+        $factor = (float)str_replace(',', '.', (string)get_config('local_aimissions', 'replydelayfactor'));
         if ($factor <= 0) {
             $factor = 1.0;
         }

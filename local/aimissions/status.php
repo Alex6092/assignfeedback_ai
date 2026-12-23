@@ -28,7 +28,7 @@ if ($action === 'deletejob' && $jobid > 0 && confirm_sesskey()) {
     $job = $DB->get_record('local_aimissions_job',
         array('id' => $jobid, 'courseid' => $courseid, 'userid' => $USER->id));
     if ($job && $job->status !== 'running') {
-        $DB->delete_records('local_aimissions_job', array('id' => $jobid));
+        \local_aimissions\job_handler::cancel($job);
     }
     redirect($PAGE->url);
 }

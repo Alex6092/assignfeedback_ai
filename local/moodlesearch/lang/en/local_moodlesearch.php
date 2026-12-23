@@ -22,6 +22,7 @@ $string['period_year']        = 'Past year';
 $string['tab_web']            = 'Web';
 $string['tab_news']           = 'News';
 $string['notice_monitoring']  = 'Your searches and the sites you open are recorded and can be viewed by your teachers.';
+$string['search_confirm']     = 'This search has not been sent yet: click "Search" to send it.';
 $string['noresults']          = 'No results for "{$a}".';
 $string['moreresults']        = 'More results';
 $string['badge_blocked']      = 'Blocked by the school';
@@ -63,6 +64,9 @@ $string['open_exam']        = 'An exam mode is active in your class: no site is 
 $string['open_invalid']     = 'This address cannot be opened.';
 $string['open_wildcard']    = 'This address cannot be opened.';
 $string['open_nomac']       = 'Your computer is not declared: the site cannot be opened for you. Declare your computer, then try again.';
+$string['open_taken']       = 'Your computer is already assigned to someone else or to another class: the site cannot be opened for you. Ask your teacher.';
+$string['open_toomanydevices'] = 'You have already declared the maximum number of computers: the site cannot be opened for this one. Ask your teacher to remove one.';
+$string['open_toomany']     = 'You have requested many sites within the last hour: try again later, or ask your teacher.';
 $string['open_error']       = 'Access could not be opened for now: the site may be blocked.';
 
 // Click status (report).
@@ -72,6 +76,9 @@ $string['click_pending']       = 'request pending';
 $string['click_blocked']       = 'blacklisted';
 $string['click_exam']          = 'exam mode';
 $string['click_nomac']         = 'computer not declared';
+$string['click_taken']         = 'computer assigned to someone else';
+$string['click_toomanydevices'] = 'too many declared computers';
+$string['click_toomany']       = 'too many requests';
 $string['click_error']         = 'opening failed';
 $string['click_none']          = 'no firewall';
 $string['click_waiting']       = 'in progress';
@@ -131,7 +138,7 @@ $string['setting_country_desc']         = 'Country name in English, lower case (
 $string['setting_excludedomains']       = 'Domains excluded from results';
 $string['setting_excludedomains_desc']  = 'One domain per line (150 at most), never shown: ready-made answer sites, for instance. Sites blacklisted in OPNsense are still shown, with a badge.';
 $string['setting_retentiondays']        = 'Log retention (days)';
-$string['setting_retentiondays_desc']   = 'Older searches and clicks are deleted every night. 0: kept without limit.';
+$string['setting_retentiondays_desc']   = 'Older searches and clicks are deleted every night. 0: kept without limit. The list of results shown is only kept for 7 days, long enough to open one of them.';
 $string['task_purge']                   = 'MoodleSearch: purge old searches';
 
 // Privacy.

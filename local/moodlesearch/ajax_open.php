@@ -45,6 +45,8 @@ if (access::reason((int)$USER->id, false) === access::EXAM) {
 // Une seule demande par clic (page d'attente rechargée : même réponse).
 if ($status === '') {
     \core_php_time_limit::raise(90);
+    // Le pare-feu peut être long : les autres onglets de la personne n'attendent pas.
+    \core\session\manager::write_close();
     $status = opnsense_bridge::open((int)$USER->id, (string)$click->url);
     clicks::set_status($clickid, $status);
 }

@@ -22,6 +22,7 @@ $string['period_year']        = 'Dernière année';
 $string['tab_web']            = 'Web';
 $string['tab_news']           = 'Actualités';
 $string['notice_monitoring']  = 'Tes recherches et les sites que tu ouvres sont enregistrés et consultables par tes enseignants.';
+$string['search_confirm']     = 'Cette recherche n\'est pas encore lancée : clique sur « Rechercher » pour l\'envoyer.';
 $string['noresults']          = 'Aucun résultat pour « {$a} ».';
 $string['moreresults']        = 'Plus de résultats';
 $string['badge_blocked']      = 'Bloqué par l\'établissement';
@@ -63,6 +64,9 @@ $string['open_exam']        = 'Un mode examen est en cours dans ta classe : aucu
 $string['open_invalid']     = 'Cette adresse ne peut pas être ouverte.';
 $string['open_wildcard']    = 'Cette adresse ne peut pas être ouverte.';
 $string['open_nomac']       = 'Ton poste n\'est pas déclaré : le site ne peut pas être ouvert pour toi. Déclare ton poste, puis réessaie.';
+$string['open_taken']       = 'Ton poste est déjà attribué à une autre personne ou à une autre classe : le site ne peut pas être ouvert pour toi. Vois avec ton enseignant.';
+$string['open_toomanydevices'] = 'Tu as déjà déclaré le nombre maximal de postes : le site ne peut pas être ouvert pour celui-ci. Demande à ton enseignant d\'en retirer un.';
+$string['open_toomany']     = 'Tu as demandé beaucoup de sites depuis une heure : réessaie plus tard, ou vois avec ton enseignant.';
 $string['open_error']       = 'L\'accès n\'a pas pu être ouvert pour le moment : le site sera peut-être bloqué.';
 
 // Statut des clics (rapport).
@@ -72,6 +76,9 @@ $string['click_pending']       = 'demande en attente';
 $string['click_blocked']       = 'liste noire';
 $string['click_exam']          = 'mode examen';
 $string['click_nomac']         = 'poste non déclaré';
+$string['click_taken']         = 'poste attribué à un autre';
+$string['click_toomanydevices'] = 'trop de postes déclarés';
+$string['click_toomany']       = 'trop de demandes';
 $string['click_error']         = 'échec d\'ouverture';
 $string['click_none']          = 'sans pare-feu';
 $string['click_waiting']       = 'en cours';
@@ -131,7 +138,7 @@ $string['setting_country_desc']         = 'Nom du pays en anglais et en minuscul
 $string['setting_excludedomains']       = 'Domaines exclus des résultats';
 $string['setting_excludedomains_desc']  = 'Un domaine par ligne (150 au plus), jamais proposés : sites de corrigés tout faits, par exemple. Les sites en liste noire OPNsense restent affichés, avec un badge.';
 $string['setting_retentiondays']        = 'Conservation des traces (jours)';
-$string['setting_retentiondays_desc']   = 'Recherches et clics plus anciens supprimés chaque nuit. 0 : conservés sans limite.';
+$string['setting_retentiondays_desc']   = 'Recherches et clics plus anciens supprimés chaque nuit. 0 : conservés sans limite. La liste des résultats affichés n\'est gardée que 7 jours, le temps d\'ouvrir l\'un d\'eux.';
 $string['task_purge']                   = 'MoodleSearch : purge des anciennes recherches';
 
 // Vie privée.

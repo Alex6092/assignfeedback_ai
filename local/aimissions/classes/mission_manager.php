@@ -11,6 +11,66 @@ defined('MOODLE_INTERNAL') || die();
 class mission_manager {
 
     /**
+     * Sprint en cours d'un projet : le dernier que les élèves voient, ou null.
+     *
+     * C'est la visibilité du devoir qui fait foi, pas mission.status :
+     * l'enseignant l'affiche ou le masque aussi depuis la page du cours.
+     */
+    public static function current_mission(int $projectid): ?\stdClass {
+        global $DB;
+        $rows = $DB->get_records_sql(
+            'SELECT m.*
+               FROM {local_aimissions_mission} m
+               JOIN {course_modules} cm ON cm.id = m.assigncmid
+              WHERE m.projectid = ? AND cm.visible = 1 AND cm.deletioninprogress = 0
+           ORDER BY m.sprint DESC, m.id DESC', array($projectid), 0, 1);
+        return $rows ? reset($rows) : null;
+    }
+
+    /**
+     * La mission avec le titre et la demande du devoir, que l'enseignant a pu
+     * corriger en le relisant (la mission garde le texte d'origine de l'IA).
+     */
+    public static function current_text(\stdClass $mission): \stdClass {
+        global $DB;
+        $mission = clone($mission);
+        $assign = $DB->get_record_sql(
+            "SELECT a.id, a.name, a.activity, a.activityformat
+               FROM {assign} a
+               JOIN {course_modules} cm ON cm.instance = a.id
+               JOIN {modules} md ON md.id = cm.module AND md.name = 'assign'
+              WHERE cm.id = ?", array((int)$mission->assigncmid));
+        if ($assign && trim((string)$assign->name) !== '') {
+            $mission->title = (string)$assign->name;
+        }
+        if ($assign && (int)$assign->activityformat === (int)FORMAT_HTML
+                && trim(strip_tags((string)$assign->activity)) !== '') {
+            $mission->clientrequest = (string)$assign->activity;
+        }
+        return $mission;
+    }
+
+    /**
+     * Supprime un projet : entreprise, fil, événements, évaluations et
+     * générations. Les devoirs restent dans le cours, avec leurs remises et
+     * leurs notes ; le groupe, s'il existe encore, repartira de zéro.
+     */
+    public static function delete_project(\stdClass $project): void {
+        global $DB;
+        $projectid = (int)$project->id;
+        $transaction = $DB->start_delegated_transaction();
+        foreach (job_handler::active_missions((int)$project->courseid, (int)$project->groupid) as $jobid) {
+            $DB->delete_records(job_handler::TABLE_JOB, array('id' => $jobid));
+        }
+        foreach (array(job_handler::TABLE_JOB, job_handler::TABLE_TICKET, job_handler::TABLE_EVENT,
+                job_handler::TABLE_COMMEVAL, job_handler::TABLE_MISSION) as $table) {
+            $DB->delete_records($table, array('projectid' => $projectid));
+        }
+        $DB->delete_records(job_handler::TABLE_PROJECT, array('id' => $projectid));
+        $transaction->allow_commit();
+    }
+
+    /**
      * Supprime une mission « pour de vrai » depuis l'UI :
      *   - si le devoir existe encore → course_delete_module() (le coeur supprime
      *     le module, les notes, les soumissions ; l'observer nettoiera notre
@@ -105,6 +165,9 @@ class mission_manager {
         if ($groupid === (int)$sourceproject->groupid) {
             return 'dup_reason_samegroup';
         }
+        if (job_handler::active_missions((int)$sourceproject->courseid, $groupid)) {
+            return 'dup_reason_busy'; // cette génération donnera au groupe son prochain sprint
+        }
         $target = $DB->get_record(job_handler::TABLE_PROJECT,
             array('courseid' => (int)$sourceproject->courseid, 'groupid' => $groupid));
         if (!$target) {
@@ -133,7 +196,8 @@ class mission_manager {
     public static function duplicate_copy(int $missionid, int $groupid, int $userid): int {
         global $DB;
 
-        $mission = $DB->get_record(job_handler::TABLE_MISSION, array('id' => $missionid), '*', MUST_EXIST);
+        $mission = self::current_text(
+            $DB->get_record(job_handler::TABLE_MISSION, array('id' => $missionid), '*', MUST_EXIST));
         $source  = $DB->get_record(job_handler::TABLE_PROJECT, array('id' => (int)$mission->projectid),
             '*', MUST_EXIST);
         $reason = self::copy_blocker($mission, $source, $groupid);
@@ -178,11 +242,20 @@ class mission_manager {
         $options = array('efe_codes' => $codes, 'profid' => $userid)
             + aichat_bridge::settings_of((int)$mission->assigncmid);
         $cm = assign_factory::create((int)$source->courseid, $target, $spec, $options);
+        // Images que l'enseignant a ajoutées aux instructions du devoir d'origine.
+        $from = \context_module::instance((int)$mission->assigncmid, IGNORE_MISSING);
+        if ($from) {
+            $fs = get_file_storage();
+            foreach ($fs->get_area_files($from->id, 'mod_assign', 'activityattachment', 0, 'id', false) as $file) {
+                $fs->create_file_from_storedfile(
+                    array('contextid' => \context_module::instance((int)$cm->id)->id), $file);
+            }
+        }
 
         $copy = new \stdClass();
         $copy->projectid          = (int)$target->id;
         $copy->sprint             = $sprint;
-        $copy->title              = $mission->title;
+        $copy->title              = assign_factory::truncate((string)$mission->title, 250);
         $copy->clientrequest      = $mission->clientrequest;
         $copy->rubric             = $spec['rubric'];
         $copy->competencies       = $mission->competencies;

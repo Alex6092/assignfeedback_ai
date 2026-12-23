@@ -98,11 +98,9 @@ echo html_writer::div(get_string('event_intro', 'local_aimissions'), 'lead mb-3'
 
 // Options de cible.
 $targetoptions = array('all' => get_string('event_target_all', 'local_aimissions'));
+$labels = \local_aimissions\group_helper::labels($projects);
 foreach ($projects as $p) {
-    $gname = $p->groupid
-        ? format_string((string)$DB->get_field('groups', 'name', array('id' => (int)$p->groupid)))
-        : get_string('manage_nogroup', 'local_aimissions');
-    $targetoptions[(string)$p->id] = format_string($p->companyname) . ' — ' . $gname;
+    $targetoptions[(string)$p->id] = format_string($p->companyname) . ' — ' . $labels[(int)$p->groupid];
 }
 
 echo html_writer::start_tag('form', array('method' => 'post', 'action' => $PAGE->url->out(false)));

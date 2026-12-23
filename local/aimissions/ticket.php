@@ -11,10 +11,14 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use local_aimissions\group_helper;
 use local_aimissions\job_handler;
+use local_aimissions\mission_manager;
+use local_aimissions\thread;
 
 $courseid  = required_param('courseid', PARAM_INT);
 $projectid = optional_param('projectid', 0, PARAM_INT);
+$page      = optional_param('page', 0, PARAM_INT);
 
 $course  = get_course($courseid);
 require_login($course);
@@ -38,7 +42,7 @@ $myprojects = array(); // projets de l'utilisateur (via ses groupes)
 foreach (groups_get_all_groups($courseid, $USER->id) as $g) {
     $p = $DB->get_record('local_aimissions_project',
         array('courseid' => $courseid, 'groupid' => (int)$g->id));
-    if ($p) {
+    if ($p && ($isreviewer || thread::is_open((int)$p->id))) {
         $myprojects[(int)$p->id] = $p;
     }
 }
@@ -66,14 +70,9 @@ if ($projectid > 0 && isset($myprojects[$projectid])) {
     // Si plusieurs projets, on affichera un sélecteur plus bas.
 }
 
-// Mission en cours = dernier sprint PUBLIÉ (on ne divulgue pas au client un
-// sprint encore en brouillon que les étudiants ne voient pas).
-$currentmission = null;
-if ($project) {
-    $missions = $DB->get_records('local_aimissions_mission',
-        array('projectid' => $project->id, 'status' => 'published'), 'sprint DESC', '*', 0, 1);
-    $currentmission = $missions ? reset($missions) : null;
-}
+// Mission en cours = dernier sprint que les étudiants voient (on ne divulgue
+// pas au client un sprint encore caché).
+$currentmission = $project ? mission_manager::current_mission((int)$project->id) : null;
 
 // -------------------------------------------------------------------------
 //  Traitement d'une nouvelle question (étudiant propriétaire uniquement)
@@ -81,12 +80,13 @@ if ($project) {
 // Si le client a rompu la collaboration, l'envoi est bloqué (jusqu'à reprise
 // forcée par l'enseignant).
 $ended = $project && (string)$project->clientstatus === 'ended';
+$blocker = ($project && !$readonly && !$ended) ? thread::blocker((int)$project->id, (int)$USER->id) : '';
 
 if ($project && !$readonly && !$ended && ($data = data_submitted()) && confirm_sesskey()
         && isset($data->question)) {
 
     $question = trim(clean_param($data->question, PARAM_TEXT));
-    if ($question !== '') {
+    if ($question !== '' && $blocker === '') {
         $question = \core_text::substr($question, 0, 1000);
 
         $ticket = new stdClass();
@@ -120,8 +120,9 @@ echo $OUTPUT->heading(get_string('ticket_title', 'local_aimissions'));
 if (!$project && $canask && count($myprojects) > 1) {
     echo html_writer::div(get_string('ticket_chooseproject', 'local_aimissions'), 'mb-2');
     echo html_writer::start_tag('ul');
+    $labels = group_helper::labels($myprojects);
     foreach ($myprojects as $p) {
-        $gname = format_string((string)$DB->get_field('groups', 'name', array('id' => (int)$p->groupid)));
+        $gname = $labels[(int)$p->groupid];
         echo html_writer::tag('li', html_writer::link(
             new moodle_url('/local/aimissions/ticket.php',
                 array('courseid' => $courseid, 'projectid' => (int)$p->id)),
@@ -147,25 +148,22 @@ echo html_writer::div(
 
 // Fil de discussion : tickets (question/réponse) + événements (communications
 // spontanées du client), fusionnés chronologiquement.
-$tickets = $DB->get_records('local_aimissions_ticket',
-    array('projectid' => $project->id), 'timecreated ASC');
-
-$eventparams = array('projectid' => $project->id);
-if (!$readonly) {
-    $eventparams['applied'] = 1; // l'étudiant ne voit que les événements publiés
+// Les événements pas encore publiés ne se montrent qu'à l'enseignant.
+$thread   = thread::page((int)$project->id, $page, $isreviewer);
+$timeline = $thread['items'];
+$askers   = array();
+foreach ($timeline as $item) {
+    if ($item['kind'] === 'ticket') {
+        $askers[(int)$item['data']->userid] = true;
+    }
 }
-$events = $DB->get_records('local_aimissions_event', $eventparams, 'timecreated ASC');
-
-$timeline = array();
-foreach ($tickets as $t) {
-    $timeline[] = array('time' => (int)$t->timecreated, 'kind' => 'ticket', 'data' => $t);
+$askers = $DB->get_records_list('user', 'id', array_keys($askers), '',
+    'id, ' . implode(', ', \core_user\fields::get_name_fields()));
+$pagingbar = $OUTPUT->paging_bar($thread['total'], $thread['page'], thread::PERPAGE,
+    new moodle_url('/local/aimissions/ticket.php', array('courseid' => $courseid, 'projectid' => (int)$project->id)));
+if ($thread['total'] > thread::PERPAGE) {
+    echo html_writer::div(get_string('ticket_pages', 'local_aimissions'), 'small text-muted') . $pagingbar;
 }
-foreach ($events as $ev) {
-    $timeline[] = array('time' => (int)$ev->timecreated, 'kind' => 'event', 'data' => $ev);
-}
-usort($timeline, function($a, $b) {
-    return $a['time'] <=> $b['time'];
-});
 
 if (empty($timeline)) {
     echo html_writer::div(get_string('ticket_empty', 'local_aimissions'), 'text-muted mb-3');
@@ -187,7 +185,7 @@ if (empty($timeline)) {
             $badgecls  = $isresume ? 'badge bg-success' : 'badge bg-info text-white';
             $boxcls    = $isresume ? 'border rounded p-2 mb-3 border-success'
                                    : 'border rounded p-2 mb-3 border-info';
-            $draft = (!$ev->applied && $readonly)
+            $draft = !$ev->applied
                 ? ' ' . html_writer::span(get_string('event_pending', 'local_aimissions'),
                     'badge bg-secondary text-white')
                 : '';
@@ -206,11 +204,13 @@ if (empty($timeline)) {
 
         // Ticket : message étudiant + éventuelle réponse du client.
         $t = $item['data'];
-        $asker = \core_user::get_user((int)$t->userid);
-        $askername = $asker ? fullname($asker) : '?';
+        $askername = isset($askers[(int)$t->userid]) ? fullname($askers[(int)$t->userid]) : '?';
+        $blamed = in_array((string)$t->reaction, array('warning', 'ended'), true)
+            ? ' ' . html_writer::span(get_string('reaction_message', 'local_aimissions'),
+                'badge bg-warning text-dark') : '';
         echo html_writer::div(
             html_writer::tag('div', s($askername) . ' · '
-                . userdate((int)$t->timecreated, get_string('strftimedatetimeshort', 'langconfig')),
+                . userdate((int)$t->timecreated, get_string('strftimedatetimeshort', 'langconfig')) . $blamed,
                 array('class' => 'small text-muted'))
             . html_writer::div(s($t->question), 'mt-1'),
             'border rounded p-2 mb-1 bg-light');
@@ -220,6 +220,9 @@ if (empty($timeline)) {
             echo html_writer::div(
                 get_string('ticket_waiting', 'local_aimissions', format_time($now - (int)$t->timecreated)),
                 'text-muted fst-italic ms-4 mb-3');
+        } else if ($t->status === 'closed') {
+            echo html_writer::div(get_string('ticket_closed', 'local_aimissions'),
+                'text-muted fst-italic ms-4 mb-3');
         } else if ($t->status === 'failed') {
             echo html_writer::div(
                 html_writer::tag('div', s($project->companyname), array('class' => 'small text-muted'))
@@ -227,7 +230,7 @@ if (empty($timeline)) {
                 'border rounded p-2 mb-3 ms-4 border-danger');
         } else if (trim((string)$t->answer) !== '') {
             // Réponse du client. Les messages REGROUPÉS ont answer=null (pas de bulle).
-            $reaction = (string)$t->reaction;
+            $reaction = $t->blame;
             if ($reaction === 'ended') {
                 $boxcls = 'border rounded p-2 mb-3 ms-4 border-danger';
                 $tag = ' ' . html_writer::span(get_string('reaction_ended', 'local_aimissions'), 'badge bg-danger');
@@ -253,6 +256,11 @@ if (!$readonly && $ended) {
 } else if (!$readonly) {
     if ((string)$project->clientstatus === 'warned') {
         echo $OUTPUT->notification(get_string('ticket_warned', 'local_aimissions'), 'warning');
+    }
+    if ($blocker !== '') {
+        echo $OUTPUT->notification($blocker, 'info');
+        echo $OUTPUT->footer();
+        exit;
     }
     echo html_writer::start_tag('form', array('method' => 'post',
         'action' => $PAGE->url->out(false)));

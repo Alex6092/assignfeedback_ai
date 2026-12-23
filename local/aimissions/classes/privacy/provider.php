@@ -45,6 +45,7 @@ class provider implements
             'colour'      => 'privacy:metadata:commeval:colour',
             'score'       => 'privacy:metadata:commeval:score',
             'comment'     => 'privacy:metadata:commeval:comment',
+            'edited'      => 'privacy:metadata:commeval:edited',
             'timecreated' => 'privacy:metadata:commeval:timecreated',
         ), 'privacy:metadata:commeval');
 
@@ -178,6 +179,7 @@ class provider implements
                         'colour'      => $ce->colour,
                         'score'       => $ce->score,
                         'comment'     => $ce->comment,
+                        'edited'      => transform::yesno($ce->edited),
                         'status'      => $ce->status,
                         'timecreated' => transform::datetime($ce->timecreated),
                     );

@@ -25,10 +25,12 @@ class correction_sync {
     /**
      * Resynchronise le devoir d'une mission avec les précisions client.
      *
-     * @param int  $missionid
-     * @param bool $brief refaire aussi le brief du Tuteur IA
+     * Le brief du Tuteur IA, lui, n'est pas redemandé : chaque version attend la
+     * relecture d'un enseignant, qui serait sollicité à chaque réponse du client.
+     * La page du tuteur signale que le corrigé a changé ; l'équipe, elle, a déjà
+     * lu ces précisions dans son fil.
      */
-    public static function sync_for_mission(int $missionid, bool $brief = true): void {
+    public static function sync_for_mission(int $missionid): void {
         global $DB;
 
         if ($missionid <= 0) {
@@ -59,13 +61,6 @@ class correction_sync {
 
         $DB->set_field('assignfeedback_ai', 'expectedanswer', $expected, array('id' => $cfg->id));
         $DB->set_field('assignfeedback_ai', 'timemodified', time(), array('id' => $cfg->id));
-
-        // Le brief du Tuteur IA dérive de ce corrigé : il est remis en file
-        // pour que le tuteur connaisse aussi les précisions du client (sans
-        // effet si le tuteur n'est pas activé sur ce sprint).
-        if ($brief) {
-            aichat_bridge::refresh_brief((int)$mission->assigncmid);
-        }
     }
 
     /** @return string[] texte de l'enseignant avant et après le bloc de précisions */

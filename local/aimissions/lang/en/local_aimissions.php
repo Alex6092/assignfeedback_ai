@@ -155,7 +155,7 @@ $string['setting_commcomp_desc'] = 'EFE code of the communication competency (e.
 // Client communication assessment.
 $string['manage_evalcomm']       = 'Assess communication';
 $string['comm_title']            = 'Client communication assessment';
-$string['comm_intro']            = 'Assess each student\'s communication from the messages they sent to the client. Review the proposed levels, then send them to EFE (the "Communicate" competency).';
+$string['comm_intro']            = 'Assess each student\'s communication from the messages they sent to the client. Review the proposed levels, correct them or set them aside if needed, then send them to EFE (the "Communicate" competency). A message the client blames only counts for its author.';
 $string['comm_nocode']           = 'The "Communicate" competency code is not configured. Set it in the plugin settings (Administration → Local plugins → AI client missions) to enable this assessment.';
 $string['comm_nostudents']       = 'No student in this project\'s group.';
 $string['comm_col_student']      = 'Student';
@@ -191,7 +191,7 @@ $string['privacy:metadata:ticket:reaction'] = 'The client reaction to the messag
 $string['setting_replydelays']      = 'Client reply delays (per persona)';
 $string['setting_replydelays_desc'] = 'One line per persona, format "code: min-max" in HOURS (e.g. "lent: 12-36"). The client draws a random delay in the range before replying. Codes: neutre, exigeant, imprecis, versatile, lent, nontechnique. Missing/invalid lines fall back to defaults.';
 $string['setting_replyfactor']      = 'Global delay multiplier';
-$string['setting_replyfactor_desc'] = 'Multiplies all reply delays. 1.0 = realistic (hours/days). Use a small value (e.g. 0.01) to TEST quickly, or a larger one to stretch further.';
+$string['setting_replyfactor_desc'] = 'Multiplies all reply delays. 1 = realistic (hours/days). Use a small value (e.g. 0.01) to TEST quickly, or a larger one to stretch further.';
 
 // Asynchronous communication (student thread).
 $string['ticket_waiting']    = 'Waiting for the client to reply (for {$a}).';
@@ -221,7 +221,7 @@ $string['form_pedagogicalcontext_help'] = 'What you expect from the generated su
 $string['error_contexttoolong'] = 'The teaching context must not exceed {$a} characters.';
 $string['form_aichat_heading'] = 'AI tutor';
 $string['form_aichat'] = 'Enable the AI tutor for this sprint';
-$string['form_aichat_help'] = 'Students get a tutor on the assignment page: it guides them (concepts, method, questions) without ever giving the solution. It knows the client request and a teaching brief built from the grading rubric, which it never sees. Settings can be changed afterwards in the assignment.';
+$string['form_aichat_help'] = 'Students get a tutor on the assignment page: it guides them (concepts, method, questions) without ever giving the solution. It knows the client request and a teaching brief built from the grading rubric, which it never sees; the brief is only used once you have approved it. Settings can be changed afterwards in the assignment.';
 $string['form_aichatsearch'] = 'Tutor searches';
 $string['form_aichatsearch_help'] = '<strong>None</strong>: the tutor only uses its own knowledge.<br><strong>Occasional web search</strong>: it may look up recent information (documentation, software version…).<br><strong>Hardware search</strong>: it looks for references and reads datasheets, for a hardware selection mission.<br>Searches require each student\'s personal key.';
 $string['aichatsearch_none'] = 'None';
@@ -258,3 +258,42 @@ $string['comm_evaluating']       = 'Evaluation started for {$a} student(s): resu
 $string['comm_status_pending']   = 'Evaluation in progress';
 $string['comm_status_failed']    = 'Evaluation failed';
 $string['status_commevaljob']    = 'Communication evaluation';
+
+// 0.9.2 : réaction au compte des seuls messages en cause, évaluations corrigeables,
+// limites de messages, reprise après un échec, suppression d'un projet.
+$string['reaction_message']      = 'message at fault';
+$string['ticket_closed']         = 'Message closed by the teacher, with no reply from the client.';
+$string['ticket_pages']          = 'The latest messages are on the first page.';
+$string['ticket_limit_pending']  = 'You already have {$a} message(s) waiting: give the client time to reply before writing again.';
+$string['ticket_limit_day']      = 'You have sent the client {$a} messages in 24 hours: wait until tomorrow to write again, and group your questions.';
+$string['setting_maxpending']    = 'Pending messages per student';
+$string['setting_maxpending_desc'] = 'How many messages a student may leave unanswered before having to wait for the client\'s reply. 0: no limit.';
+$string['setting_maxperday']     = 'Messages per student per day';
+$string['setting_maxperday_desc'] = 'How many messages a student may send to the client of a given project in 24 hours. 0: no limit.';
+$string['manage_groupdeleted']   = 'group deleted';
+$string['error_groupdeleted']    = 'The group of this mission has been deleted.';
+$string['dup_reason_busy']       = 'a generation is in progress for this group: copy impossible for now';
+$string['reply_failed']          = 'The client\'s last reply failed ({$a}). The messages are still waiting: use "Trigger the reply now" to start it again.';
+$string['forcereply_running']    = 'A client reply is already being written.';
+$string['forcereply_none']       = 'No message is waiting for a reply.';
+$string['closepending']          = 'Close pending messages';
+$string['closepending_confirm']  = 'Close the pending messages of {$a}? The client will not reply to them; they stay visible in the thread.';
+$string['closepending_done']     = '{$a} message(s) closed.';
+$string['deleteproject']         = 'Delete the project';
+$string['deleteproject_confirm'] = 'Delete the project {$a}? The company, the message thread, the events and the communication evaluations will be permanently erased. The assignments stay in the course, with their submissions and grades. If the group still exists, its next mission will start from a new company.';
+$string['deleteproject_done']    = 'Project deleted. Its assignments are still in the course.';
+$string['comm_uptodate']         = 'No new message since the last evaluations: nothing to redo.';
+$string['comm_edit']             = 'Correct';
+$string['comm_edit_title']       = 'Communication of {$a}';
+$string['comm_edited']           = 'Evaluation corrected: it is ready to be sent to EFE.';
+$string['comm_redo']             = 'Redo';
+$string['comm_discard']          = 'Set aside';
+$string['comm_restore']          = 'Take back';
+$string['comm_score']            = 'Score (0 to 100)';
+$string['comm_score_range']      = 'The score ranges from 0 to 100.';
+$string['comm_status_discarded'] = 'Set aside (not sent)';
+$string['comm_status_edited']    = 'corrected';
+$string['comm_outdated']         = 'The thread has changed since this evaluation.';
+$string['comm_blamed']           = '{$a} message(s) at fault for the client: level capped';
+$string['comm_blameunknown']     = 'The client blamed the team without saying whom: check the thread. The level does not take it into account.';
+$string['privacy:metadata:commeval:edited'] = 'Whether the teacher corrected the suggested evaluation.';

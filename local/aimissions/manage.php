@@ -11,7 +11,10 @@
 require_once(__DIR__ . '/../../config.php');
 require_once($CFG->dirroot . '/course/lib.php');
 
+use local_aimissions\group_helper;
+use local_aimissions\job_handler;
 use local_aimissions\mission_manager;
+use local_aimissions\thread;
 
 $courseid  = required_param('courseid', PARAM_INT);
 $action    = optional_param('action', '', PARAM_ALPHA);
@@ -48,6 +51,13 @@ $load_mission_in_course = function(int $mid) use ($DB, $courseid) {
     }
     return $mission;
 };
+
+/** Projet demandé, s'il appartient bien au cours courant. */
+$project_in_course = null;
+if ($projectid > 0) {
+    $project_in_course = $DB->get_record('local_aimissions_project',
+        array('id' => $projectid, 'courseid' => $courseid)) ?: null;
+}
 
 // --- Actions publier / masquer (idempotentes, redirigent) ----------------
 if (($action === 'publish' || $action === 'hide') && $missionid > 0 && confirm_sesskey()) {
@@ -90,42 +100,59 @@ if (($action === 'eventpublish' || $action === 'eventhide' || $action === 'event
 }
 
 // --- Action : forcer la reprise d'un projet rompu ------------------------
-if ($action === 'resume' && $projectid > 0 && confirm_sesskey()) {
-    $proj = $DB->get_record('local_aimissions_project', array('id' => $projectid));
-    if ($proj && (int)$proj->courseid === $courseid && (string)$proj->clientstatus === 'ended') {
-        $DB->set_field('local_aimissions_project', 'clientstatus', 'active', array('id' => $projectid));
-        $DB->set_field('local_aimissions_project', 'timemodified', time(), array('id' => $projectid));
-        // Message de reprise visible dans le fil (event 'resume', publié).
-        $ev = new stdClass();
-        $ev->projectid   = $projectid;
-        $ev->missionid   = 0;
-        $ev->type        = 'resume';
-        $ev->body        = get_string('resume_message', 'local_aimissions');
-        $ev->applied     = 1;
-        $ev->timecreated = time();
-        $DB->insert_record('local_aimissions_event', $ev);
+if ($action === 'resume' && $project_in_course && confirm_sesskey()) {
+    if ((string)$project_in_course->clientstatus !== 'ended') {
+        redirect($baseurl);
+    }
+    $DB->update_record('local_aimissions_project', (object)array('id' => $projectid,
+        'clientstatus' => 'active', 'timemodified' => time()));
+    // Message de reprise visible dans le fil (event 'resume', publié).
+    $ev = new stdClass();
+    $ev->projectid   = $projectid;
+    $ev->missionid   = 0;
+    $ev->type        = 'resume';
+    $ev->body        = get_string('resume_message', 'local_aimissions');
+    $ev->applied     = 1;
+    $ev->timecreated = time();
+    $DB->insert_record('local_aimissions_event', $ev);
+    // Messages restés sans réponse pendant la rupture.
+    if ($DB->record_exists('local_aimissions_ticket', array('projectid' => $projectid, 'status' => 'pending'))) {
+        $project_in_course->clientstatus = 'active';
+        job_handler::schedule_reply($project_in_course);
     }
     redirect($baseurl, get_string('resume_done', 'local_aimissions'), null,
         \core\output\notification::NOTIFY_SUCCESS);
 }
 
 // --- Action : déclencher MAINTENANT la réponse du client -----------------
-if ($action === 'forcereply' && $projectid > 0 && confirm_sesskey()) {
-    $proj = $DB->get_record('local_aimissions_project', array('id' => $projectid));
-    if ($proj && (int)$proj->courseid === $courseid) {
-        $job = $DB->get_record_select('local_aimissions_job',
-            "projectid = ? AND kind = 'ticket' AND status = 'pending'",
-            array($projectid), '*', IGNORE_MULTIPLE);
-        if ($job) {
-            // La réponse est due maintenant : le job part tout de suite au
-            // load balancer (la tâche différée qui l'attendait n'aura plus
-            // rien à faire).
-            $DB->set_field('local_aimissions_job', 'notbefore', time(), array('id' => (int)$job->id));
-            \local_aimissions\job_handler::enqueue((int)$job->id);
+if ($action === 'forcereply' && $project_in_course && confirm_sesskey()) {
+    $outcome = job_handler::reply_now($project_in_course);
+    redirect($baseurl, get_string('forcereply_' . ($outcome === 'started' ? 'done' : ($outcome ?: 'none')),
+        'local_aimissions'), null, $outcome === 'started'
+            ? \core\output\notification::NOTIFY_SUCCESS : \core\output\notification::NOTIFY_INFO);
+}
+
+// --- Actions à confirmer : clore les messages en attente, supprimer un projet
+if (($action === 'closepending' || $action === 'deleteproject') && $project_in_course) {
+    if ($confirm && confirm_sesskey()) {
+        if ($action === 'closepending') {
+            $message = get_string('closepending_done', 'local_aimissions', thread::close_pending($projectid));
+        } else {
+            mission_manager::delete_project($project_in_course);
+            $message = get_string('deleteproject_done', 'local_aimissions');
         }
+        redirect($baseurl, $message, null, \core\output\notification::NOTIFY_SUCCESS);
     }
-    redirect($baseurl, get_string('forcereply_done', 'local_aimissions'), null,
-        \core\output\notification::NOTIFY_SUCCESS);
+    echo $OUTPUT->header();
+    echo $OUTPUT->heading(get_string('manage_title', 'local_aimissions'));
+    echo $OUTPUT->confirm(
+        get_string($action . '_confirm', 'local_aimissions',
+            s($project_in_course->companyname) . ' — ' . group_helper::label($project_in_course)),
+        new moodle_url($baseurl, array('action' => $action, 'projectid' => $projectid, 'confirm' => 1,
+            'sesskey' => sesskey())),
+        $baseurl);
+    echo $OUTPUT->footer();
+    exit;
 }
 
 // --- Action dupliquer un sprint vers d'autres groupes ---------------------
@@ -236,15 +263,37 @@ if (empty($projects)) {
     exit;
 }
 
-foreach ($projects as $project) {
-    $groupname = $project->groupid
-        ? format_string((string)$DB->get_field('groups', 'name', array('id' => (int)$project->groupid)))
-        : get_string('manage_nogroup', 'local_aimissions');
+// Tout ce que la page affiche, lu une fois pour tous les projets.
+list($insql, $inparams) = $DB->get_in_or_equal(array_keys($projects));
+$labels = group_helper::labels($projects);
+$ticketcounts = $DB->get_records_sql(
+    "SELECT projectid, COUNT(1) AS total, SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending
+       FROM {local_aimissions_ticket}
+      WHERE projectid $insql
+   GROUP BY projectid", $inparams);
+$missionsof = array();
+$cmids = array(0);
+foreach ($DB->get_records_select('local_aimissions_mission', "projectid $insql", $inparams, 'sprint ASC, id ASC') as $m) {
+    $missionsof[(int)$m->projectid][] = $m;
+    $cmids[] = (int)$m->assigncmid;
+}
+$visible = $DB->get_records_list('course_modules', 'id', $cmids, '', 'id, visible');
+$eventsof = array();
+foreach ($DB->get_records_select('local_aimissions_event', "projectid $insql", $inparams, 'timecreated ASC, id ASC') as $ev) {
+    $eventsof[(int)$ev->projectid][] = $ev;
+}
+// Dernière génération de réponse de chaque projet, pour en montrer l'échec.
+$replyjobs = $DB->get_records_sql(
+    "SELECT j.projectid, j.status, j.lasterror
+       FROM {local_aimissions_job} j
+       JOIN (SELECT MAX(id) AS id FROM {local_aimissions_job}
+              WHERE kind = 'ticket' AND projectid $insql GROUP BY projectid) last ON last.id = j.id", $inparams);
 
-    echo $OUTPUT->heading(s($project->companyname) . ' — ' . $groupname, 4);
+foreach ($projects as $project) {
+    echo $OUTPUT->heading(s($project->companyname) . ' — ' . $labels[(int)$project->groupid], 4);
 
     // Lien vers le fil de questions du groupe (lecture seule pour l'enseignant).
-    $nbtickets = $DB->count_records('local_aimissions_ticket', array('projectid' => $project->id));
+    $nbtickets = isset($ticketcounts[$project->id]) ? (int)$ticketcounts[$project->id]->total : 0;
     echo html_writer::div(
         html_writer::link(
             new moodle_url('/local/aimissions/ticket.php',
@@ -254,7 +303,11 @@ foreach ($projects as $project) {
         html_writer::link(
             new moodle_url('/local/aimissions/comm.php',
                 array('courseid' => $courseid, 'projectid' => (int)$project->id)),
-            get_string('manage_evalcomm', 'local_aimissions')),
+            get_string('manage_evalcomm', 'local_aimissions'))
+        . ' · ' .
+        html_writer::link(
+            new moodle_url($baseurl, array('action' => 'deleteproject', 'projectid' => (int)$project->id)),
+            get_string('deleteproject', 'local_aimissions'), array('class' => 'text-danger')),
         'mb-2');
 
     // État de la relation client (jalons) + actions.
@@ -268,8 +321,7 @@ foreach ($projects as $project) {
     } else {
         $statusbadge = html_writer::span(get_string('clientstatus_active', 'local_aimissions'), 'badge bg-success');
     }
-    $pendingreplies = $DB->count_records('local_aimissions_ticket',
-        array('projectid' => $project->id, 'status' => 'pending'));
+    $pendingreplies = isset($ticketcounts[$project->id]) ? (int)$ticketcounts[$project->id]->pending : 0;
 
     $statusline = get_string('clientstatus_label', 'local_aimissions') . ' ' . $statusbadge;
     if ($pendingreplies > 0) {
@@ -278,11 +330,17 @@ foreach ($projects as $project) {
     }
     $cactions = array();
     if ($pendingreplies > 0) {
+        if ($cs !== 'ended') {
+            $cactions[] = html_writer::link(
+                new moodle_url($baseurl, array('action' => 'forcereply', 'projectid' => (int)$project->id,
+                    'sesskey' => sesskey())),
+                get_string('forcereply', 'local_aimissions'),
+                array('class' => 'btn btn-sm btn-outline-primary'));
+        }
         $cactions[] = html_writer::link(
-            new moodle_url($baseurl, array('action' => 'forcereply', 'projectid' => (int)$project->id,
-                'sesskey' => sesskey())),
-            get_string('forcereply', 'local_aimissions'),
-            array('class' => 'btn btn-sm btn-outline-primary'));
+            new moodle_url($baseurl, array('action' => 'closepending', 'projectid' => (int)$project->id)),
+            get_string('closepending', 'local_aimissions'),
+            array('class' => 'btn btn-sm btn-outline-secondary'));
     }
     if ($cs === 'ended') {
         $cactions[] = html_writer::link(
@@ -293,8 +351,13 @@ foreach ($projects as $project) {
     }
     echo html_writer::div($statusline . (empty($cactions) ? '' : ' ' . implode(' ', $cactions)), 'mb-3');
 
-    $missions = $DB->get_records('local_aimissions_mission',
-        array('projectid' => $project->id), 'sprint ASC');
+    $replyjob = $replyjobs[$project->id] ?? null;
+    if ($pendingreplies > 0 && $replyjob && $replyjob->status === 'failed') {
+        echo $OUTPUT->notification(get_string('reply_failed', 'local_aimissions', s($replyjob->lasterror)),
+            \core\output\notification::NOTIFY_WARNING);
+    }
+
+    $missions = $missionsof[(int)$project->id] ?? array();
     if (empty($missions)) {
         continue;
     }
@@ -315,8 +378,8 @@ foreach ($projects as $project) {
     $table->attributes['class'] = 'generaltable';
 
     foreach ($missions as $m) {
-        $cmexists = (int)$m->assigncmid > 0
-            && $DB->record_exists('course_modules', array('id' => (int)$m->assigncmid));
+        $cmexists  = isset($visible[(int)$m->assigncmid]);
+        $published = $cmexists && !empty($visible[(int)$m->assigncmid]->visible);
 
         $title = s($m->title);
         if ($cmexists) {
@@ -328,7 +391,7 @@ foreach ($projects as $project) {
             $statuscell = html_writer::span(
                 get_string('manage_orphan', 'local_aimissions'), 'badge bg-warning text-dark');
         } else {
-            $statuscell = s(get_string('mission_' . $m->status, 'local_aimissions'));
+            $statuscell = s(get_string($published ? 'mission_published' : 'mission_draft', 'local_aimissions'));
             if (\local_aimissions\aichat_bridge::is_enabled_on((int)$m->assigncmid)) {
                 $statuscell .= ' ' . html_writer::link(
                     new moodle_url('/local/aichat/manage.php', array('id' => (int)$m->assigncmid)),
@@ -339,7 +402,7 @@ foreach ($projects as $project) {
 
         $actions = array();
         if ($cmexists) {
-            if ($m->status === 'published') {
+            if ($published) {
                 $actions[] = html_writer::link(
                     new moodle_url($baseurl, array('action' => 'hide', 'missionid' => $m->id,
                         'sesskey' => sesskey())),
@@ -373,14 +436,14 @@ foreach ($projects as $project) {
     echo html_writer::table($table);
 
     // Événements générés pour ce projet (communications client).
-    $events = $DB->get_records('local_aimissions_event',
-        array('projectid' => $project->id), 'timecreated ASC');
+    $events = $eventsof[(int)$project->id] ?? array();
     if ($events) {
         $etypes = array(
             'besoin' => get_string('event_besoin', 'local_aimissions'),
             'bug'    => get_string('event_bug', 'local_aimissions'),
             'rgpd'   => get_string('event_rgpd', 'local_aimissions'),
             'budget' => get_string('event_budget', 'local_aimissions'),
+            'resume' => get_string('event_resume', 'local_aimissions'),
         );
         echo html_writer::tag('div', get_string('manage_events', 'local_aimissions'),
             array('class' => 'fw-bold mt-2 mb-1'));

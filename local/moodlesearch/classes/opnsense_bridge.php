@@ -48,7 +48,8 @@ class opnsense_bridge {
      * elle que le pont filtre. Même règle que exam_mode::user_in_exam() du
      * bloc depuis sa 0.3.1 ; gardée ici pour les versions antérieures, dont
      * site_request::exam_active_for_user() ne regardait que la cohorte d'un
-     * élève inscrit dans EXACTEMENT une cohorte.
+     * élève inscrit dans EXACTEMENT une cohorte. L'avis du bloc compte en plus :
+     * il connaît aussi les postes relevés sur le pont au début de l'examen.
      */
     public static function exam_active(int $userid): bool {
         if (!self::available() || !class_exists('\block_opnsenseaccess\exam_mode')) {
@@ -60,7 +61,8 @@ class opnsense_bridge {
                     return true;
                 }
             }
-            return false;
+            return method_exists('\block_opnsenseaccess\exam_mode', 'user_in_exam')
+                && \block_opnsenseaccess\exam_mode::user_in_exam($userid);
         } catch (\Throwable $e) {
             debugging('local_moodlesearch : OPNsense — ' . $e->getMessage(), DEBUG_DEVELOPER);
             return false;

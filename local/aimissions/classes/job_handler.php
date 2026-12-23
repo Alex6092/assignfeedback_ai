@@ -45,6 +45,14 @@ class job_handler implements \local_aifeedback\async_handler {
     const MAX_ATTEMPTS  = 3;
     /** @var int Délai avant un nouvel essai (secondes). */
     const RETRY_DELAY   = 120;
+    /** @var int Attente d'une mission dont le groupe a déjà une génération en cours (secondes). */
+    const WAIT_DELAY    = 60;
+    /** @var int Messages traités par une réponse du client ; les suivants attendent la prochaine. */
+    const MAX_BATCH     = 30;
+    /** @var int Messages (les plus récents) lus par une évaluation de communication. */
+    const MAX_EVAL      = 60;
+    /** @var string Suffixe d'une réaction visant l'équipe, sans message désigné : elle ne pénalise personne. */
+    const TEAM          = '_team';
 
     /**
      * Met un job en file, éventuellement DIFFÉRÉ de $delaysec secondes
@@ -69,6 +77,10 @@ class job_handler implements \local_aifeedback\async_handler {
         }
 
         $params = json_decode((string)$job->params, true) ?: array();
+        if ($job->kind === 'mission' && $job->status === 'pending' && $this->wait_turn($job, $params)) {
+            \local_aifeedback\task\run_job::queue('local_aimissions', $payload, self::WAIT_DELAY);
+            return null;
+        }
         switch ($job->kind) {
             case 'event':
                 $spec = $this->event_request($job, $params);
@@ -137,16 +149,14 @@ class job_handler implements \local_aifeedback\async_handler {
         if ($job->kind === 'ticket') {
             // Nouvel essai : le lot sera relu, messages arrivés depuis compris.
             $params = json_decode((string)$job->params, true) ?: array();
-            unset($params['_batch'], $params['_metrics']);
+            unset($params['_batch']);
             $job->params = json_encode($params, JSON_UNESCAPED_UNICODE);
         }
         $DB->update_record(self::TABLE_JOB, $job);
         $this->log($job, 'ÉCHEC : ' . $error);
 
         if ($job->status === 'failed' && $job->kind === 'commeval') {
-            $params = json_decode((string)$job->params, true) ?: array();
-            $DB->set_field_select(self::TABLE_COMMEVAL, 'status', 'failed', 'projectid = ? AND userid = ?',
-                array((int)($params['projectid'] ?? 0), (int)($params['userid'] ?? 0)));
+            self::set_commeval_status(json_decode((string)$job->params, true) ?: array(), 'failed');
         }
         return ($job->status === 'pending') ? self::RETRY_DELAY : null;
     }
@@ -189,6 +199,45 @@ class job_handler implements \local_aifeedback\async_handler {
             'lasterror'    => null,
             'timemodified' => time(),
         ));
+    }
+
+    /**
+     * Générations de mission en attente ou en cours pour un groupe.
+     *
+     * @return int[] ids des jobs, du plus ancien au plus récent
+     */
+    public static function active_missions(int $courseid, int $groupid): array {
+        global $DB;
+        $out = array();
+        foreach ($DB->get_records_select(self::TABLE_JOB,
+                "courseid = ? AND kind = 'mission' AND status IN ('pending', 'running')",
+                array($courseid), 'id ASC', 'id, params') as $row) {
+            $params = json_decode((string)$row->params, true) ?: array();
+            if ((int)($params['groupid'] ?? 0) === $groupid) {
+                $out[] = (int)$row->id;
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Une mission attend la fin de la précédente du même groupe : chaque sprint
+     * se construit sur l'entreprise et l'histoire laissées par celui d'avant.
+     *
+     * @return bool true si ce job doit attendre (son heure est repoussée)
+     */
+    private function wait_turn(\stdClass $job, array $params): bool {
+        global $DB;
+        $active = self::active_missions((int)$job->courseid, (int)($params['groupid'] ?? 0));
+        if (empty($active) || reset($active) >= (int)$job->id) {
+            return false;
+        }
+        if ((int)$job->notbefore === 0) {
+            $this->log($job, 'Une autre génération est en cours pour ce groupe : celle-ci suivra.');
+        }
+        $DB->update_record(self::TABLE_JOB, (object)array('id' => (int)$job->id,
+            'notbefore' => time() + self::WAIT_DELAY, 'timemodified' => time()));
+        return true;
     }
 
     // =====================================================================
@@ -239,7 +288,8 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $source  = $this->adapt_source($params);
         $project = $this->load_or_create_project($job, $params);
-        $sprint  = (int)($params['_sprint'] ?? ((int)$project->currentsprint + 1));
+        // Relu au retour : le dernier sprint a pu être supprimé pendant la génération.
+        $sprint  = (int)$project->currentsprint + 1;
 
         $spec['title']         = $this->truncate((string)$spec['title'], 250);
         $spec['clientrequest'] = $this->ensure_html((string)$spec['clientrequest']);
@@ -282,7 +332,7 @@ class job_handler implements \local_aifeedback\async_handler {
         if (!$source) {
             throw new \moodle_exception('error_adapt_nosource', 'local_aimissions');
         }
-        return $source;
+        return mission_manager::current_text($source);
     }
 
     /**
@@ -293,6 +343,9 @@ class job_handler implements \local_aifeedback\async_handler {
 
         $courseid = (int)$job->courseid;
         $groupid  = (int)($params['groupid'] ?? 0);
+        if ($groupid > 0 && !$DB->record_exists('groups', array('id' => $groupid))) {
+            throw new \moodle_exception('error_groupdeleted', 'local_aimissions');
+        }
 
         if ((int)$job->projectid > 0) {
             $existing = $DB->get_record(self::TABLE_PROJECT, array('id' => (int)$job->projectid));
@@ -346,16 +399,14 @@ class job_handler implements \local_aifeedback\async_handler {
         if (!isset($params['_missionid'])) {
             $this->log($job, 'Génération d\'un événement « ' . $type . ' » pour « '
                 . $project->companyname . ' »…');
-            $missions = $DB->get_records(self::TABLE_MISSION,
-                array('projectid' => (int)$project->id, 'status' => 'published'), 'sprint DESC', '*', 0, 1);
-            $params['_missionid'] = $missions ? (int)reset($missions)->id : 0;
+            $current = mission_manager::current_mission((int)$project->id);
+            $params['_missionid'] = $current ? (int)$current->id : 0;
         }
-        $mission = $params['_missionid']
-            ? $DB->get_record(self::TABLE_MISSION, array('id' => (int)$params['_missionid'])) : null;
+        $mission = $this->frozen_mission($params);
 
         return array(
             'messages' => array(
-                array('role' => 'system', 'content' => $this->event_system_prompt($project, $mission ?: null)),
+                array('role' => 'system', 'content' => $this->event_system_prompt($project, $mission)),
                 array('role' => 'user',   'content' => $this->event_user_prompt($type, $hint)),
             ),
             'options'  => array('temperature' => 0.6, 'max_tokens' => 700),
@@ -386,6 +437,14 @@ class job_handler implements \local_aifeedback\async_handler {
         $this->log($job, 'Événement #' . $evid . ' généré (en attente de publication).');
     }
 
+    /** Mission en cours retenue à la préparation du job, avec le texte actuel du devoir, ou null. */
+    private function frozen_mission(array $params): ?\stdClass {
+        global $DB;
+        $mission = !empty($params['_missionid'])
+            ? $DB->get_record(self::TABLE_MISSION, array('id' => (int)$params['_missionid'])) : null;
+        return $mission ? mission_manager::current_text($mission) : null;
+    }
+
     /** Projet d'un job d'événement ou de réponse client. */
     private function event_project(\stdClass $job, array $params): \stdClass {
         global $DB;
@@ -410,13 +469,7 @@ class job_handler implements \local_aifeedback\async_handler {
         if (!empty($project->sector)) {
             $p .= 'Secteur : ' . $project->sector . "\n";
         }
-        $dossier = json_decode((string)$project->dossier, true) ?: array();
-        if (!empty($dossier['history']) && is_array($dossier['history'])) {
-            $p .= "Historique du projet :\n";
-            foreach ($dossier['history'] as $i => $h) {
-                $p .= '  - Sprint ' . ($i + 1) . ' : ' . $h . "\n";
-            }
-        }
+        $p .= client::history_text($project, $mission);
         if ($mission) {
             $p .= 'Travail en cours (sprint ' . (int)$mission->sprint . ') : '
                 . \core_text::substr(trim(strip_tags((string)$mission->clientrequest)), 0, 800) . "\n";
@@ -459,16 +512,22 @@ class job_handler implements \local_aifeedback\async_handler {
      * Planifie (si besoin) la réponse différée du client pour un projet. Crée UN
      * job kind=ticket s'il n'en existe pas déjà un en attente, avec un délai
      * modulé par le persona. Les messages suivants rejoignent le même lot.
+     *
+     * @param \stdClass $project
+     * @param int|null  $delay secondes ; null = délai du persona
      */
-    public static function schedule_reply(\stdClass $project): void {
+    public static function schedule_reply(\stdClass $project, ?int $delay = null): void {
         global $DB;
+        if ((string)$project->clientstatus === 'ended') {
+            return; // le client ne répond plus, jusqu'à la reprise décidée par l'enseignant
+        }
         $exists = $DB->record_exists_select(self::TABLE_JOB,
             "projectid = ? AND kind = 'ticket' AND status = 'pending'",
             array((int)$project->id));
         if ($exists) {
             return;
         }
-        $delay = personas::reply_delay((string)$project->personaprofile);
+        $delay = $delay ?? personas::reply_delay((string)$project->personaprofile);
         $now = time();
         $job = new \stdClass();
         $job->courseid        = (int)$project->courseid;
@@ -489,8 +548,38 @@ class job_handler implements \local_aifeedback\async_handler {
     }
 
     /**
-     * Demande de la réponse différée du client à TOUS les messages en attente
-     * d'un projet (le lot). Le lot et ses métriques sont figés dans params.
+     * Fait répondre le client tout de suite aux messages en attente, y compris
+     * quand la réponse prévue a échoué ou n'a jamais été planifiée.
+     *
+     * @return string 'started' (réponse lancée), 'running' (déjà en cours) ou
+     *                '' (aucun message en attente, ou collaboration rompue)
+     */
+    public static function reply_now(\stdClass $project): string {
+        global $DB;
+        $projectid = (int)$project->id;
+        if ((string)$project->clientstatus === 'ended'
+                || !$DB->record_exists(self::TABLE_TICKET, array('projectid' => $projectid, 'status' => 'pending'))) {
+            return '';
+        }
+        $job = $DB->get_record_select(self::TABLE_JOB, "projectid = ? AND kind = 'ticket' AND status = 'pending'",
+            array($projectid), '*', IGNORE_MULTIPLE);
+        if ($job) {
+            // La tâche différée qui attendait ce job n'aura plus rien à faire.
+            $DB->set_field(self::TABLE_JOB, 'notbefore', time(), array('id' => (int)$job->id));
+            self::enqueue((int)$job->id);
+            return 'started';
+        }
+        if ($DB->record_exists(self::TABLE_JOB, array('projectid' => $projectid, 'kind' => 'ticket',
+                'status' => 'running'))) {
+            return 'running';
+        }
+        self::schedule_reply($project, 0);
+        return 'started';
+    }
+
+    /**
+     * Demande de la réponse différée du client aux messages en attente d'un
+     * projet (le lot, plafonné). Le lot est figé dans params.
      */
     private function ticket_request(\stdClass $job, array &$params): ?array {
         global $DB;
@@ -513,22 +602,17 @@ class job_handler implements \local_aifeedback\async_handler {
                     $taken[(int)$id] = true;
                 }
             }
-            $batch = array_values(array_filter($DB->get_records(self::TABLE_TICKET,
-                array('projectid' => (int)$project->id, 'status' => 'pending'), 'timecreated ASC'),
-                function($t) use ($taken) {
-                    return !isset($taken[(int)$t->id]);
-                }));
+            $waiting = $DB->get_records(self::TABLE_TICKET,
+                array('projectid' => (int)$project->id, 'status' => 'pending'), 'timecreated ASC, id ASC', 'id',
+                0, self::MAX_BATCH + count($taken));
+            $batch = array_slice(array_keys(array_diff_key($waiting, $taken)), 0, self::MAX_BATCH);
             if (empty($batch)) {
                 $this->log($job, 'Aucun message en attente.');
                 return null;
             }
-            $missions = $DB->get_records(self::TABLE_MISSION,
-                array('projectid' => (int)$project->id, 'status' => 'published'), 'sprint DESC', '*', 0, 1);
-            $params['_batch']     = array_map(function($t) {
-                return (int)$t->id;
-            }, $batch);
-            $params['_metrics']   = $this->batch_metrics($batch);
-            $params['_missionid'] = $missions ? (int)reset($missions)->id : 0;
+            $current = mission_manager::current_mission((int)$project->id);
+            $params['_batch']     = array_map('intval', $batch);
+            $params['_missionid'] = $current ? (int)$current->id : 0;
             $this->log($job, 'Réponse du client à ' . count($batch) . ' message(s)…');
         }
 
@@ -536,36 +620,43 @@ class job_handler implements \local_aifeedback\async_handler {
         if (empty($batch)) {
             return null;
         }
-        $mission = !empty($params['_missionid'])
-            ? $DB->get_record(self::TABLE_MISSION, array('id' => (int)$params['_missionid'])) : null;
-        return client::request($project, $mission ?: null, $batch, (array)$params['_metrics']);
+        $warned = $DB->get_fieldset_select(self::TABLE_TICKET, 'DISTINCT userid',
+            "projectid = ? AND reaction IN ('warning', 'ended')", array((int)$project->id));
+        return client::request($project, $this->frozen_mission($params), $batch, array_map('intval', $warned));
     }
 
     /**
      * Pose la réponse du client sur le lot demandé, puis met à jour l'état de
-     * la relation client.
+     * la relation client. La réaction n'est portée que par les messages que le
+     * client met en cause : elle pèse ensuite sur l'évaluation de leur auteur.
      */
     private function ticket_complete(\stdClass $job, array $params, array $result): void {
         global $DB;
 
         $project = $this->event_project($job, $params);
-        $res     = client::parse($result);
         $batch   = $this->ticket_batch($params);
         if (empty($batch)) {
             return;
         }
-        $reaction    = $res['reaction'];
-        $reactionval = ($reaction === 'none') ? null : $reaction;
+        $res      = client::parse($result, array_keys($batch));
+        $reaction = $res['reaction'];
+        $faulty   = $res['faulty'];
+        if ($reaction !== 'none' && empty($faulty) && count(array_unique(array_column($batch, 'userid'))) === 1) {
+            $faulty = array_keys($batch); // un seul auteur : le reproche ne peut viser que lui
+        }
+        // Aucun message désigné parmi ceux de plusieurs personnes : la réaction
+        // reste visible, mais n'est mise au compte d'aucune.
+        $others = ($reaction !== 'none' && empty($faulty)) ? $reaction . self::TEAM : null;
         $now = time();
 
-        // Réponse sur le DERNIER message ; réaction sur TOUS (attribution).
+        // Réponse sur le DERNIER message du lot.
         $last = end($batch);
         $latestid = (int)$last->id;
-        foreach ($batch as $t) {
+        foreach ($batch as $number => $t) {
             $upd = new \stdClass();
             $upd->id           = (int)$t->id;
             $upd->status       = 'answered';
-            $upd->reaction     = $reactionval;
+            $upd->reaction     = in_array($number, $faulty, true) ? $reaction : $others;
             $upd->timeanswered = $now;
             $upd->answer       = ((int)$t->id === $latestid) ? $res['reply'] : null;
             $DB->update_record(self::TABLE_TICKET, $upd);
@@ -582,12 +673,14 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $DB->set_field(self::TABLE_PROJECT, 'timemodified', $now, array('id' => $projectid));
 
-        // Les précisions données comptent dans la correction du livrable.
-        if (!empty($params['_missionid'])) {
-            correction_sync::sync_for_mission((int)$params['_missionid']);
+        // Les précisions données comptent dans la correction du livrable : celui
+        // du sprint où la question a été posée, qui peut ne plus être le dernier.
+        foreach (array_unique(array((int)($params['_missionid'] ?? 0), (int)$last->missionid)) as $missionid) {
+            correction_sync::sync_for_mission($missionid);
         }
 
-        $this->log($job, 'Réponse posée (réaction : ' . $reaction . ').');
+        $this->log($job, 'Réponse posée (réaction : ' . $reaction
+            . ($faulty ? ', message(s) ' . implode(', ', $faulty) : '') . ').');
 
         // Messages arrivés pendant la génération : ils auront leur réponse.
         if ($DB->record_exists(self::TABLE_TICKET, array('projectid' => $projectid, 'status' => 'pending'))) {
@@ -596,9 +689,10 @@ class job_handler implements \local_aifeedback\async_handler {
     }
 
     /**
-     * Tickets du lot figé encore sans réponse, dans l'ordre.
+     * Tickets du lot figé encore sans réponse, dans l'ordre. Leur numéro est
+     * leur place dans le lot : il ne bouge pas si un message disparaît.
      *
-     * @return \stdClass[]
+     * @return \stdClass[] numéro (à partir de 1) => ticket
      */
     private function ticket_batch(array $params): array {
         global $DB;
@@ -607,13 +701,77 @@ class job_handler implements \local_aifeedback\async_handler {
             return array();
         }
         list($insql, $inparams) = $DB->get_in_or_equal($ids);
-        return array_values($DB->get_records_select(self::TABLE_TICKET,
-            "id $insql AND status = ?", array_merge($inparams, array('pending')), 'timecreated ASC'));
+        $rows = $DB->get_records_select(self::TABLE_TICKET,
+            "id $insql AND status = ?", array_merge($inparams, array('pending')));
+        $out = array();
+        foreach (array_values($ids) as $i => $id) {
+            if (isset($rows[$id])) {
+                $out[$i + 1] = $rows[$id];
+            }
+        }
+        return $out;
     }
 
     // =====================================================================
     //  ÉVALUATION DE LA COMMUNICATION CLIENT (un job par étudiant)
     // =====================================================================
+
+    /**
+     * L'évaluation d'un étudiant est-elle à (re)faire ? Une évaluation déjà
+     * envoyée, corrigée ou écartée par l'enseignant n'est pas refaite sans raison.
+     *
+     * @param \stdClass|null $eval
+     * @param int            $lastactivity dernier message, ou dernière réponse reçue (0 = aucun message)
+     */
+    public static function needs_commeval(?\stdClass $eval, int $lastactivity): bool {
+        if ($lastactivity <= 0) {
+            return false;
+        }
+        if (!$eval || $eval->status === 'failed') {
+            return true;
+        }
+        return !in_array($eval->status, array('pending', 'discarded'), true) && empty($eval->edited)
+            && $lastactivity > (int)$eval->timeevaluated;
+    }
+
+    /**
+     * Retire un job de la liste. L'évaluation qu'il devait faire retrouve son
+     * état d'avant : sans cela, elle resterait « en cours » pour toujours.
+     */
+    public static function cancel(\stdClass $job): void {
+        global $DB;
+        $DB->delete_records(self::TABLE_JOB, array('id' => (int)$job->id));
+        if ($job->kind === 'commeval' && $job->status === 'pending') {
+            $params = json_decode((string)$job->params, true) ?: array();
+            self::set_commeval_status($params, (string)($params['previous'] ?? '') ?: 'failed');
+        }
+    }
+
+    /** Évaluations « en cours » dont le job n'existe plus. */
+    public static function release_lost_commevals(int $projectid): void {
+        global $DB;
+        $waiting = $DB->get_records_menu(self::TABLE_COMMEVAL,
+            array('projectid' => $projectid, 'status' => 'pending'), '', 'userid, id');
+        if (empty($waiting)) {
+            return;
+        }
+        foreach ($DB->get_records_select(self::TABLE_JOB,
+                "projectid = ? AND kind = 'commeval' AND status IN ('pending', 'running')",
+                array($projectid), '', 'id, params') as $job) {
+            $params = json_decode((string)$job->params, true) ?: array();
+            unset($waiting[(int)($params['userid'] ?? 0)]);
+        }
+        foreach ($waiting as $id) {
+            $DB->set_field(self::TABLE_COMMEVAL, 'status', 'failed', array('id' => $id));
+        }
+    }
+
+    /** Nouvel état d'une évaluation en cours ; sans effet si l'enseignant s'en est occupé entre-temps. */
+    private static function set_commeval_status(array $params, string $status): void {
+        global $DB;
+        $DB->set_field_select(self::TABLE_COMMEVAL, 'status', $status, 'projectid = ? AND userid = ? AND status = ?',
+            array((int)($params['projectid'] ?? 0), (int)($params['userid'] ?? 0), 'pending'));
+    }
 
     /**
      * Met en file l'évaluation de la communication d'un étudiant.
@@ -629,6 +787,7 @@ class job_handler implements \local_aifeedback\async_handler {
 
         $existing = $DB->get_record(self::TABLE_COMMEVAL,
             array('projectid' => (int)$project->id, 'userid' => $userid));
+        $previous = ($existing && $existing->status !== 'pending') ? (string)$existing->status : '';
         $rec = $existing ?: new \stdClass();
         $rec->projectid    = (int)$project->id;
         $rec->userid       = $userid;
@@ -648,8 +807,8 @@ class job_handler implements \local_aifeedback\async_handler {
         $job->userid          = $teacherid;
         $job->projectid       = (int)$project->id;
         $job->kind            = 'commeval';
-        $job->params          = json_encode(array('projectid' => (int)$project->id, 'userid' => $userid),
-            JSON_UNESCAPED_UNICODE);
+        $job->params          = json_encode(array('projectid' => (int)$project->id, 'userid' => $userid,
+            'previous' => $previous), JSON_UNESCAPED_UNICODE);
         $job->status          = 'pending';
         $job->log             = '';
         $job->lasterror       = null;
@@ -670,14 +829,13 @@ class job_handler implements \local_aifeedback\async_handler {
         global $DB;
 
         $project = $this->event_project($job, $params);
-        $tickets = $DB->get_records(self::TABLE_TICKET,
-            array('projectid' => (int)$project->id, 'userid' => (int)($params['userid'] ?? 0)), 'timecreated ASC');
+        $params['_readat'] = time(); // un message arrivé ensuite rendra l'évaluation à refaire
         try {
-            $spec = communication::request($project, array_values($tickets));
+            $spec = communication::request($project,
+                self::commeval_tickets((int)$project->id, (int)($params['userid'] ?? 0)));
         } catch (\moodle_exception $e) {
             if ($e->errorcode === 'comm_notickets') {
-                $DB->set_field_select(self::TABLE_COMMEVAL, 'status', 'failed', 'projectid = ? AND userid = ?',
-                    array((int)$project->id, (int)($params['userid'] ?? 0)));
+                self::set_commeval_status($params, 'failed');
                 $this->log($job, $e->getMessage());
                 return null;
             }
@@ -685,6 +843,46 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $params['_flags'] = $spec['flags'];
         return $spec;
+    }
+
+    /**
+     * Messages d'un étudiant, avec la réponse qu'il a reçue. Le client répond en
+     * une fois à toute l'équipe, sous le dernier message du lot : la réponse est
+     * souvent sous le message d'un camarade.
+     *
+     * @return \stdClass[] tickets, plus reply (réponse, sous le dernier message du lot de
+     *                     l'étudiant) et others (elle contient un reproche fait à un autre)
+     */
+    public static function commeval_tickets(int $projectid, int $userid): array {
+        global $DB;
+        $tickets = array_reverse(array_values($DB->get_records(self::TABLE_TICKET,
+            array('projectid' => $projectid, 'userid' => $userid), 'timecreated DESC, id DESC', '*', 0, self::MAX_EVAL)));
+
+        $answers = array();
+        $blamed  = array();
+        $times = array_filter(array_unique(array_map('intval', array_column($tickets, 'timeanswered'))));
+        if (!empty($times)) {
+            list($insql, $inparams) = $DB->get_in_or_equal(array_values($times));
+            foreach ($DB->get_records_select(self::TABLE_TICKET, "projectid = ? AND timeanswered $insql",
+                    array_merge(array($projectid), $inparams), 'timecreated ASC, id ASC',
+                    'id, userid, answer, reaction, timeanswered') as $row) {
+                $time = (int)$row->timeanswered;
+                if (trim((string)$row->answer) !== '') {
+                    $answers[$time] = (string)$row->answer;
+                }
+                if (trim((string)$row->reaction) !== '') {
+                    $blamed[$time][(int)$row->userid] = (string)$row->reaction;
+                }
+            }
+        }
+        foreach ($tickets as $i => $t) {
+            $time = (int)$t->timeanswered;
+            $last = $time > 0 && (!isset($tickets[$i + 1]) || (int)$tickets[$i + 1]->timeanswered !== $time);
+            $own  = (string)($blamed[$time][$userid] ?? '');
+            $t->reply  = $last ? (string)($answers[$time] ?? '') : '';
+            $t->others = !empty($blamed[$time]) && !in_array($own, array('warning', 'ended'), true);
+        }
+        return $tickets;
     }
 
     /**
@@ -696,41 +894,17 @@ class job_handler implements \local_aifeedback\async_handler {
         $eval = communication::parse($result, (array)($params['_flags'] ?? array()));
         $rec  = $DB->get_record(self::TABLE_COMMEVAL,
             array('projectid' => (int)($params['projectid'] ?? 0), 'userid' => (int)($params['userid'] ?? 0)));
-        if (!$rec) {
-            return; // évaluation supprimée entre-temps
+        if (!$rec || !in_array($rec->status, array('pending', 'failed'), true)) {
+            return; // évaluation supprimée, ou reprise en main par l'enseignant entre-temps
         }
         $rec->colour       = $eval['colour'];
         $rec->score        = $eval['score'];
         $rec->comment      = $eval['comment'];
         $rec->status       = 'draft';
+        $rec->edited       = 0;
+        $rec->timeevaluated = (int)($params['_readat'] ?? time());
         $rec->timemodified = time();
         $DB->update_record(self::TABLE_COMMEVAL, $rec);
-    }
-
-    /**
-     * Métriques de relance d'un lot (pour juger l'éventuel harcèlement).
-     */
-    private function batch_metrics(array $batch): array {
-        $senders = array();
-        $times = array();
-        foreach ($batch as $t) {
-            $senders[(int)$t->userid] = true;
-            $times[] = (int)$t->timecreated;
-        }
-        sort($times);
-        $mininterval = 0;
-        for ($i = 1; $i < count($times); $i++) {
-            $gap = $times[$i] - $times[$i - 1];
-            if ($i === 1 || $gap < $mininterval) {
-                $mininterval = $gap;
-            }
-        }
-        return array(
-            'count'       => count($batch),
-            'senders'     => count($senders),
-            'mininterval' => $mininterval,
-            'sincefirst'  => time() - (int)(isset($times[0]) ? $times[0] : time()),
-        );
     }
 
     // =====================================================================
@@ -1030,9 +1204,12 @@ class job_handler implements \local_aifeedback\async_handler {
         $DB->set_field(self::TABLE_JOB, 'timemodified', time(), array('id' => $job->id));
     }
 
-    /** Garantit du HTML (enveloppe le texte brut dans des <p>). */
+    /**
+     * Texte du modèle en HTML nettoyé : le devoir affiche ses instructions sans
+     * les filtrer, car il les suppose écrites par un enseignant.
+     */
     private function ensure_html(string $text): string {
-        return assign_factory::ensure_html($text);
+        return clean_text(assign_factory::ensure_html($text), FORMAT_HTML);
     }
 
     /** Tronque proprement une chaîne. */

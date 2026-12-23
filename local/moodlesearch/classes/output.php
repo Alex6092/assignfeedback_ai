@@ -15,6 +15,12 @@ class output {
     /** Longueur maximale d'un extrait affiché. */
     const SNIPPET = 320;
 
+    /** Adresse qui lance une recherche depuis MoodleSearch. */
+    private static function search_url(string $q, string $tab, string $period, array $more = array()): moodle_url {
+        return new moodle_url('/local/moodlesearch/index.php',
+            array('q' => $q, 'tab' => $tab, 'period' => $period, 'sesskey' => sesskey()) + $more);
+    }
+
     /** Formulaire de recherche (GET : URL partageable, bouton « Retour » fonctionnel). */
     public static function search_form(string $q, string $tab, string $period): string {
         $url = new moodle_url('/local/moodlesearch/index.php');
@@ -25,6 +31,7 @@ class output {
             'aria-label' => get_string('search_placeholder', 'local_moodlesearch'),
             'placeholder' => get_string('search_placeholder', 'local_moodlesearch')));
         $html .= html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'tab', 'value' => $tab));
+        $html .= html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()));
         $options = array();
         foreach (searcher::PERIODS as $p) {
             $options[$p] = get_string('period_' . $p, 'local_moodlesearch');
@@ -42,7 +49,7 @@ class output {
     public static function tabs(string $q, string $tab, string $period): string {
         $items = '';
         foreach (searcher::TABS as $t) {
-            $url = new moodle_url('/local/moodlesearch/index.php', array('q' => $q, 'tab' => $t, 'period' => $period));
+            $url = self::search_url($q, $t, $period);
             $attrs = array('class' => 'nav-link' . ($t === $tab ? ' active' : ''), 'href' => $url->out(false));
             if ($t === $tab) {
                 $attrs['aria-current'] = 'page';
@@ -105,8 +112,7 @@ class output {
         $html = html_writer::tag('ol', $html, array('class' => 'moodlesearch-results'));
 
         if (!$more && count($res->items) >= $res->count && $res->count < searcher::MORE_COUNT) {
-            $moreurl = new moodle_url('/local/moodlesearch/index.php',
-                array('q' => $q, 'tab' => $tab, 'period' => $period, 'more' => 1));
+            $moreurl = self::search_url($q, $tab, $period, array('more' => 1));
             $html .= html_writer::div(html_writer::link($moreurl, get_string('moreresults', 'local_moodlesearch'),
                 array('class' => 'btn btn-outline-secondary')), 'moodlesearch-more');
         }
@@ -132,8 +138,7 @@ class output {
         }
         $items = '';
         foreach ($searches as $s) {
-            $url = new moodle_url('/local/moodlesearch/index.php',
-                array('q' => $s->query, 'tab' => $s->tab, 'period' => $s->period));
+            $url = self::search_url((string)$s->query, (string)$s->tab, (string)$s->period);
             $items .= html_writer::tag('li', html_writer::link($url, s($s->query)));
         }
         return html_writer::div(
@@ -176,6 +181,9 @@ class output {
                 $out['level'] = 'info';
                 $out['showlink'] = true;
                 break;
+            case 'toomany':
+                $out['showlink'] = true;
+                break;
             case 'blocked':
             case 'exam':
             case 'invalid':
@@ -183,6 +191,8 @@ class output {
                 $out['level'] = 'danger';
                 break;
             case 'nomac':
+            case 'taken':
+            case 'toomanydevices':
                 $out['showlink'] = true;
                 $out['macurl'] = (new moodle_url('/blocks/opnsenseaccess/student.php'))->out(false);
                 break;
