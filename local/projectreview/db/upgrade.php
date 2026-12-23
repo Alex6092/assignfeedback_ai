@@ -41,5 +41,15 @@ function xmldb_local_projectreview_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122400, 'local', 'projectreview');
     }
 
+    if ($oldversion < 2026122601) {
+        // Questions à l'enseignant sur le barème.
+        foreach (array('local_projectreview_ask', 'local_projectreview_question') as $name) {
+            if (!$dbman->table_exists($name)) {
+                $dbman->install_one_table_from_xmldb_file(__DIR__ . '/install.xml', $name);
+            }
+        }
+        upgrade_plugin_savepoint(true, 2026122601, 'local', 'projectreview');
+    }
+
     return true;
 }

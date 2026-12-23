@@ -1565,7 +1565,7 @@ Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
 ```
 remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
        ─► deux enquêtes par critère, avec outils de lecture
-       ─► arbitrage si elles diffèrent ─► commentaire
+       ─► arbitrage si elles diffèrent ─► vérification des faits ─► commentaire
        ─► (toute la classe corrigée) comparaison des copies ─► relecture des écarts
        ─► grille remplie, note appliquée
 ```
@@ -1577,16 +1577,35 @@ remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
 | Enquête | 8 tours de lecture au plus par critère, puis l'IA doit conclure. Elle compare par écrit le travail à chaque niveau ; si plusieurs descriptions sont vraies, elle prend la plus haute |
 | Preuves | Chaque fichier, ligne, commit ou ticket cité est contrôlé. Une fiche sans preuve valable est refusée une fois, puis le critère est rendu « À vérifier par vous » |
 | Deux avis | Chaque critère est jugé deux fois, sans que la seconde enquête voie la première. Même niveau : c'est fini. Sinon, une troisième lit les deux avis, vérifie ce qui les sépare et décide |
+| Faits vérifiés | Chaque affirmation dont dépend un niveau est posée seule au modèle, avec le code, sans dire d'où elle vient. Jugée fausse deux fois, elle fait refaire l'enquête sur le critère ; si la nouvelle fiche se trompe encore, le critère est « À vérifier par vous » |
 | Note | Appliquée d'elle-même si « Appliquer automatiquement la note proposée par l'IA » est coché (par défaut), sinon proposée |
 
 La note reste **retenue**, et l'élève ne voit rien avant votre validation, si :
 
-- un critère n'a pas pu être jugé ;
+- un critère n'a pas pu être jugé, ou le code contredit deux fois ce que l'agent en dit ;
 - le travail contient un texte qui cherche à influencer la correction, même vu par un seul
   des deux avis ;
 - un PDF remis vient d'un générateur reconnu.
 
 Une note ou une grille que vous avez saisie n'est jamais remplacée.
+
+### Questions sur le barème
+
+Un barème laisse toujours des points flous : un jalon commencé compte-t-il ? Un message dans
+la console suffit-il à « signaler une erreur » ? L'agent les trouve là où il a hésité.
+
+1. Il corrige les **premières copies** (3 par défaut), puis relit les critères où ses avis ont
+   divergé. Sans hésitation, tout continue sans vous.
+2. Sinon, il vous envoie une **notification**. La page des questions propose pour chacune
+   deux à quatre règles ; vous en choisissez une, vous l'adaptez, ou vous **en discutez avec
+   l'agent**.
+3. Votre réponse devient une **précision du barème**, valable pour toute la classe. Seuls les
+   critères concernés sont corrigés à nouveau, puis les autres copies suivent.
+
+Les notes attendent vos réponses, et l'élève ne voit rien. Sans réponse après 24 heures (réglable),
+l'agent applique la règle qu'il recommande. Vous pouvez changer une réponse plus tard : le
+critère est corrigé à nouveau, sauf sur les copies que vous avez notées vous-même. Cinq
+questions au plus par passage, jamais sur un élève.
 
 ### Harmonisation de la classe
 
@@ -1629,6 +1648,10 @@ l'ouvre depuis le formulaire de notation ou la page « Gestion des feedbacks IA 
 | Copies corrigées en même temps | 1 | À garder : deux copies en alternance effacent le cache du moteur |
 | Tours par critère | 8 | Au-delà, l'IA doit conclure |
 | Taille d'une enquête | 60 000 tokens | À garder nettement sous le contexte du modèle |
+| Poser des questions sur le barème | oui | Après les premières copies, si l'agent a hésité |
+| Copies corrigées avant les questions | 3 | Moins si le devoir en compte moins |
+| Délai de réponse | 24 h | Ensuite, la règle recommandée s'applique ; 0 : sans limite |
+| Vérifier les faits | oui | Une demande courte par affirmation ; quelques minutes de plus par copie, moins d'erreurs de lecture |
 | Réflexion du modèle | non | Plus lent, jugement parfois plus fin |
 
 Le modèle doit savoir **appeler des outils**. C'est le modèle des corrections, ou celui du
@@ -1787,7 +1810,9 @@ local/projectreview/               Agent de correction des projets (facultatif)
 │   ├── facts.php                  Faits calculés sans IA
 │   ├── workspace.php              Outils de lecture de l'agent et contrôle des preuves
 │   ├── agent.php                  Consignes, tours, conclusion, commentaire final
+│   ├── checker.php                Vérification des faits, une affirmation à la fois
 │   ├── review.php / job_handler.php   Déroulement, file, reprise, résultat remis au devoir
+│   ├── questions.php              Questions sur le barème, réponses, discussion
 │   ├── harmony.php                Attente de la classe, comparaison, rappel de fin de séance
 │   └── dossier.php                Rendu du dossier pour l'enseignant
 ├── view.php                       Dossier de l'agent (enseignants)

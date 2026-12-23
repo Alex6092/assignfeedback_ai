@@ -212,6 +212,28 @@ Un même travail corrigé deux fois ne recevait pas toujours le même niveau (pa
 
 Les enquêtes d'une copie avancent sur deux lignes, une par serveur : dès qu'une ligne a rendu sa fiche, elle prend la suivante.
 
+### Vérifier les faits
+
+Les trois avis viennent du même modèle, qui refait souvent la même erreur de lecture. Le contrôle des preuves dit qu'un extrait existe, pas que la conclusion tirée de cet extrait est juste. D'où une phase de plus (0.3.0), après les enquêtes :
+
+- Avec sa fiche, l'agent donne **deux à huit affirmations** : celles dont dépend le niveau ou que reprend la remarque.
+- Chacune est posée **seule**, avec le code du travail, sans le critère ni le niveau : vraie, fausse ou indécidable.
+- Jugée fausse, elle est posée une seconde fois. Il faut **deux réponses « fausse »** : un doute ne fait rien refaire.
+- Un fait faux fait refaire l'enquête sur ce critère, avec la raison sous les yeux. La nouvelle fiche est vérifiée à son tour ; contredite elle aussi, elle laisse le critère à l'enseignant.
+- Le commentaire général s'appuie sur les faits confirmés.
+
+Cette phase ne trouve pas les **oublis** : elle ne vérifie que ce qui est écrit. Contre eux, il faut une grille précise (partie 11).
+
+### Demander à l'enseignant
+
+L'agent est un harnais autour d'un modèle : il lui manquait la possibilité de poser une question. Trois notes sur trente-six ont changé d'un passage à l'autre, et les trois tenaient à un point que l'enseignant aurait réglé d'une phrase.
+
+- **Quand** : après les premières copies, jamais avant. Lu seul, un barème flou ne donne que des questions théoriques. Avec deux avis divergents sous les yeux, le modèle a trouvé le vrai point flou dans les deux cas essayés.
+- **Quoi** : une règle générale, avec deux à quatre réponses prêtes à être ajoutées au barème. Jamais une décision sur un élève.
+- **Ensuite** : la réponse entre dans le dossier de toutes les enquêtes, avec priorité sur la grille. Seuls les critères concernés sont refaits, sur les copies déjà corrigées.
+- **Sans blocage** : passé un délai, la règle recommandée s'applique, et l'enseignant peut encore la changer. Une panne à l'écriture des questions laisse la correction continuer.
+- **Discussion** : appel direct, hors de la file des corrections. L'agent n'y voit que les avis des correcteurs, pas les travaux, et le dit.
+
 ### Harmoniser la classe
 
 Les rôles sont séparés, parce que le modèle ne sait pas tout faire aussi bien :
@@ -390,6 +412,18 @@ Contre-essai : quand on réunit exprès deux copies différentes, la relecture r
 
 La réflexion du modèle n'améliore pas le rangement : 3 sur 3, mais 38 s au lieu de 3 s.
 
+**Vérifier : une affirmation à la fois.** Affirmations tirées de fiches sur de vrais travaux d'étudiants, vraies ou fausses, vérifiées à la main, trois essais chacune.
+
+| Ce qu'on demande au modèle | Réponses justes |
+|---|---|
+| Une affirmation seule, avec le code | **56 sur 57** |
+| Toutes les affirmations d'un travail ensemble | 55 sur 57, mais 1 sur 3 sur la plus délicate, contre 3 sur 3 seule |
+| Relire la fiche entière et lister ses erreurs | Erreur délicate manquée 3 fois sur 3, et des erreurs inventées quand il manquait un fichier |
+
+L'erreur délicate était une condition inversée (« lève une exception quand la bibliothèque est trouvée »), que deux avis et un arbitrage avaient laissée passer.
+
+**Une grille par jalon plutôt qu'un décompte.** « Au moins la moitié des jalons » a donné 3 points puis 0 au même travail, avec le même constat : la grille ne disait pas comment compter un jalon commencé. Un critère par jalon, avec la liste des points à trouver, laisse moins de place à l'interprétation et aide à ne rien oublier.
+
 **Écarté :** cloner les dépôts sur le serveur Moodle (Git à installer, disque, surface d'attaque) ; confier la boucle à un agent hébergé en ligne (données d'élèves, coût, alors que l'infrastructure locale existe).
 
 ## 12. Décisions à prendre
@@ -405,9 +439,8 @@ La réflexion du modèle n'améliore pas le rangement : 3 sur 3, mais 38 s au li
 
 - Le second serveur Strata : seul le premier a été mesuré.
 - Le contexte déclaré et le ratio de tokens dans le catalogue de production du load balancer.
-- La qualité de Qwen 4 35B A3B sur de vrais projets d'élèves. Essayé seulement sur des copies inventées et un dépôt public.
-- L'agent à travers le vrai load balancer : les essais ont utilisé un faux load balancer, puis Strata en direct.
-- Les deux avis sur un dépôt GitHub : la limite de 60 requêtes par heure sans jeton a arrêté l'essai.
+- La stabilité de la note d'un même travail avec la grille par jalon, sur assez de copies.
+- L'agent sur un projet de plusieurs semaines : les essais réels portent sur un devoir de deux heures et des TP de deux semaines.
 - Deux enquêtes de front sur deux vrais serveurs, et l'harmonisation d'une classe de plus de quatre copies.
 - La notification de fin de séance dans l'interface de Moodle : son contenu et ses destinataires sont testés, pas son affichage.
 - L'envoi des couleurs par critère jusqu'au vrai serveur EFE.

@@ -1,0 +1,27 @@
+.projectreview-questions { max-width: 860px; }
+.projectreview-questions .pr-card { border: 1px solid #ced4da; border-left: 4px solid #0f6cbf; border-radius: .5rem; padding: 1rem 1.25rem; margin-bottom: 1rem; scroll-margin-top: 5rem; }
+.projectreview-questions .pr-card.pr-done { border-left-color: #357a32; }
+.projectreview-questions .pr-head { display: flex; gap: .75rem; font-size: .85rem; opacity: .8; }
+.projectreview-questions .pr-step { font-weight: 600; white-space: nowrap; }
+.projectreview-questions .pr-criterion { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.projectreview-questions .pr-question { font-size: 1.15rem; margin: .5rem 0; }
+.projectreview-questions .pr-context { opacity: .85; }
+.projectreview-questions .pr-options { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.projectreview-questions .pr-option { display: flex; align-items: flex-start; gap: .75rem; width: 100%; text-align: left; white-space: normal; border: 1px solid #ced4da; border-radius: .5rem; padding: .6rem .8rem; }
+.projectreview-questions .pr-option:hover, .projectreview-questions .pr-option:focus { border-color: #0f6cbf; }
+.projectreview-questions .pr-option.pr-on { border-color: #0f6cbf; box-shadow: inset 0 0 0 1px #0f6cbf; }
+.projectreview-questions .pr-number { flex: none; width: 1.5rem; height: 1.5rem; line-height: 1.5rem; text-align: center; border-radius: .25rem; background: rgba(15, 108, 191, .15); font-weight: 600; }
+.projectreview-questions .pr-badge { flex: none; margin-left: auto; }
+.projectreview-questions .pr-label { display: block; font-weight: 600; margin: .75rem 0 .25rem; }
+.projectreview-questions .pr-thread { display: grid; gap: .5rem; }
+.projectreview-questions .pr-bubble { border-radius: .5rem; padding: .5rem .8rem; max-width: 90%; background: rgba(127, 127, 127, .12); }
+.projectreview-questions .pr-teacher { justify-self: end; background: rgba(15, 108, 191, .15); }
+.projectreview-questions .pr-who { font-size: .8rem; font-weight: 600; opacity: .8; }
+.projectreview-questions .pr-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.projectreview-questions .pr-wait .pr-text { opacity: .7; font-style: italic; }
+.projectreview-questions .pr-proposal { border-left: 3px solid #0f6cbf; padding-left: .75rem; margin-top: .5rem; display: grid; gap: .4rem; justify-items: start; }
+.projectreview-questions .pr-send { display: flex; gap: .5rem; align-items: flex-end; margin-top: .5rem; }
+.projectreview-questions .pr-actions { margin-top: .75rem; display: flex; gap: .5rem; align-items: center; }
+.projectreview-questions .pr-sum { display: grid; gap: .4rem; justify-items: start; }
+.projectreview-questions .pr-kept { font-weight: 600; }
+.projectreview-questions [hidden] { display: none !important; }
