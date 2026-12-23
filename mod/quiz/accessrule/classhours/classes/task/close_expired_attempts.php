@@ -3,6 +3,8 @@ namespace quizaccess_classhours\task;
 
 defined('MOODLE_INTERNAL') || die();
 
+use local_classhours\access;
+use local_classhours\schedule;
 use mod_quiz\quiz_attempt;
 
 /**
@@ -13,6 +15,10 @@ use mod_quiz\quiz_attempt;
  * au début de la tentative), mais ce champ est recalculé SANS les règles
  * d'accès quand les dates ou les dérogations du test changent. Cette tâche
  * repasse donc sur les tentatives ouvertes des tests restreints.
+ *
+ * Comme le cœur, elle laisse passer le délai d'envoi (graceperiodmin) : elle
+ * tourne à la seconde où un créneau se termine, quand les navigateurs envoient
+ * les dernières réponses.
  */
 class close_expired_attempts extends \core\task\scheduled_task {
 
@@ -39,16 +45,26 @@ class close_expired_attempts extends \core\task\scheduled_task {
             'pattern'    => '%"classhours"%',
         ));
 
+        access::reset_cache();
+        schedule::reset_cache();
         $now = time();
+        $delay = schedule::submission_delay();
         $closed = 0;
         foreach ($attempts as $attempt) {
             try {
-                quiz_attempt::create((int)$attempt->id)->handle_if_time_expired($now, false);
+                $attemptobj = quiz_attempt::create((int)$attempt->id);
+                $end = $attemptobj->get_access_manager($now)->get_end_time($attemptobj->get_attempt());
+                if ($end !== false && $end <= $now && $now < $end + $delay) {
+                    continue;
+                }
+                $attemptobj->handle_if_time_expired($now, false);
                 $state = $DB->get_field('quiz_attempts', 'state', array('id' => $attempt->id));
                 if ($state !== $attempt->state) {
                     $closed++;
                 }
             } catch (\Throwable $e) {
+                // Sans quoi la transaction restée ouverte annulerait aussi les suivantes.
+                $DB->force_transaction_rollback();
                 mtrace('quizaccess_classhours : tentative ' . $attempt->id . ' — ' . $e->getMessage());
             }
         }

@@ -34,6 +34,9 @@ class provider implements
     const EXTRATIME = 'local_classhours_extratime';
     const PRESENT = 'local_classhours_present';
 
+    /** Essais faux du code de séance (effacés à la fermeture). */
+    const CODETRY = 'local_classhours_codetry';
+
     public static function get_metadata(collection $collection): collection {
         $collection->add_database_table(self::TABLE, array(
             'userid'          => 'privacy:metadata:grant:userid',
@@ -67,13 +70,18 @@ class provider implements
             'userid'      => 'privacy:metadata:present:userid',
             'timecreated' => 'privacy:metadata:present:timecreated',
         ), 'privacy:metadata:present');
+        $collection->add_database_table(self::CODETRY, array(
+            'userid'    => 'privacy:metadata:codetry:userid',
+            'tries'     => 'privacy:metadata:codetry:tries',
+            'waituntil' => 'privacy:metadata:codetry:waituntil',
+        ), 'privacy:metadata:codetry');
         $collection->add_subsystem_link('core_message', array(), 'privacy:metadata:messages');
         return $collection;
     }
 
     /**
      * Données d'élève des activités surveillées, par cours : demandes de
-     * rattrapage, tiers-temps, codes de séance saisis.
+     * rattrapage, tiers-temps, codes de séance saisis ou essayés.
      *
      * @return array [sql, params] : ids de cours de l'élève
      */
@@ -85,8 +93,10 @@ class provider implements
                 AND (ctx.instanceid IN (SELECT courseid FROM {' . self::CATCHUP . '} WHERE userid = :u1)
                      OR ctx.instanceid IN (SELECT courseid FROM {' . self::EXTRATIME . '} WHERE userid = :u2)
                      OR ctx.instanceid IN (SELECT g.courseid FROM {' . self::PRESENT . '} p
-                                             JOIN {' . self::GATE . '} g ON g.id = p.gateid WHERE p.userid = :u3))',
-            array('level' => CONTEXT_COURSE, 'u1' => $userid, 'u2' => $userid, 'u3' => $userid),
+                                             JOIN {' . self::GATE . '} g ON g.id = p.gateid WHERE p.userid = :u3)
+                     OR ctx.instanceid IN (SELECT g.courseid FROM {' . self::CODETRY . '} t
+                                             JOIN {' . self::GATE . '} g ON g.id = t.gateid WHERE t.userid = :u4))',
+            array('level' => CONTEXT_COURSE, 'u1' => $userid, 'u2' => $userid, 'u3' => $userid, 'u4' => $userid),
         );
     }
 
@@ -132,6 +142,9 @@ class provider implements
             'SELECT userid FROM {' . self::EXTRATIME . '} WHERE courseid = :courseid', $params);
         $userlist->add_from_sql('userid',
             'SELECT p.userid FROM {' . self::PRESENT . '} p JOIN {' . self::GATE . '} g ON g.id = p.gateid
+              WHERE g.courseid = :courseid', $params);
+        $userlist->add_from_sql('userid',
+            'SELECT t.userid FROM {' . self::CODETRY . '} t JOIN {' . self::GATE . '} g ON g.id = t.gateid
               WHERE g.courseid = :courseid', $params);
     }
 
@@ -214,13 +227,21 @@ class provider implements
                 $present[] = (object)array('cmid' => (int)$row->cmid,
                     'timecreated' => transform::datetime((int)$row->timecreated));
             }
+            $codetries = array();
+            foreach ($DB->get_records_sql('SELECT t.id, g.cmid, t.tries, t.waituntil FROM {' . self::CODETRY . '} t
+                                             JOIN {' . self::GATE . '} g ON g.id = t.gateid
+                                            WHERE g.courseid = :courseid AND t.userid = :userid ORDER BY t.id',
+                    array('courseid' => $context->instanceid, 'userid' => $userid)) as $row) {
+                $codetries[] = (object)array('cmid' => (int)$row->cmid, 'tries' => (int)$row->tries,
+                    'waituntil' => $row->waituntil ? transform::datetime((int)$row->waituntil) : '');
+            }
 
-            if ($foryou || $byyou || $catchups || $extratime !== false || $present) {
+            if ($foryou || $byyou || $catchups || $extratime !== false || $present || $codetries) {
                 writer::with_context($context)->export_data(
                     array(get_string('privacy:path_supervised', 'local_classhours')),
                     (object)array('openedforyou' => $foryou, 'openedorclosedbyyou' => $byyou,
                         'catchuprequests' => $catchups, 'extratimepercent' => $extratime !== false ? (int)$extratime : null,
-                        'sessioncodes' => $present));
+                        'sessioncodes' => $present, 'sessioncodetries' => $codetries));
             }
         }
     }
@@ -228,8 +249,10 @@ class provider implements
     public static function delete_data_for_all_users_in_context(\context $context) {
         global $DB;
         if ($context instanceof \context_course) {
-            $DB->delete_records_select(self::PRESENT, 'gateid IN (SELECT id FROM {' . self::GATE . '} WHERE courseid = ?)',
-                array($context->instanceid));
+            foreach (array(self::PRESENT, self::CODETRY) as $table) {
+                $DB->delete_records_select($table, 'gateid IN (SELECT id FROM {' . self::GATE . '} WHERE courseid = ?)',
+                    array($context->instanceid));
+            }
             $DB->delete_records(self::TABLE, array('courseid' => $context->instanceid));
             $DB->delete_records(self::GATE, array('courseid' => $context->instanceid));
             $DB->delete_records(self::CATCHUP, array('courseid' => $context->instanceid));
@@ -281,7 +304,9 @@ class provider implements
         // Activités surveillées : demandes de rattrapage, tiers-temps, codes saisis.
         $DB->delete_records_select(self::CATCHUP, "courseid = :courseid AND userid $insql", $params);
         $DB->delete_records_select(self::EXTRATIME, "courseid = :courseid AND userid $insql", $params);
-        $DB->delete_records_select(self::PRESENT, 'userid ' . $insql . ' AND gateid IN (SELECT id FROM {' . self::GATE
-            . '} WHERE courseid = :courseid)', $params);
+        foreach (array(self::PRESENT, self::CODETRY) as $table) {
+            $DB->delete_records_select($table, 'userid ' . $insql . ' AND gateid IN (SELECT id FROM {' . self::GATE
+                . '} WHERE courseid = :courseid)', $params);
+        }
     }
 }

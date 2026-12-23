@@ -38,6 +38,9 @@ class schedule {
     /** @var schedule[] cache de requête, par cours */
     private static $cache = array();
 
+    /** @var array "courseid|userid" => int[] groupes, mémorisés pour la requête */
+    private static $groupids = array();
+
     /** @var int */
     private $courseid;
 
@@ -107,11 +110,17 @@ class schedule {
      * @param int|null $courseid null = tous les cours
      */
     public static function reset_cache(?int $courseid = null): void {
+        self::reset_groups();
         if ($courseid === null) {
             self::$cache = array();
         } else {
             unset(self::$cache[$courseid]);
         }
+    }
+
+    /** Oublie les groupes mémorisés (tâches planifiées, tests). */
+    public static function reset_groups(): void {
+        self::$groupids = array();
     }
 
     /** Heure courante (horloge Moodle, simulable dans les tests). */
@@ -129,6 +138,15 @@ class schedule {
             $minutes = self::DEFAULT_GRACE_MINUTES;
         }
         return max(0, (int)$minutes) * MINSECS;
+    }
+
+    /**
+     * Délai laissé au navigateur pour envoyer un test à la fin du temps, en
+     * secondes : celui du cœur (« Délai de grâce minimal », 60 s par défaut),
+     * qui accepte l'envoi pendant ce délai et ne clôt les tentatives qu'après.
+     */
+    public static function submission_delay(): int {
+        return max(0, (int)get_config('quiz', 'graceperiodmin'));
     }
 
     public function get_courseid(): int {
@@ -185,10 +203,51 @@ class schedule {
      * @return int[]
      */
     public function user_groupids(int $userid): array {
-        global $CFG;
-        require_once($CFG->libdir . '/grouplib.php');
-        $groups = groups_get_user_groups($this->courseid, $userid);
-        return array_map('intval', array_values($groups[0] ?? array()));
+        return self::groupids($this->courseid, $userid);
+    }
+
+    /**
+     * Groupes d'un utilisateur dans un cours, y compris ceux dont
+     * l'appartenance lui est masquée : un créneau ou une ouverture réglés pour
+     * un tel groupe valent pour ses membres. Ne jamais lui en montrer le nom.
+     *
+     * Lus directement : la fonction du cœur ne renvoie que les groupes que
+     * l'utilisateur COURANT peut voir, et son cache dépend de qui l'a rempli.
+     *
+     * @return int[]
+     */
+    public static function groupids(int $courseid, int $userid): array {
+        self::load_groupids($courseid, array($userid));
+        return self::$groupids[$courseid . '|' . $userid];
+    }
+
+    /**
+     * Charge en une requête les groupes de plusieurs utilisateurs d'un cours.
+     *
+     * @param int   $courseid
+     * @param int[] $userids
+     */
+    public static function load_groupids(int $courseid, array $userids): void {
+        global $DB;
+        $missing = array();
+        foreach ($userids as $userid) {
+            if (!isset(self::$groupids[$courseid . '|' . (int)$userid])) {
+                self::$groupids[$courseid . '|' . (int)$userid] = array();
+                $missing[] = (int)$userid;
+            }
+        }
+        if (!$missing) {
+            return;
+        }
+        list($insql, $params) = $DB->get_in_or_equal($missing, SQL_PARAMS_NAMED);
+        $rows = $DB->get_records_sql("SELECT gm.id, gm.userid, gm.groupid
+                                        FROM {groups_members} gm
+                                        JOIN {groups} g ON g.id = gm.groupid
+                                       WHERE g.courseid = :courseid AND gm.userid $insql
+                                    ORDER BY gm.groupid", $params + array('courseid' => $courseid));
+        foreach ($rows as $row) {
+            self::$groupids[$courseid . '|' . (int)$row->userid][] = (int)$row->groupid;
+        }
     }
 
     /** L'utilisateur est-il dans un créneau (tolérance comprise) ? */

@@ -26,13 +26,16 @@ class access {
 
     /** Actions de mod/assign/view.php qui modifient une remise. */
     const WRITE_ACTIONS = array('editsubmission', 'savesubmission', 'submit', 'confirmsubmit',
-        'editprevioussubmission', 'removesubmission', 'removesubmissionconfirm');
+        'editprevioussubmission', 'removesubmission', 'removesubmissionconfirm', 'submitotherforgrading');
 
     /** @var array "courseid|userid" => ['assign' => [id => true], 'quiz' => [id => true]] */
     private static $released = array();
 
     /** @var bool|null la table du feedback IA existe-t-elle ? */
     private static $aitable = null;
+
+    /** @var bool le mode examen laisse passer la requête en cours (voir without_exam_lock()) */
+    private static $examlockoff = false;
 
     /** Oublie l'état mémorisé pour la requête (dans les tests, après une notation). */
     public static function reset_cache(): void {
@@ -109,7 +112,24 @@ class access {
         if (grant::is_active($courseid, (int)$cm->id, $userid)) {
             return true;
         }
-        return self::has_released_work($courseid, $cm, $userid);
+        if (self::has_released_work($courseid, $cm, $userid)) {
+            return true;
+        }
+        // L'accès ponctuel vient de finir : le navigateur envoie le test en cours.
+        return $cm->modname === 'quiz' && grant::just_ended($courseid, (int)$cm->id, $userid)
+            && self::has_open_attempt((int)$cm->id, $userid);
+    }
+
+    /** L'élève a-t-il une tentative de test en cours sur cette activité ? */
+    public static function has_open_attempt(int $cmid, int $userid): bool {
+        global $DB;
+        return $DB->record_exists_sql("SELECT 1
+                                         FROM {quiz_attempts} qa
+                                         JOIN {course_modules} cm ON cm.instance = qa.quiz
+                                         JOIN {modules} m ON m.id = cm.module AND m.name = 'quiz'
+                                        WHERE cm.id = :cmid AND qa.userid = :userid AND qa.preview = 0
+                                              AND qa.state IN ('inprogress', 'overdue')",
+            array('cmid' => $cmid, 'userid' => $userid));
     }
 
     /**
@@ -183,19 +203,81 @@ class access {
      * le reste du cours et le Tuteur IA sont fermés à cet élève, ou null.
      * Les enseignants (qui passent outre les restrictions) ne sont jamais
      * concernés, ni un cours où la condition est désactivée.
+     *
+     * Une activité que l'élève ne peut pas ouvrir (autre groupe, masquée, hors
+     * de ses heures de cours), sans page, ou qui n'est plus surveillée ne ferme
+     * rien : il serait renvoyé sans fin vers une page qui le refuse. S'il ne
+     * manque que le code de séance, le cours est bien fermé, et l'élève est
+     * mené à la saisie du code (voir lib.php).
      */
     public static function exam_cmid(int $courseid, int $userid): ?int {
         if ($courseid <= SITEID || !availability_json::condition_enabled(gate::TYPE)) {
             return null;
         }
-        $cmid = gate::exam_cmid($courseid, $userid);
-        if ($cmid === null) {
+        $cmids = gate::exam_cmids($courseid, $userid);
+        if (!$cmids) {
             return null;
         }
         if (has_capability('moodle/course:ignoreavailabilityrestrictions', \context_course::instance($courseid), $userid)) {
             return null;
         }
-        return $cmid;
+        $cms = get_fast_modinfo($courseid, $userid)->get_cms();
+        $waiting = null;
+        foreach ($cmids as $cmid) {
+            if (!isset($cms[$cmid]) || !gate::is_supervised_json($cms[$cmid]->availability) || !$cms[$cmid]->url
+                    || !self::reachable($courseid, $cmid, $userid)) {
+                continue;
+            }
+            if (!gate::needs_code($courseid, $cmid, $userid)) {
+                return $cmid;
+            }
+            $waiting = $waiting ?? $cmid;
+        }
+        return $waiting;
+    }
+
+    /**
+     * L'élève peut-il ouvrir cette activité surveillée, le code de séance mis à
+     * part ? Faux si autre chose la lui ferme.
+     */
+    public static function reachable(int $courseid, int $cmid, int $userid): bool {
+        $modinfo = get_fast_modinfo($courseid, $userid);
+        $cm = $modinfo->get_cms()[$cmid] ?? null;
+        if (!$cm || !empty($cm->deletioninprogress)) {
+            return false;
+        }
+        if ($cm->uservisible) {
+            return true;
+        }
+        if (!$cm->visible || $cm->is_user_access_restricted_by_capability() || !$cm->get_section_info()->available
+                || !gate::needs_code($courseid, $cmid, $userid)) {
+            return false;
+        }
+        return gate::with_code_entered(function() use ($cm, $userid, $modinfo) {
+            $information = '';
+            return (new \core_availability\info_module($cm))->is_available($information, false, $userid, $modinfo);
+        });
+    }
+
+    /**
+     * Exécute $callback sans le verrou du mode examen : le rafraîchissement du
+     * bloc, seul moyen d'annoncer l'ouverture à un élève déjà sur la page du
+     * cours, doit passer (voir external\supervised_refresh).
+     *
+     * @return mixed ce que renvoie $callback
+     */
+    public static function without_exam_lock(callable $callback) {
+        self::$examlockoff = true;
+        try {
+            return $callback();
+        } finally {
+            self::$examlockoff = false;
+        }
+    }
+
+    /** Le mode examen laisse-t-il passer la requête en cours ? */
+    public static function exam_lock_is_off(): bool {
+        return self::$examlockoff;
     }
 
     private static function ai_table_exists(): bool {

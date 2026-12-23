@@ -17,4 +17,9 @@ $observers = array(
         'callback'  => '\local_classhours\observer::course_module_deleted',
         'internal'  => false,
     ),
+    array(
+        'eventname' => '\core\event\user_deleted',
+        'callback'  => '\local_classhours\observer::user_deleted',
+        'internal'  => false,
+    ),
 );

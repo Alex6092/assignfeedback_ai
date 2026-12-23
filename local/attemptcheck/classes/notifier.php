@@ -5,9 +5,18 @@ defined('MOODLE_INTERNAL') || die();
 
 /**
  * Notification des enseignants quand une tentative remise déclenche un
- * indicateur (appelé par la tâche ad hoc analyse_item, après la remise).
+ * indicateur.
+ *
+ * Chaque remise est notée à analyser (table NOTICE) ; la tâche ad hoc
+ * analyse_activity analyse ensemble celles d'une activité, quelques minutes plus
+ * tard : en fin de séance, toute la classe remet en même temps. Les indicateurs
+ * déjà signalés sont gardés : un élève qui enregistre vingt fois son devoir ne
+ * déclenche qu'une notification, sauf si un nouvel indicateur apparaît.
  */
 class notifier {
+
+    /** Remises à analyser (pending > 0) et indicateurs déjà signalés (codes). */
+    const NOTICE = 'local_attemptcheck_notice';
 
     /** Notifications activées sur le site ? (par défaut : oui) */
     public static function enabled(): bool {
@@ -16,44 +25,81 @@ class notifier {
     }
 
     /**
-     * Analyse une tentative et avertit les enseignants si besoin.
+     * Un travail vient d'être remis : il sera analysé avec les autres de son
+     * activité. (Ni les aperçus de test, ni les remises de groupe.)
      *
      * @param string $type quiz|assign
      * @param int    $id   quiz_attempts.id ou assign_submission.id
      */
-    public static function check(string $type, int $id): void {
+    public static function submitted(string $type, int $id): void {
         global $DB;
-        if (!self::enabled()) {
-            return;
-        }
         if ($type === 'quiz') {
-            $row = $DB->get_record_sql("SELECT qa.id, qa.preview, q.id AS instance, q.course
+            $row = $DB->get_record_sql("SELECT qa.userid, q.id AS instance, q.course
                                           FROM {quiz_attempts} qa JOIN {quiz} q ON q.id = qa.quiz
-                                         WHERE qa.id = ?", array($id));
-            if (!$row || !empty($row->preview)) {
-                return;
-            }
+                                         WHERE qa.id = ? AND qa.preview = 0", array($id));
         } else {
-            $row = $DB->get_record_sql("SELECT s.id, a.id AS instance, a.course
+            $row = $DB->get_record_sql("SELECT s.userid, a.id AS instance, a.course
                                           FROM {assign_submission} s JOIN {assign} a ON a.id = s.assignment
                                          WHERE s.id = ? AND s.userid > 0", array($id));
-            if (!$row) {
-                return;
-            }
         }
-        if (review::is_legit($type, $id)) {
-            return;
-        }
-        $course = get_course((int)$row->course);
-        $cm = get_fast_modinfo($course)->get_instances_of($type)[(int)$row->instance] ?? null;
+        $cm = $row ? get_coursemodule_from_instance($type, (int)$row->instance, (int)$row->course, false, IGNORE_MISSING)
+            : false;
         if (!$cm) {
             return;
         }
-        $item = checker::run_item($course, (int)$cm->id, $type . ':' . $id);
-        if (!$item || !$item->signals) {
+        $key = array('itemtype' => $type, 'itemid' => $id);
+        if (!$DB->record_exists(self::NOTICE, $key)) {
+            try {
+                $DB->insert_record(self::NOTICE, (object)($key + array('courseid' => (int)$row->course,
+                    'cmid' => (int)$cm->id, 'userid' => (int)$row->userid, 'pending' => 0, 'codes' => '',
+                    'timemodified' => time())));
+            } catch (\dml_write_exception $e) {
+                // Deux enregistrements en même temps : la ligne existe déjà.
+                unset($e);
+            }
+        }
+        $DB->execute('UPDATE {' . self::NOTICE . '} SET pending = pending + 1, timemodified = :now
+                       WHERE itemtype = :itemtype AND itemid = :itemid', $key + array('now' => time()));
+        task\analyse_activity::queue((int)$cm->id);
+    }
+
+    /** Analyse les travaux remis d'une activité et avertit les enseignants si besoin. */
+    public static function check_activity(int $cmid): void {
+        global $DB;
+        $rows = $DB->get_records_select(self::NOTICE, 'cmid = :cmid AND pending > 0', array('cmid' => $cmid), 'id');
+        $record = $rows ? get_coursemodule_from_id('', $cmid, 0, false, IGNORE_MISSING) : false;
+        if (!$record) {
             return;
         }
-        self::send($course, $cm, $item);
+        $items = array();
+        if (self::enabled()) {
+            offslot::reset_cache();
+            $course = get_course((int)$record->course);
+            $cm = get_fast_modinfo($course)->get_cm($cmid);
+            foreach (checker::run($course, $cmid, true) as $item) {
+                $items[$item->key] = $item;
+            }
+        }
+        foreach ($rows as $row) {
+            $item = $items[$row->itemtype . ':' . $row->itemid] ?? null;
+            $known = array_filter(explode(',', (string)$row->codes));
+            $codes = $item ? array_column($item->signals, 'code') : array();
+            if (array_diff($codes, $known) && !review::is_legit($item)) {
+                self::send($course, $cm, $item);
+                $known = array_unique(array_merge($known, $codes));
+            }
+            // Une remise arrivée pendant l'analyse reste à analyser.
+            $DB->execute('UPDATE {' . self::NOTICE . '} SET pending = pending - :seen, codes = :codes WHERE id = :id',
+                array('seen' => (int)$row->pending, 'codes' => implode(',', $known), 'id' => (int)$row->id));
+        }
+        // Rien à signaler : rien à garder sur l'élève.
+        $DB->delete_records(self::NOTICE, array('cmid' => $cmid, 'pending' => 0, 'codes' => ''));
+    }
+
+    /** Oublie ce qui a été signalé d'une tentative (supprimée, ou jugée légitime). */
+    public static function forget(string $type, int $itemid): void {
+        global $DB;
+        $DB->delete_records(self::NOTICE, array('itemtype' => $type, 'itemid' => $itemid));
     }
 
     private static function send(\stdClass $course, \cm_info $cm, \stdClass $item): void {

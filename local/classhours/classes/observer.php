@@ -21,4 +21,8 @@ class observer {
     public static function course_module_deleted(\core\event\course_module_deleted $event) {
         store::delete_cm((int)$event->objectid);
     }
+
+    public static function user_deleted(\core\event\user_deleted $event) {
+        store::delete_user((int)$event->objectid);
+    }
 }

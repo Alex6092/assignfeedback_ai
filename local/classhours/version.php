@@ -19,7 +19,7 @@ defined('MOODLE_INTERNAL') || die();
  * travail en cours sont ici.
  */
 $plugin->component = 'local_classhours';
-$plugin->version   = 2026121100;       // YYYYMMDDXX
+$plugin->version   = 2026122700;       // YYYYMMDDXX
 $plugin->requires  = 2024042200;       // Moodle 4.4 (\core\clock via \core\di)
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.6.1';          // « Pas de rattrapage » réglable dans le tableau « Choisir les activités surveillées »
+$plugin->release   = '0.6.2';          // Mode examen avec code de séance, ramassage plus sûr

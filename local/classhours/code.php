@@ -9,12 +9,9 @@
 
 require_once(__DIR__ . '/../../config.php');
 
+use local_classhours\access;
+use local_classhours\codetry;
 use local_classhours\gate;
-
-/** Essais faux autorisés avant une attente. */
-const LOCAL_CLASSHOURS_CODE_TRIES = 5;
-/** Attente après trop d'essais faux (secondes). */
-const LOCAL_CLASSHOURS_CODE_WAIT = 60;
 
 $cmid = required_param('cmid', PARAM_INT);
 
@@ -34,6 +31,10 @@ if (!gate::needs_code((int)$course->id, (int)$cm->id, $userid)) {
     // Déjà saisi, ou l'activité n'est pas ouverte pour lui.
     redirect(gate::is_open_for((int)$course->id, (int)$cm->id, $userid) ? $activityurl : $courseurl);
 }
+if (!access::reachable((int)$course->id, (int)$cm->id, $userid)) {
+    // Autre groupe, activité masquée… : le code ne la lui ouvrirait pas.
+    redirect($courseurl);
+}
 
 $PAGE->set_url($pageurl);
 $PAGE->set_context($coursecontext);
@@ -43,32 +44,17 @@ $PAGE->set_heading(format_string($course->fullname));
 
 $activityname = format_string($cm->name, true, array('context' => context_module::instance($cm->id)));
 
-// Anti-force brute : quelques essais, puis une minute d'attente.
-if (!isset($SESSION->local_classhours_codetries)) {
-    $SESSION->local_classhours_codetries = array();
-}
-$tries = $SESSION->local_classhours_codetries[$cmid] ?? array('count' => 0, 'until' => 0);
-$now = time();
 $error = '';
-
 if (optional_param('code', null, PARAM_RAW) !== null) {
     require_sesskey();
-    if ($tries['until'] > $now) {
-        $error = get_string('code_wait', 'local_classhours', $tries['until'] - $now);
-    } else if (gate::submit_code((int)$course->id, (int)$cm->id, $userid, optional_param('code', '', PARAM_RAW))) {
-        unset($SESSION->local_classhours_codetries[$cmid]);
+    // Quelques essais, puis une attente de plus en plus longue (voir codetry).
+    $result = codetry::submit((int)$course->id, (int)$cm->id, $userid, optional_param('code', '', PARAM_RAW));
+    if ($result === 0) {
         redirect($activityurl, get_string('code_ok', 'local_classhours'), null,
             \core\output\notification::NOTIFY_SUCCESS);
-    } else {
-        $tries['count']++;
-        if ($tries['count'] >= LOCAL_CLASSHOURS_CODE_TRIES) {
-            $tries = array('count' => 0, 'until' => $now + LOCAL_CLASSHOURS_CODE_WAIT);
-            $error = get_string('code_wait', 'local_classhours', LOCAL_CLASSHOURS_CODE_WAIT);
-        } else {
-            $error = get_string('code_wrong', 'local_classhours');
-        }
-        $SESSION->local_classhours_codetries[$cmid] = $tries;
     }
+    $error = $result > 0 ? get_string('code_wait', 'local_classhours', $result)
+        : get_string('code_wrong', 'local_classhours');
 }
 
 echo $OUTPUT->header();

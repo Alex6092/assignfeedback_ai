@@ -187,7 +187,7 @@ class supervised_view {
             $item = (object)array('cm' => $cm, 'state' => self::UPCOMING, 'time' => 0, 'end' => null,
                 'needscode' => false, 'requested' => isset($pending[$cmid]), 'isnext' => false, 'current' => false,
                 'position' => $position);
-            if (gate::in_window($courseid, $cmid, $userid, $now)) {
+            if (gate::in_window($courseid, $cmid, $userid, $now) && access::reachable($courseid, $cmid, $userid)) {
                 $item->state = self::OPEN;
                 $item->time = $now;
                 $item->end = gate::end_for($courseid, $cmid, $userid, $now);

@@ -6,6 +6,10 @@ defined('MOODLE_INTERNAL') || die();
 /**
  * Décisions des enseignants (tentative jugée légitime) et durée minimale
  * attendue par activité.
+ *
+ * Une remise de devoir garde son identifiant quand l'élève la remplace : la
+ * décision porte sur la version vue par l'enseignant (itemtime = date de la
+ * remise), et ne vaut plus pour une version suivante.
  */
 class review {
 
@@ -26,15 +30,25 @@ class review {
         return $out;
     }
 
-    public static function is_legit(string $type, int $itemid): bool {
+    /**
+     * La tentative, telle qu'elle est maintenant, a-t-elle été jugée légitime ?
+     *
+     * @param \stdClass      $item  type, id, modified (voir collector)
+     * @param \stdClass|null $row   décision déjà lue (voir legit()), sinon lue en base
+     */
+    public static function is_legit(\stdClass $item, ?\stdClass $row = null): bool {
         global $DB;
-        return $DB->record_exists(self::TABLE, array('itemtype' => $type, 'itemid' => $itemid));
+        $row = $row ?? ($DB->get_record(self::TABLE, array('itemtype' => $item->type, 'itemid' => $item->id)) ?: null);
+        return $row !== null && ($item->type !== 'assign' || (int)$row->itemtime === (int)$item->modified);
     }
 
     /**
      * Marque (ou démarque) une tentative comme légitime.
+     *
+     * @param int    $itemtime devoir : date de la remise examinée (0 pour un test)
      */
-    public static function set_legit(int $courseid, int $cmid, string $type, int $itemid, int $userid, bool $legit): void {
+    public static function set_legit(int $courseid, int $cmid, string $type, int $itemid, int $userid, bool $legit,
+            int $itemtime = 0): void {
         global $DB, $USER;
         $existing = $DB->get_record(self::TABLE, array('itemtype' => $type, 'itemid' => $itemid));
         if (!$legit) {
@@ -48,6 +62,7 @@ class review {
             'cmid'         => $cmid,
             'itemtype'     => $type,
             'itemid'       => $itemid,
+            'itemtime'     => $itemtime,
             'userid'       => $userid,
             'status'       => 'legit',
             'reviewerid'   => (int)$USER->id,
@@ -59,12 +74,15 @@ class review {
         } else {
             $DB->insert_record(self::TABLE, $record);
         }
+        // Une version suivante sera signalée comme une nouvelle remise.
+        notifier::forget($type, $itemid);
     }
 
     /** Oublie la décision d'une tentative supprimée. */
     public static function forget(string $type, int $itemid): void {
         global $DB;
         $DB->delete_records(self::TABLE, array('itemtype' => $type, 'itemid' => $itemid));
+        notifier::forget($type, $itemid);
     }
 
     /** Durée minimale attendue d'une activité (secondes, 0 = aucune). */
@@ -96,12 +114,14 @@ class review {
     public static function delete_cm(int $cmid): void {
         global $DB;
         $DB->delete_records(self::TABLE, array('cmid' => $cmid));
+        $DB->delete_records(notifier::NOTICE, array('cmid' => $cmid));
         $DB->delete_records(self::ACTIVITY, array('cmid' => $cmid));
     }
 
     public static function delete_course(int $courseid): void {
         global $DB;
         $DB->delete_records(self::TABLE, array('courseid' => $courseid));
+        $DB->delete_records(notifier::NOTICE, array('courseid' => $courseid));
         $DB->delete_records(self::ACTIVITY, array('courseid' => $courseid));
     }
 }

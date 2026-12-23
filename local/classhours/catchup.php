@@ -22,7 +22,7 @@ require_sesskey();
 $back = $returnurl !== '' ? new moodle_url($returnurl) : new moodle_url('/course/view.php', array('id' => $course->id));
 $activityname = format_string($cm->name, true, array('context' => context_module::instance($cm->id)));
 
-if (!$cm->visible || !catchup::is_due((int)$course->id, $cm, (int)$USER->id)) {
+if (!$cm->is_visible_on_course_page() || !catchup::is_due((int)$course->id, $cm, (int)$USER->id)) {
     redirect($back, get_string('catchup_notneeded', 'local_classhours'));
 }
 catchup::request($cm, (int)$USER->id);

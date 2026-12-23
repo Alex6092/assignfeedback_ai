@@ -25,8 +25,9 @@ require_capability('local/classhours:requestaccess', $coursecontext);
 $courseurl = new moodle_url('/course/view.php', array('id' => $course->id));
 $pageurl = new moodle_url('/local/classhours/request.php', array('cmid' => $cmid));
 
-// Seulement un devoir ou un test visible, restreint et fermé pour l'élève.
-if (!$cm->visible || !in_array($cm->modname, access::READ_MODS, true)
+// Seulement un devoir ou un test que l'élève voit dans le cours, restreint et
+// fermé pour lui.
+if (!$cm->is_visible_on_course_page() || !in_array($cm->modname, access::READ_MODS, true)
         || !access::is_closed_for($cm, (int)$USER->id)) {
     redirect($courseurl, get_string('request_notneeded', 'local_classhours'));
 }

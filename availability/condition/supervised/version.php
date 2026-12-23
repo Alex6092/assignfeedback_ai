@@ -8,11 +8,11 @@ defined('MOODLE_INTERNAL') || die();
  * cours sont dans local_classhours.
  */
 $plugin->component = 'availability_supervised';
-$plugin->version   = 2026100100;       // YYYYMMDDXX
+$plugin->version   = 2026122700;       // YYYYMMDDXX
 $plugin->requires  = 2024042200;       // Moodle 4.4
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.2.0';          // Activités liées (verrou), code de séance
+$plugin->release   = '0.2.1';          // Envoi final d'un test accepté à la fin de la séance
 $plugin->dependencies = array(
     // Ouvertures (gate), lecture du travail noté (access).
-    'local_classhours' => 2026100100,
+    'local_classhours' => 2026122700,
 );

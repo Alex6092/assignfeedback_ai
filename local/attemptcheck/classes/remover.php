@@ -24,7 +24,7 @@ class remover {
      * Description d'une tentative pour la page de confirmation ; vérifie
      * qu'elle appartient au cours.
      *
-     * @return \stdClass|null type, id, key, cmid, userid, activity, attempt, timestart, timeend, candelete
+     * @return \stdClass|null type, id, key, cmid, userid, activity, attempt, timestart, timeend, modified, candelete
      */
     public static function describe(string $type, int $id, int $courseid): ?\stdClass {
         global $DB;
@@ -60,8 +60,18 @@ class remover {
             'attempt'   => (int)$row->attempt,
             'timestart' => (int)$row->timestart,
             'timeend'   => (int)$row->timeend,
+            'modified'  => $type === 'assign' ? (int)$row->timeend : 0,
             'candelete' => self::can_delete($type, (int)$cm->id, $courseid),
         );
+    }
+
+    /**
+     * Tentative désignée dans les liens et les formulaires : « quiz:12 »,
+     * « assign:34:1700000000 ». Pour un devoir, la date de la remise affichée
+     * suit : l'élève peut la remplacer avant que l'enseignant ne clique.
+     */
+    public static function token(\stdClass $item): string {
+        return $item->key . ($item->type === 'assign' ? ':' . (int)$item->modified : '');
     }
 
     /** L'utilisateur courant peut-il supprimer dans cette activité ? */
@@ -78,9 +88,13 @@ class remover {
     /**
      * Supprime une tentative (test) ou efface une remise (devoir).
      *
-     * @throws \moodle_exception tentative inconnue ou droits insuffisants
+     * @param string $type
+     * @param int    $id
+     * @param int    $courseid
+     * @param int    $modified devoir : date de la remise que l'enseignant a vue
+     * @throws \moodle_exception tentative inconnue, remplacée depuis, ou droits insuffisants
      */
-    public static function delete(string $type, int $id, int $courseid): void {
+    public static function delete(string $type, int $id, int $courseid, int $modified): void {
         $item = self::describe($type, $id, $courseid);
         if (!$item) {
             throw new \moodle_exception('error_notfound', 'local_attemptcheck');
@@ -88,6 +102,9 @@ class remover {
         if (!$item->candelete) {
             throw new \required_capability_exception(\context_module::instance($item->cmid),
                 'local/attemptcheck:delete', 'nopermissions', '');
+        }
+        if ($type === 'assign' && $item->modified !== $modified) {
+            throw new \moodle_exception('error_changed', 'local_attemptcheck');
         }
         if ($type === 'quiz') {
             self::delete_quiz_attempt($item, $courseid);

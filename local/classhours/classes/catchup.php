@@ -71,13 +71,8 @@ class catchup {
             if (!gate::applies($o, $userid, $groupids ?? array())) {
                 continue;
             }
-            if (!empty($o->timeclosed)) {
-                $end = min((int)$o->timeclosed, gate::user_end($o, $percent) ?: (int)$o->timeclosed);
-            } else {
-                $end = gate::user_end($o, $percent);
-                if ($end === 0 || $end > $now) {
-                    continue; // Séance en cours pour lui.
-                }
+            if (gate::ended_at($o, $percent, $now) === 0) {
+                continue; // Séance en cours pour lui.
             }
             $held[(int)$o->cmid] = max($held[(int)$o->cmid] ?? 0, (int)$o->timeopened);
         }
@@ -86,42 +81,64 @@ class catchup {
 
     /**
      * Travail rendu par l'élève dans le cours : tests terminés, devoirs remis
-     * ou notés, activités achevées. Trois requêtes, mémorisées.
+     * ou notés, activités achevées. Mémorisé.
      *
      * @return array ['quiz' => [instance => true], 'assign' => [instance => true], 'complete' => [cmid => true]]
      */
     public static function work_done(int $courseid, int $userid): array {
+        self::load_work($courseid, array($userid));
+        return self::$work[$courseid . '|' . $userid];
+    }
+
+    /**
+     * Charge le travail rendu de plusieurs élèves : cinq requêtes en tout, pas
+     * par élève (la page de pilotage examine toute la classe).
+     *
+     * @param int   $courseid
+     * @param int[] $userids
+     */
+    private static function load_work(int $courseid, array $userids): void {
         global $DB;
-        $key = $courseid . '|' . $userid;
-        if (isset(self::$work[$key])) {
-            return self::$work[$key];
+        $missing = array();
+        foreach ($userids as $userid) {
+            if (!isset(self::$work[$courseid . '|' . (int)$userid])) {
+                self::$work[$courseid . '|' . (int)$userid] = array('quiz' => array(), 'assign' => array(),
+                    'complete' => array());
+                $missing[] = (int)$userid;
+            }
         }
-        $quizzes = $DB->get_fieldset_sql(
-            "SELECT DISTINCT q.id FROM {quiz} q JOIN {quiz_attempts} qa ON qa.quiz = q.id
-              WHERE q.course = :courseid AND qa.userid = :userid AND qa.state = :finished AND qa.preview = 0",
-            array('courseid' => $courseid, 'userid' => $userid, 'finished' => 'finished'));
-        $assigns = $DB->get_fieldset_sql(
-            "SELECT DISTINCT a.id FROM {assign} a
-              WHERE a.course = :courseid
-                AND (EXISTS (SELECT 1 FROM {assign_submission} s
-                              WHERE s.assignment = a.id AND s.userid = :userid1 AND s.latest = 1 AND s.status = :submitted)
-                     OR EXISTS (SELECT 1 FROM {assign_submission} s
-                                  JOIN {groups_members} gm ON gm.groupid = s.groupid AND gm.userid = :userid2
-                                 WHERE s.assignment = a.id AND s.userid = 0 AND s.latest = 1 AND s.status = :submitted2)
-                     OR EXISTS (SELECT 1 FROM {assign_grades} g
-                                 WHERE g.assignment = a.id AND g.userid = :userid3 AND g.grade >= 0))",
-            array('courseid' => $courseid, 'userid1' => $userid, 'userid2' => $userid, 'userid3' => $userid,
-                'submitted' => 'submitted', 'submitted2' => 'submitted'));
-        $complete = $DB->get_fieldset_sql(
-            "SELECT cmc.coursemoduleid FROM {course_modules_completion} cmc
-               JOIN {course_modules} cm ON cm.id = cmc.coursemoduleid
-              WHERE cm.course = :courseid AND cmc.userid = :userid AND cmc.completionstate > 0",
-            array('courseid' => $courseid, 'userid' => $userid));
-        return self::$work[$key] = array(
-            'quiz'     => array_fill_keys(array_map('intval', $quizzes), true),
-            'assign'   => array_fill_keys(array_map('intval', $assigns), true),
-            'complete' => array_fill_keys(array_map('intval', $complete), true),
+        if (!$missing) {
+            return;
+        }
+        list($insql, $params) = $DB->get_in_or_equal($missing, SQL_PARAMS_NAMED);
+        $params['courseid'] = $courseid;
+        // Un seul résultat par élève et par activité, quel que soit le nombre de copies.
+        $queries = array(
+            array('quiz', "SELECT DISTINCT qa.userid, q.id AS itemid
+                             FROM {quiz} q JOIN {quiz_attempts} qa ON qa.quiz = q.id
+                            WHERE q.course = :courseid AND qa.state = 'finished' AND qa.preview = 0 AND qa.userid $insql"),
+            array('assign', "SELECT DISTINCT s.userid, a.id AS itemid
+                               FROM {assign} a JOIN {assign_submission} s ON s.assignment = a.id
+                              WHERE a.course = :courseid AND s.latest = 1 AND s.status = 'submitted' AND s.userid $insql"),
+            // Remise de groupe : elle vaut pour chaque membre.
+            array('assign', "SELECT DISTINCT gm.userid, a.id AS itemid
+                               FROM {assign} a JOIN {assign_submission} s ON s.assignment = a.id AND s.userid = 0
+                               JOIN {groups_members} gm ON gm.groupid = s.groupid
+                              WHERE a.course = :courseid AND s.latest = 1 AND s.status = 'submitted' AND gm.userid $insql"),
+            array('assign', "SELECT DISTINCT g.userid, a.id AS itemid
+                               FROM {assign} a JOIN {assign_grades} g ON g.assignment = a.id
+                              WHERE a.course = :courseid AND g.grade >= 0 AND g.userid $insql"),
+            array('complete', "SELECT DISTINCT cmc.userid, cm.id AS itemid
+                                 FROM {course_modules} cm JOIN {course_modules_completion} cmc ON cmc.coursemoduleid = cm.id
+                                WHERE cm.course = :courseid AND cmc.completionstate > 0 AND cmc.userid $insql"),
         );
+        foreach ($queries as list($type, $sql)) {
+            $rs = $DB->get_recordset_sql($sql, $params);
+            foreach ($rs as $row) {
+                self::$work[$courseid . '|' . (int)$row->userid][$type][(int)$row->itemid] = true;
+            }
+            $rs->close();
+        }
     }
 
     /**
@@ -247,6 +264,8 @@ class catchup {
      * @return int[] ids des élèves à rattraper
      */
     public static function students_due(int $courseid, \cm_info $cm, array $userids): array {
+        self::load_work($courseid, $userids);
+        schedule::load_groupids($courseid, $userids);
         $out = array();
         foreach ($userids as $userid) {
             if (self::is_due($courseid, $cm, (int)$userid)) {

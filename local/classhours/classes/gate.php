@@ -20,6 +20,10 @@ defined('MOODLE_INTERNAL') || die();
  *     écoulé (ou quand l'enseignant ferme aussi pour le tiers-temps).
  * L'activité se referme donc pour chacun à son heure, même avant le passage
  * de la tâche close_supervised, qui ne fait que ramasser le travail en cours.
+ * À la fin d'une séance avec durée, le navigateur envoie la tentative de test
+ * en cours : elle est encore acceptée pendant le délai du cœur (voir
+ * is_submitting()), et le ramassage passe après ce délai. Rien d'autre n'est
+ * possible pendant ce temps, et les activités liées restent fermées.
  *
  * Code de séance (option de l'activité, voir plan) : chaque ouverture a son
  * code ; l'élève est « dans la fenêtre » dès l'ouverture, mais ne peut
@@ -65,10 +69,14 @@ class gate {
     /** @var array "courseid|userid" => [gateid => true] codes saisis par l'élève */
     private static $present = array();
 
+    /** @var bool code de séance tenu pour saisi (voir with_code_entered()) */
+    private static $codeentered = false;
+
     /** Oublie l'état mémorisé pour la requête (après un changement, dans les tests). */
     public static function reset_cache(): void {
         self::$cache = array();
         self::$present = array();
+        schedule::reset_groups();
         extratime::reset_cache();
         plan::reset_cache();
         catchup::reset_cache();
@@ -89,7 +97,7 @@ class gate {
         if (!isset(self::$cache[$courseid])) {
             self::$cache[$courseid] = $DB->get_records(self::TABLE,
                 array('courseid' => $courseid, 'timeclosed' => 0), 'timeopened, id',
-                'id, courseid, cmid, scope, scopeid, openedby, timeopened, closeat, code, collected');
+                'id, courseid, cmid, scope, scopeid, openedby, timeopened, closeat, closedby, timeclosed, code, collected');
         }
         return self::$cache[$courseid];
     }
@@ -219,6 +227,66 @@ class gate {
     }
 
     /**
+     * Heure à laquelle une ouverture a fini pour un élève dont le temps est
+     * majoré de $percent, ou 0 si elle n'est pas finie pour lui : sa fin
+     * propre, avancée par une fermeture définitive.
+     */
+    public static function ended_at(\stdClass $opening, int $percent, int $now): int {
+        $end = self::user_end($opening, $percent);
+        if (!empty($opening->timeclosed)) {
+            $end = min($end ?: (int)$opening->timeclosed, (int)$opening->timeclosed);
+        }
+        return $end <= $now ? $end : 0;
+    }
+
+    /** Fin de la dernière séance terminée de l'élève, historique compris (null : aucune). */
+    public static function last_end_for(int $courseid, int $cmid, int $userid, ?int $now = null): ?int {
+        global $DB;
+        $now = $now ?? schedule::now();
+        $percent = extratime::percent($courseid, $userid);
+        $groupids = self::user_groupids($courseid, $userid);
+        $last = 0;
+        foreach ($DB->get_records(self::TABLE, array('cmid' => $cmid)) as $opening) {
+            if (self::applies($opening, $userid, $groupids)) {
+                $last = max($last, self::ended_at($opening, $percent, $now));
+            }
+        }
+        return $last ?: null;
+    }
+
+    /**
+     * La séance de l'élève vient-elle de finir à une heure connue d'avance ?
+     * Une fermeture à la main est immédiate, sauf pour le tiers-temps, dont la
+     * fin propre est alors fixée et affichée.
+     */
+    public static function just_ended(int $courseid, int $cmid, int $userid, ?int $now = null): bool {
+        $now = $now ?? schedule::now();
+        $percent = extratime::percent($courseid, $userid);
+        $delay = schedule::submission_delay();
+        foreach (self::pending_for_course($courseid) as $opening) {
+            if ((int)$opening->cmid !== $cmid || (!empty($opening->closedby) && $percent <= 0)) {
+                continue;
+            }
+            $end = self::ended_at($opening, $percent, $now);
+            if ($end > 0 && $now < $end + $delay
+                    && self::applies($opening, $userid, self::user_groupids($courseid, $userid))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * La séance vient de finir et la tentative de test de l'élève est encore en
+     * cours : son navigateur est en train de l'envoyer.
+     */
+    public static function is_submitting(int $courseid, int $cmid, int $userid, ?int $now = null): bool {
+        return self::just_ended($courseid, $cmid, $userid, $now)
+            && !self::in_window($courseid, $cmid, $userid, $now)
+            && access::has_open_attempt($cmid, $userid);
+    }
+
+    /**
      * L'élève est-il dans une fenêtre de l'activité ? C'est ce qui ferme les
      * activités liées et déclenche le mode examen, code saisi ou non.
      */
@@ -232,7 +300,8 @@ class gate {
      */
     public static function is_open_for(int $courseid, int $cmid, int $userid, ?int $now = null): bool {
         foreach (self::windows_for($courseid, $cmid, $userid, $now) as $opening) {
-            if ((string)$opening->code === '' || self::has_entered_code($courseid, (int)$opening->id, $userid)) {
+            if ((string)$opening->code === '' || self::$codeentered
+                    || self::has_entered_code($courseid, (int)$opening->id, $userid)) {
                 return true;
             }
         }
@@ -245,6 +314,21 @@ class gate {
     public static function needs_code(int $courseid, int $cmid, int $userid, ?int $now = null): bool {
         $windows = self::windows_for($courseid, $cmid, $userid, $now);
         return $windows && !self::is_open_for($courseid, $cmid, $userid, $now);
+    }
+
+    /**
+     * Exécute $check comme si l'élève avait saisi le code de séance : l'activité
+     * lui serait-elle accessible une fois le code saisi ? (voir access::reachable())
+     *
+     * @return mixed ce que renvoie $check
+     */
+    public static function with_code_entered(callable $check) {
+        self::$codeentered = true;
+        try {
+            return $check();
+        } finally {
+            self::$codeentered = false;
+        }
     }
 
     /** L'élève a-t-il saisi le code de cette ouverture ? */
@@ -264,7 +348,8 @@ class gate {
 
     /**
      * L'élève saisit un code de séance : s'il correspond à l'une de ses
-     * fenêtres, sa présence est enregistrée.
+     * fenêtres, sa présence est enregistrée. (Les essais sont limités par
+     * codetry::submit(), que la page de saisie appelle.)
      *
      * @return bool code accepté
      */
@@ -300,16 +385,21 @@ class gate {
     }
 
     /**
-     * Mode examen : l'activité surveillée (en mode examen) dans la fenêtre de
-     * laquelle se trouve l'élève, ou null.
+     * Mode examen : activités surveillées (en mode examen) dans la fenêtre
+     * desquelles se trouve l'élève, envoi final de sa tentative compris. Qu'il
+     * puisse vraiment les ouvrir reste à vérifier (voir access::exam_cmid()).
+     *
+     * @return int[]
      */
-    public static function exam_cmid(int $courseid, int $userid, ?int $now = null): ?int {
+    public static function exam_cmids(int $courseid, int $userid, ?int $now = null): array {
+        $cmids = array();
         foreach (plan::options_for_course($courseid) as $cmid => $options) {
-            if (!empty($options->exammode) && self::in_window($courseid, (int)$cmid, $userid, $now)) {
-                return (int)$cmid;
+            if (!empty($options->exammode) && (self::in_window($courseid, (int)$cmid, $userid, $now)
+                    || self::is_submitting($courseid, (int)$cmid, $userid, $now))) {
+                $cmids[] = (int)$cmid;
             }
         }
-        return null;
+        return $cmids;
     }
 
     /** L'ouverture concerne-t-elle cet élève ? */
@@ -326,15 +416,12 @@ class gate {
     }
 
     /**
-     * Groupes de l'élève dans le cours (le cœur les met en cache).
+     * Groupes de l'élève dans le cours (voir schedule::groupids()).
      *
      * @return int[]
      */
     public static function user_groupids(int $courseid, int $userid): array {
-        global $CFG;
-        require_once($CFG->libdir . '/grouplib.php');
-        $groups = groups_get_user_groups($courseid, $userid);
-        return array_map('intval', array_values($groups[0] ?? array()));
+        return schedule::groupids($courseid, $userid);
     }
 
     /**
@@ -443,7 +530,7 @@ class gate {
         foreach (self::active_for_cm($courseid, (int)$cm->id, $now) as $opening) {
             if ($opening->scope === $scope && (int)$opening->scopeid === $scopeid) {
                 $DB->update_record(self::TABLE, (object)array('id' => $opening->id, 'closeat' => $closeat,
-                    'collected' => 0));
+                    'closedby' => 0, 'collected' => 0));
                 self::reset_cache();
                 $opening->closeat = $closeat;
                 return $opening;
@@ -542,6 +629,7 @@ class gate {
         global $DB;
         $now = schedule::now();
         $closed = 0;
+        $final = array();
         foreach (self::pending_for_course($courseid) as $row) {
             if ((int)$row->cmid !== $cmid || ($openingid !== null && (int)$row->id !== $openingid)) {
                 continue;
@@ -553,10 +641,12 @@ class gate {
             $row->closeat = $base;
             if ($force || !$collect || self::max_end($row) <= $now) {
                 $update->timeclosed = $force ? $now : max($base, min($now, self::max_end($row)));
+                $final[] = (int)$row->id;
             }
             $DB->update_record(self::TABLE, $update);
             $closed++;
         }
+        codetry::forget($final);
         self::reset_cache();
         if ($closed && $collect) {
             self::queue_collection($cmid, $now);
@@ -583,43 +673,63 @@ class gate {
     }
 
     /**
-     * Tâche close_supervised : ouvertures dont la fin de base est passée.
+     * L'activité n'est plus surveillée (condition retirée) : ses ouvertures
+     * restées en cours sont closes, sans ramassage, puisqu'elle redevient libre.
+     * Sinon elle échapperait à la page de pilotage, et une condition remise
+     * plus tard la rouvrirait aussitôt.
+     */
+    public static function release(int $courseid, int $cmid, int $teacherid): void {
+        global $DB;
+        if (!self::is_supervised_json($DB->get_field('course_modules', 'availability', array('id' => $cmid)) ?: null)) {
+            self::close($courseid, $cmid, null, $teacherid, false);
+        }
+    }
+
+    /**
+     * Tâche close_supervised : ouvertures dont la fin de base est passée, délai
+     * d'envoi des tests compris (voir schedule::submission_delay()).
      *   - premier passage : ramassage des élèves sans tiers-temps ;
      *   - fin du dernier tiers-temps : fermeture définitive et dernier ramassage.
      *
-     * @return array[] ramassages à faire : [cmid, heure de fermeture]
+     * L'ouverture n'est notée ramassée ou fermée qu'une fois $collect revenu :
+     * une tâche interrompue recommence au passage suivant.
+     *
+     * @param int      $now
+     * @param callable $collect fonction(int $cmid, int $closedat) qui ramasse
      */
-    public static function process_expired(int $now): array {
+    public static function process_expired(int $now, callable $collect): void {
         global $DB;
-        $rows = $DB->get_records_select(self::TABLE, 'timeclosed = 0 AND closeat > 0 AND closeat <= :now',
-            array('now' => $now), 'closeat, id', 'id, courseid, cmid, scope, scopeid, timeopened, closeat, collected');
-        $jobs = array();
+        $limit = $now - schedule::submission_delay();
+        $rows = $DB->get_records_select(self::TABLE, 'timeclosed = 0 AND closeat > 0 AND closeat <= :limit',
+            array('limit' => $limit), 'closeat, id', 'id, courseid, cmid, scope, scopeid, timeopened, closeat, collected');
         foreach ($rows as $row) {
             $update = (object)array('id' => $row->id);
             if (empty($row->collected)) {
-                $jobs[] = array((int)$row->cmid, (int)$row->closeat);
+                $collect((int)$row->cmid, (int)$row->closeat);
                 $update->collected = 1;
             }
             $final = self::max_end($row);
-            if ($final <= $now) {
-                $update->timeclosed = $final;
+            if ($final <= $limit) {
                 if ($final > (int)$row->closeat) {
-                    $jobs[] = array((int)$row->cmid, $final);
+                    $collect((int)$row->cmid, $final);
                 }
+                $update->timeclosed = $final;
+                codetry::forget(array((int)$row->id));
             }
-            if (count((array)$update) > 1) {
+            // Rouverte ou prolongée pendant le ramassage : sa nouvelle fin reste à traiter.
+            if (count((array)$update) > 1
+                    && $DB->record_exists(self::TABLE, array('id' => $row->id, 'closeat' => $row->closeat))) {
                 $DB->update_record(self::TABLE, $update);
             }
         }
         self::reset_cache();
-        return $jobs;
     }
 
     /** Demande le ramassage du travail en cours d'une activité qui vient de fermer. */
     public static function queue_collection(int $cmid, int $closedat): void {
         $task = new task\collect_supervised();
         $task->set_custom_data((object)array('cmid' => $cmid, 'closedat' => $closedat));
-        \core\task\manager::queue_adhoc_task($task);
+        \core\task\manager::queue_adhoc_task($task, true);
     }
 
     // -------------------------------------------------------------------------

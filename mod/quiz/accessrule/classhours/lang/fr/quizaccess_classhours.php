@@ -9,3 +9,5 @@ $string['notinslot_next'] = 'Le créneau est terminé : vous ne pouvez pas comme
 $string['task_close'] = 'Heures de cours : clôture des tentatives dont le créneau est terminé';
 $string['ruledescription_supervised'] = 'Ce test est surveillé : il ne se fait que lorsque l\'enseignant l\'ouvre en classe.';
 $string['notopen_supervised'] = 'Ce test ne se fait qu\'en classe : l\'enseignant ne l\'a pas encore ouvert.';
+$string['needcode_supervised'] = 'Séance en cours : saisissez le code affiché en classe pour commencer.';
+$string['needcode_link'] = 'Saisir le code';

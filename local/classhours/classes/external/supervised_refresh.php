@@ -8,6 +8,7 @@ use core_external\external_function_parameters;
 use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
+use local_classhours\access;
 use local_classhours\supervised_view;
 
 /**
@@ -37,9 +38,8 @@ class supervised_refresh extends external_api {
         } else {
             $context = \context_user::instance((int)$USER->id);
         }
-        self::validate_context($context);
-
         if ($params['view'] === 'page') {
+            self::validate_context($context);
             require_capability('local/classhours:supervise', $context);
             $returnurl = new \moodle_url('/local/classhours/supervised.php', array('courseid' => $courseid));
             $items = array();
@@ -56,6 +56,11 @@ class supervised_refresh extends external_api {
             return array('html' => '', 'signature' => '', 'items' => $items);
         }
 
+        // En mode examen, le reste du cours est fermé, mais le bloc doit pouvoir
+        // annoncer l'ouverture (et la saisie du code) à l'élève qui l'a sous les yeux.
+        access::without_exam_lock(function() use ($context) {
+            self::validate_context($context);
+        });
         $html = supervised_view::block_html($courseid, (int)$USER->id);
         return array(
             'html'      => $html,

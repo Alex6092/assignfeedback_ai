@@ -61,7 +61,10 @@ class condition extends \core_availability\condition {
      * l'élève (et le code de séance saisi). Fermée, un devoir ou un test où
      * l'élève a déjà une note, un feedback ou une tentative terminée reste
      * lisible (le verrou de remise et la règle d'accès des tests empêchent tout
-     * nouveau travail). Cette lecture ne joue pas sur une condition inversée.
+     * nouveau travail). Séance qui vient de finir à l'heure prévue : la tentative
+     * de test en cours peut encore être envoyée, comme à la fin d'un temps limite
+     * (voir gate::is_submitting()). Ces exceptions ne jouent pas sur une
+     * condition inversée.
      *
      * Activité liée : fermée tant que l'élève est dans une séance de
      * l'activité surveillée.
@@ -73,7 +76,8 @@ class condition extends \core_availability\condition {
     public function is_available($not, \core_availability\info $info, $grabthelot, $userid) {
         $courseid = (int)$info->get_course()->id;
         if ($this->lock) {
-            $allow = $this->lock < 0 || !gate::in_window($courseid, $this->lock, (int)$userid);
+            $allow = $this->lock < 0 || !(gate::in_window($courseid, $this->lock, (int)$userid)
+                || gate::is_submitting($courseid, $this->lock, (int)$userid));
             return $not ? !$allow : $allow;
         }
         $allow = false;
@@ -81,7 +85,8 @@ class condition extends \core_availability\condition {
             $cm = $info->get_course_module();
             $allow = gate::is_open_for($courseid, (int)$cm->id, (int)$userid);
             if (!$allow && !$not) {
-                $allow = access::has_released_work($courseid, $cm, (int)$userid);
+                $allow = access::has_released_work($courseid, $cm, (int)$userid)
+                    || gate::is_submitting($courseid, (int)$cm->id, (int)$userid);
             }
         }
         return $not ? !$allow : $allow;

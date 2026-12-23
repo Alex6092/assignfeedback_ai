@@ -11,12 +11,22 @@ defined('MOODLE_INTERNAL') || die();
  * celles d'avant la mise en place des heures de cours (c'est le but) ; les
  * périodes fermées ou ouvertures exceptionnelles passées ne sont connues que
  * si elles ont été saisies.
+ *
+ * Un travail fait pendant un accès ponctuel accordé par un enseignant n'est
+ * pas hors créneau.
  */
 class offslot {
 
     /** local_classhours est-il installé ? */
     public static function available(): bool {
         return class_exists('\local_classhours\schedule');
+    }
+
+    /** Relit l'emploi du temps et les groupes (tâche d'un cron qui tourne depuis longtemps). */
+    public static function reset_cache(): void {
+        if (self::available()) {
+            \local_classhours\schedule::reset_cache();
+        }
     }
 
     /** Le cours a-t-il un emploi du temps ? */
@@ -48,19 +58,23 @@ class offslot {
         }
         $sched = \local_classhours\schedule::for_course($courseid);
         $grace = \local_classhours\schedule::grace();
-        return function(\stdClass $item) use ($sched, $grace) {
+        $outside = function(\stdClass $item, int $t, int $grace) use ($sched) {
+            return $t > 0 && $sched->interval_for_user((int)$item->userid, $t, $grace) === null
+                && (!class_exists('\local_classhours\grant')
+                    || \local_classhours\grant::window_at((int)$item->cmid, (int)$item->userid, $t, $grace) === null);
+        };
+        return function(\stdClass $item) use ($outside, $grace) {
             try {
                 if ($item->type === 'quiz') {
-                    if ($item->timestart > 0 && $sched->interval_for_user((int)$item->userid, (int)$item->timestart) === null) {
+                    if ($outside($item, (int)$item->timestart, 0)) {
                         return array('when' => 'start', 'time' => (int)$item->timestart);
                     }
-                    if ($item->timeend > 0
-                            && $sched->interval_for_user((int)$item->userid, (int)$item->timeend, $grace) === null) {
+                    if ($outside($item, (int)$item->timeend, $grace)) {
                         return array('when' => 'end', 'time' => (int)$item->timeend);
                     }
                     return null;
                 }
-                if ($item->timeend > 0 && $sched->interval_for_user((int)$item->userid, (int)$item->timeend, $grace) === null) {
+                if ($outside($item, (int)$item->timeend, $grace)) {
                     return array('when' => 'submit', 'time' => (int)$item->timeend);
                 }
             } catch (\Throwable $e) {

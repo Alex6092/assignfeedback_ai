@@ -64,6 +64,10 @@ function local_classhours_after_require_login($courseorid = null, $autologingues
     if ($reason === null) {
         return;
     }
+    if ($reason === 'supervised' && empty($preventredirect)
+            && gate::needs_code((int)$cm->course, (int)$cm->id, (int)$USER->id)) {
+        redirect(new moodle_url('/local/classhours/code.php', array('cmid' => $cm->id)));
+    }
     redirect(new moodle_url('/mod/assign/view.php', array('id' => $cm->id)),
         get_string(local_classhours_closed_message($reason), 'local_classhours'), null,
         \core\output\notification::NOTIFY_WARNING);
@@ -77,6 +81,10 @@ function local_classhours_after_require_login($courseorid = null, $autologingues
  * autre activité surveillée ouverte pour lui. En AJAX ou en service web, la
  * requête est refusée.
  *
+ * Tant que le code de séance n'est pas saisi, toute page du cours mène à sa
+ * saisie, l'activité d'examen comprise : le cœur renvoie une activité fermée
+ * vers une page du COURS, qui ramènerait à l'activité.
+ *
  * @param stdClass|int|null $courseorid
  * @param cm_info|stdClass|null $cm
  * @param bool $preventredirect
@@ -84,7 +92,7 @@ function local_classhours_after_require_login($courseorid = null, $autologingues
  */
 function local_classhours_exam_guard($courseorid, $cm, bool $preventredirect): void {
     global $USER, $SCRIPT;
-    if (!isloggedin() || isguestuser() || $SCRIPT === '/local/classhours/code.php') {
+    if (!isloggedin() || isguestuser() || $SCRIPT === '/local/classhours/code.php' || access::exam_lock_is_off()) {
         return;
     }
     $courseid = is_object($courseorid) ? (int)$courseorid->id : (int)$courseorid;
@@ -94,16 +102,25 @@ function local_classhours_exam_guard($courseorid, $cm, bool $preventredirect): v
     if ($courseid <= SITEID) {
         return;
     }
+    // Un enseignant qui a pris le rôle d'un élève doit pouvoir le quitter.
+    if ($SCRIPT === '/course/switchrole.php' && is_role_switched($courseid)) {
+        return;
+    }
     $examcmid = access::exam_cmid($courseid, (int)$USER->id);
     if ($examcmid === null) {
         return;
     }
-    if ($cm && ((int)$cm->id === $examcmid || (gate::is_supervised_json($cm->availability ?? null)
+    $needscode = !$preventredirect && gate::needs_code($courseid, $examcmid, (int)$USER->id);
+    if ($cm && (((int)$cm->id === $examcmid && !$needscode) || ((int)$cm->id !== $examcmid
+            && gate::is_supervised_json($cm->availability ?? null)
             && gate::in_window($courseid, (int)$cm->id, (int)$USER->id)))) {
         return;
     }
     if ($preventredirect) {
         throw new moodle_exception('exam_locked', 'local_classhours');
+    }
+    if ($needscode) {
+        redirect(new moodle_url('/local/classhours/code.php', array('cmid' => $examcmid)));
     }
     $cms = get_fast_modinfo($courseid)->get_cms();
     $exam = $cms[$examcmid] ?? null;
@@ -155,15 +172,19 @@ function local_classhours_override_webservice_execution($externalfunctioninfo, $
 
 /**
  * Après l'enregistrement du formulaire d'une activité : l'option EFE est
- * réévaluée pour elle, en fin de requête (voir efe_sync::defer_cm).
+ * réévaluée pour elle, en fin de requête (voir efe_sync::defer_cm). Si la
+ * condition « Activité surveillée » vient d'être retirée, ses ouvertures en
+ * cours sont closes (voir gate::release).
  *
  * @param stdClass $data   données du formulaire ($data->coursemodule = cmid)
  * @param stdClass $course
  * @return stdClass $data inchangé
  */
 function local_classhours_coursemodule_edit_post_actions($data, $course) {
+    global $USER;
     if (!empty($data->coursemodule)) {
         efe_sync::defer_cm((int)$data->coursemodule);
+        gate::release((int)$course->id, (int)$data->coursemodule, (int)$USER->id);
     }
     return $data;
 }

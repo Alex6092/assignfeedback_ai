@@ -11,7 +11,8 @@ defined('MOODLE_INTERNAL') || die();
  *     cœur (événements, notifications, achèvement, ponctualité EFE).
  *
  * Seuls les élèves qui ont PERDU l'accès sont concernés : fermer un groupe ne
- * ramasse rien chez un élève encore ouvert individuellement.
+ * ramasse rien chez un élève encore ouvert individuellement, ni chez celui dont
+ * le navigateur est en train d'envoyer la tentative (voir gate::just_ended()).
  *
  * S'exécute en tâche (comme administrateur) : remettre le devoir d'un élève
  * demande mod/assign:editothersubmission, que les enseignants n'ont pas par
@@ -22,31 +23,48 @@ class gate_collector {
     /**
      * @param int $cmid
      * @param int $closedat heure de la fermeture (fin des tentatives ramassées)
-     * @return int[] ['quiz' => tentatives envoyées, 'assign' => brouillons remis]
+     * @return int[] ['quiz' => tentatives envoyées, 'assign' => brouillons remis,
+     *               'failed' => travaux en erreur, à reprendre]
      */
     public static function collect(int $cmid, int $closedat): array {
-        $done = array('quiz' => 0, 'assign' => 0);
+        $done = array('quiz' => 0, 'assign' => 0, 'failed' => 0);
         $cm = get_coursemodule_from_id('', $cmid, 0, false, IGNORE_MISSING);
         if (!$cm || !in_array($cm->modname, gate::COLLECT_MODS, true)) {
             return $done;
         }
+        // Condition retirée entre-temps : l'activité est redevenue libre.
+        if (!gate::is_supervised_json($cm->availability)) {
+            return $done;
+        }
         gate::reset_cache();
         if ($cm->modname === 'quiz') {
-            $done['quiz'] = self::collect_quiz($cm, $closedat);
+            $done['quiz'] = self::collect_quiz($cm, $closedat, $done['failed']);
         } else {
-            $done['assign'] = self::collect_assign($cm);
+            $done['assign'] = self::collect_assign($cm, $done['failed']);
         }
         return $done;
+    }
+
+    /**
+     * Un travail n'a pas pu être ramassé : les autres doivent l'être quand même.
+     * Une erreur du cœur laisse sa transaction ouverte, et tout ce qui suit
+     * serait annulé avec elle à la fin de la tâche.
+     */
+    private static function failed(string $what, \Throwable $e): void {
+        global $DB;
+        $DB->force_transaction_rollback();
+        mtrace('local_classhours : ' . $what . ' — ' . $e->getMessage());
     }
 
     /** L'élève a-t-il perdu l'accès à l'activité ? */
     private static function lost_access(\stdClass $cm, int $userid): bool {
         // La fenêtre, pas le code de séance : un élève au tiers-temps garde sa copie.
-        return !gate::in_window((int)$cm->course, (int)$cm->id, $userid);
+        return !gate::in_window((int)$cm->course, (int)$cm->id, $userid)
+            && !gate::just_ended((int)$cm->course, (int)$cm->id, $userid);
     }
 
     /** Envoie les tentatives en cours des élèves qui n'ont plus accès. */
-    private static function collect_quiz(\stdClass $cm, int $closedat): int {
+    private static function collect_quiz(\stdClass $cm, int $closedat, int &$failed): int {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/quiz/locallib.php');
         $attempts = $DB->get_records_select('quiz_attempts',
@@ -62,16 +80,20 @@ class gate_collector {
             try {
                 $attemptobj = \mod_quiz\quiz_attempt::create((int)$attempt->id);
                 $finish = max($closedat, (int)$attempt->timestart);
+                // Envoyée ET notée, ou laissée en cours pour la reprise : une copie
+                // envoyée mais pas notée ne serait plus jamais reprise.
+                $transaction = $DB->start_delegated_transaction();
                 if (method_exists($attemptobj, 'process_submit')) {
                     $attemptobj->process_submit($now, false, $finish, false);
                     $attemptobj->process_grade_submission($now);
                 } else {
                     $attemptobj->process_finish($now, false, $finish, false);
                 }
+                $transaction->allow_commit();
                 $count++;
             } catch (\Throwable $e) {
-                debugging('local_classhours : tentative ' . $attempt->id . ' non ramassée — ' . $e->getMessage(),
-                    DEBUG_DEVELOPER);
+                $failed++;
+                self::failed('tentative ' . $attempt->id . ' non ramassée', $e);
             }
         }
         return $count;
@@ -83,7 +105,7 @@ class gate_collector {
      * brouillon vide, ou que Moodle refuse (date limite de coupure passée),
      * est laissé tel quel.
      */
-    private static function collect_assign(\stdClass $cm): int {
+    private static function collect_assign(\stdClass $cm, int &$failed): int {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/assign/locallib.php');
         $context = \context_module::instance((int)$cm->id);
@@ -118,8 +140,8 @@ class gate_collector {
                     $count++;
                 }
             } catch (\Throwable $e) {
-                debugging('local_classhours : brouillon ' . $draft->id . ' non remis — ' . $e->getMessage(),
-                    DEBUG_DEVELOPER);
+                $failed++;
+                self::failed('brouillon ' . $draft->id . ' non remis', $e);
             }
         }
         return $count;

@@ -37,18 +37,4 @@ class checker {
         }
         return $out;
     }
-
-    /**
-     * Indicateurs d'une seule tentative (notification après remise).
-     *
-     * @return \stdClass|null l'item, avec ->signals et ->cm
-     */
-    public static function run_item(\stdClass $course, int $cmid, string $key): ?\stdClass {
-        foreach (self::run($course, $cmid, true) as $item) {
-            if ($item->key === $key) {
-                return $item;
-            }
-        }
-        return null;
-    }
 }

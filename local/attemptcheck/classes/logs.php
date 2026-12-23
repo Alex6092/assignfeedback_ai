@@ -47,10 +47,15 @@ class logs {
         if ($table === null || !$eventnames) {
             return array();
         }
+        // Par contextid : seule colonne indexée qui désigne une activité (le
+        // journal est la plus grosse table du site).
+        $context = \context_module::instance($cmid, IGNORE_MISSING);
+        if (!$context) {
+            return array();
+        }
         list($esql, $params) = $DB->get_in_or_equal($eventnames, SQL_PARAMS_NAMED, 'ev');
-        $where = "contextlevel = :lvl AND contextinstanceid = :cmid AND eventname $esql";
-        $params['lvl'] = CONTEXT_MODULE;
-        $params['cmid'] = $cmid;
+        $where = "contextid = :contextid AND eventname $esql";
+        $params['contextid'] = $context->id;
         if ($objectids) {
             list($osql, $oparams) = $DB->get_in_or_equal($objectids, SQL_PARAMS_NAMED, 'obj');
             $where .= " AND objectid $osql";
@@ -80,16 +85,16 @@ class logs {
     public static function per_user(int $cmid, string $eventname, string $aggregate): array {
         global $DB;
         $table = self::table();
-        if ($table === null) {
+        $context = \context_module::instance($cmid, IGNORE_MISSING);
+        if ($table === null || !$context) {
             return array();
         }
         $aggregate = ($aggregate === 'MAX') ? 'MAX' : 'MIN';
         $rows = $DB->get_records_sql_menu("SELECT userid, $aggregate(timecreated)
                                              FROM {" . $table . "}
-                                            WHERE contextlevel = :lvl AND contextinstanceid = :cmid
-                                              AND eventname = :ev
+                                            WHERE contextid = :contextid AND eventname = :ev
                                          GROUP BY userid",
-            array('lvl' => CONTEXT_MODULE, 'cmid' => $cmid, 'ev' => $eventname));
+            array('contextid' => $context->id, 'ev' => $eventname));
         return array_map('intval', $rows);
     }
 

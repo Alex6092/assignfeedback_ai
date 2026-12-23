@@ -198,13 +198,47 @@ class store {
     //  Nettoyage
     // -------------------------------------------------------------------------
 
+    /** Tables d'un cours, hors celles qui dépendent d'une ouverture (voir delete_openings()). */
+    const COURSE_TABLES = array('local_classhours_slot', 'local_classhours_period', 'local_classhours_course',
+        'local_classhours_exclude', 'local_classhours_grant', 'local_classhours_supervised', 'local_classhours_plan',
+        'local_classhours_catchup', 'local_classhours_extratime');
+
+    /** Tables d'une activité, hors celles qui dépendent d'une ouverture. */
+    const CM_TABLES = array('local_classhours_exclude', 'local_classhours_grant', 'local_classhours_supervised',
+        'local_classhours_plan', 'local_classhours_catchup');
+
+    /**
+     * Le cours disparaît avec toutes ses données, personnelles comprises (son
+     * contexte n'existant plus, l'export et l'effacement ne les verraient plus).
+     */
     public static function delete_course(int $courseid): void {
         global $DB;
-        $DB->delete_records('local_classhours_slot', array('courseid' => $courseid));
-        $DB->delete_records('local_classhours_period', array('courseid' => $courseid));
-        $DB->delete_records('local_classhours_course', array('courseid' => $courseid));
-        $DB->delete_records('local_classhours_exclude', array('courseid' => $courseid));
+        if ($courseid <= self::SITE) {
+            return; // Les périodes globales du site n'appartiennent à aucun cours.
+        }
+        self::delete_openings('courseid', $courseid);
+        foreach (self::COURSE_TABLES as $table) {
+            $DB->delete_records($table, array('courseid' => $courseid));
+        }
         schedule::reset_cache($courseid);
+        access::reset_cache();
+    }
+
+    /** Ouvertures d'un cours ou d'une activité, avec les codes saisis et les essais. */
+    private static function delete_openings(string $field, int $value): void {
+        global $DB;
+        foreach (array(gate::PRESENT, codetry::TABLE) as $table) {
+            $DB->delete_records_select($table, 'gateid IN (SELECT id FROM {' . gate::TABLE . '} WHERE ' . $field . ' = ?)',
+                array($value));
+        }
+        $DB->delete_records(gate::TABLE, array($field => $value));
+    }
+
+    /** Utilisateur supprimé : son tiers-temps (aménagement, donnée sensible) part avec lui. */
+    public static function delete_user(int $userid): void {
+        global $DB;
+        $DB->delete_records(extratime::TABLE, array('userid' => $userid));
+        extratime::reset_cache();
     }
 
     /** Un groupe supprimé emporte ses créneaux et ses périodes. */
@@ -220,6 +254,13 @@ class store {
 
     public static function delete_cm(int $cmid): void {
         global $DB;
-        $DB->delete_records('local_classhours_exclude', array('cmid' => $cmid));
+        if ($cmid <= 0) {
+            return;
+        }
+        self::delete_openings('cmid', $cmid);
+        foreach (self::CM_TABLES as $table) {
+            $DB->delete_records($table, array('cmid' => $cmid));
+        }
+        access::reset_cache();
     }
 }

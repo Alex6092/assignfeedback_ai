@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/classhours/db" VERSION="20261209" COMMENT="Heures de cours : emploi du temps par cours, ouvertures exceptionnelles, périodes fermées, option EFE"
+<XMLDB PATH="local/classhours/db" VERSION="20261227" COMMENT="Heures de cours : emploi du temps par cours, ouvertures exceptionnelles, périodes fermées, option EFE"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -194,6 +194,21 @@
         <FIELD NAME="gateid"      TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="userid"      TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="gate_user" UNIQUE="true" FIELDS="gateid, userid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_classhours_codetry" COMMENT="Essais faux du code de séance d'une ouverture par un élève (effacés à la fermeture)">
+      <FIELDS>
+        <FIELD NAME="id"        TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="gateid"    TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="userid"    TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
+        <FIELD NAME="tries"     TYPE="int" LENGTH="5"  NOTNULL="true" SEQUENCE="false" DEFAULT="0"/>
+        <FIELD NAME="waituntil" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" DEFAULT="0" COMMENT="Pas de nouvel essai avant cette heure (0 : pas d'attente)"/>
       </FIELDS>
       <KEYS>
         <KEY NAME="primary" TYPE="primary" FIELDS="id"/>

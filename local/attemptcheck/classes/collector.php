@@ -9,7 +9,9 @@ defined('MOODLE_INTERNAL') || die();
  * élève ; les remises d'équipe ne sont pas prises en charge).
  *
  * Item : type, id, key, cmid, courseid, userid, attempt, state, timestart,
- * timeend, duration, isref, questions, bursts, restricted.
+ * timeend, modified (devoir : date de la remise, qui change quand l'élève la
+ * remplace ; l'identifiant, lui, reste le même), duration, isref, questions,
+ * bursts, restricted.
  *
  * Mesures :
  *   - test : durée = fin − début. Pour chaque question rédigée, temps de
@@ -104,6 +106,7 @@ class collector {
             'state'      => '',
             'timestart'  => 0,
             'timeend'    => 0,
+            'modified'   => 0,
             'duration'   => null,
             'isref'      => false,
             'questions'  => array(),
@@ -278,6 +281,7 @@ class collector {
             $item = self::new_item('assign', (int)$s->id, $cm, $userid);
             $item->attempt = (int)$s->attemptnumber + 1;
             $item->state = 'submitted';
+            $item->modified = (int)$s->timemodified;
 
             // Premier accès : première consultation de l'activité (1re tentative
             // seulement ; une tentative rouverte commence à sa réouverture).

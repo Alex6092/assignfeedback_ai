@@ -35,7 +35,7 @@ class grant {
     /** Longueur maximale du message de l'élève et du commentaire de l'enseignant. */
     const MAXTEXT = 1000;
 
-    /** @var array "courseid|userid" => ['active' => cmid => fin, 'pending' => cmid => id] */
+    /** @var array "courseid|userid" => ['active' => cmid => fin, 'ended' => cmid => fin, 'pending' => cmid => id] */
     private static $cache = array();
 
     /** Oublie l'état mémorisé pour la requête (après une décision, dans les tests). */
@@ -50,9 +50,10 @@ class grant {
     /**
      * Accès en cours et demandes en attente d'un élève dans un cours, lus en
      * une requête et mémorisés : la page du cours évalue une condition par
-     * activité restreinte.
+     * activité restreinte. « ended » : accès finis depuis moins que le délai
+     * d'envoi d'un test (voir just_ended()).
      *
-     * @return array ['active' => [cmid => fin de fenêtre], 'pending' => [cmid => id]]
+     * @return array ['active' => [cmid => fin de fenêtre], 'ended' => [cmid => fin], 'pending' => [cmid => id]]
      */
     public static function state_for(int $courseid, int $userid): array {
         global $DB;
@@ -63,15 +64,16 @@ class grant {
                 'courseid = :courseid AND userid = :userid AND (status = :pending'
                     . ' OR (status = :accepted AND timestart <= :now1 AND timeend > :now2))',
                 array('courseid' => $courseid, 'userid' => $userid, 'pending' => self::PENDING,
-                    'accepted' => self::ACCEPTED, 'now1' => $now, 'now2' => $now),
+                    'accepted' => self::ACCEPTED, 'now1' => $now, 'now2' => $now - schedule::submission_delay()),
                 'id', 'id, cmid, status, timeend');
-            $state = array('active' => array(), 'pending' => array());
+            $state = array('active' => array(), 'ended' => array(), 'pending' => array());
             foreach ($rows as $row) {
                 $cmid = (int)$row->cmid;
                 if ($row->status === self::PENDING) {
                     $state['pending'][$cmid] = (int)$row->id;
                 } else {
-                    $state['active'][$cmid] = max($state['active'][$cmid] ?? 0, (int)$row->timeend);
+                    $when = (int)$row->timeend > $now ? 'active' : 'ended';
+                    $state[$when][$cmid] = max($state[$when][$cmid] ?? 0, (int)$row->timeend);
                 }
             }
             self::$cache[$key] = $state;
@@ -84,25 +86,54 @@ class grant {
         return isset(self::state_for($courseid, $userid)['active'][$cmid]);
     }
 
+    /**
+     * L'accès de l'élève vient-il de finir à l'heure prévue ? Le navigateur
+     * envoie alors le test en cours. (Un accès retiré se ferme tout de suite.)
+     */
+    public static function just_ended(int $courseid, int $cmid, int $userid): bool {
+        return isset(self::state_for($courseid, $userid)['ended'][$cmid]);
+    }
+
     /** Identifiant de la demande en attente de l'élève sur cette activité, ou null. */
     public static function pending_id(int $courseid, int $cmid, int $userid): ?int {
         return self::state_for($courseid, $userid)['pending'][$cmid] ?? null;
     }
 
     /**
-     * Fenêtre accordée qui contient $t (fin d'une tentative de test commencée
-     * pendant un accès ponctuel).
+     * Fenêtres accordées à l'élève sur l'activité, passées comprises. Celles
+     * qui se chevauchent ou se touchent n'en font qu'une : un second accès
+     * prolonge le premier. Un accès retiré compte jusqu'à l'heure du retrait.
      *
-     * @return int[]|null [début, fin]
+     * @return int[][] liste de [début, fin[, triée
      */
-    public static function window_at(int $cmid, int $userid, int $t): ?array {
+    public static function windows(int $cmid, int $userid): array {
         global $DB;
         $rows = $DB->get_records_select(self::TABLE,
-            'cmid = :cmid AND userid = :userid AND status = :accepted AND timestart <= :t1 AND timeend > :t2',
-            array('cmid' => $cmid, 'userid' => $userid, 'accepted' => self::ACCEPTED, 't1' => $t, 't2' => $t),
-            'timeend DESC', 'id, timestart, timeend', 0, 1);
-        $row = reset($rows);
-        return $row ? array((int)$row->timestart, (int)$row->timeend) : null;
+            'cmid = :cmid AND userid = :userid AND status IN (:accepted, :cancelled) AND timeend > timestart',
+            array('cmid' => $cmid, 'userid' => $userid, 'accepted' => self::ACCEPTED, 'cancelled' => self::CANCELLED),
+            'timestart, id', 'id, timestart, timeend');
+        return schedule::merge(array_map(function($row) {
+            return array((int)$row->timestart, (int)$row->timeend);
+        }, array_values($rows)));
+    }
+
+    /**
+     * Fenêtre accordée qui contient $t (tentative de test commencée, ou
+     * travail remis, pendant un accès ponctuel).
+     *
+     * @param int $cmid
+     * @param int $userid
+     * @param int $t
+     * @param int $grace tolérance après la fin, en secondes
+     * @return int[]|null [début, fin]
+     */
+    public static function window_at(int $cmid, int $userid, int $t, int $grace = 0): ?array {
+        foreach (self::windows($cmid, $userid) as $window) {
+            if ($window[0] <= $t && $t < $window[1] + $grace) {
+                return $window;
+            }
+        }
+        return null;
     }
 
     // -------------------------------------------------------------------------

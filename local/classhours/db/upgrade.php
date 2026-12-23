@@ -102,5 +102,36 @@ function xmldb_local_classhours_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026120900, 'local', 'classhours');
     }
 
+    if ($oldversion < 2026122700) {
+        // Essais faux du code de séance.
+        if (!$dbman->table_exists('local_classhours_codetry')) {
+            $dbman->install_one_table_from_xmldb_file(__DIR__ . '/install.xml', 'local_classhours_codetry');
+        }
+
+        // Données restées après la suppression d'un cours, d'une activité ou d'un
+        // élève. courseid = 0 : périodes fermées du site, à garder.
+        foreach (array('slot', 'period', 'course', 'exclude', 'grant', 'gate', 'supervised', 'plan', 'catchup',
+                'extratime') as $name) {
+            $DB->delete_records_select('local_classhours_' . $name,
+                'courseid > 0 AND courseid NOT IN (SELECT id FROM {course})');
+        }
+        foreach (array('exclude', 'grant', 'gate', 'supervised', 'plan', 'catchup') as $name) {
+            $DB->delete_records_select('local_classhours_' . $name, 'cmid NOT IN (SELECT id FROM {course_modules})');
+        }
+        $DB->delete_records_select('local_classhours_present',
+            'gateid NOT IN (SELECT id FROM {local_classhours_gate})');
+        $DB->delete_records_select('local_classhours_extratime',
+            'userid NOT IN (SELECT id FROM {user} WHERE deleted = 0)');
+
+        // Ouvertures restées en cours sur une activité dont la condition a été
+        // retirée : closes, elle n'apparaît plus sur la page de pilotage.
+        $DB->execute("UPDATE {local_classhours_gate}
+                         SET timeclosed = :now
+                       WHERE timeclosed = 0 AND cmid NOT IN (SELECT id FROM {course_modules} WHERE "
+                           . $DB->sql_like('availability', ':pattern') . ')',
+            array('now' => time(), 'pattern' => '%"supervised"%'));
+        upgrade_plugin_savepoint(true, 2026122700, 'local', 'classhours');
+    }
+
     return true;
 }

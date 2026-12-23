@@ -63,9 +63,9 @@ $canbulkdelete = has_capability('local/attemptcheck:delete', $context);
 $success = \core\output\notification::NOTIFY_SUCCESS;
 
 /**
- * Tentatives désignées par la requête (« quiz:12 », « assign:34 »).
+ * Tentatives désignées par la requête (voir remover::token()).
  *
- * @return array[] [type, id]
+ * @return array[] [type, id, date de la remise affichée (0 : test, ou inconnue)]
  */
 $selected = function() {
     $keys = optional_param_array('keys', array(), PARAM_RAW);
@@ -75,8 +75,8 @@ $selected = function() {
     }
     $out = array();
     foreach ($keys as $key) {
-        if (preg_match('~^(quiz|assign):(\d+)$~', (string)$key, $m)) {
-            $out[$m[1] . ':' . $m[2]] = array($m[1], (int)$m[2]);
+        if (preg_match('~^(quiz|assign):(\d+)(?::(\d+))?$~', (string)$key, $m)) {
+            $out[$m[1] . ':' . $m[2]] = array($m[1], (int)$m[2], (int)($m[3] ?? 0));
         }
     }
     return array_values($out);
@@ -94,10 +94,11 @@ if ($action === 'bulk') {
 if ($action === 'legit' || $action === 'unlegit') {
     require_sesskey();
     $count = 0;
-    foreach ($selected() as list($type, $id)) {
+    foreach ($selected() as list($type, $id, $modified)) {
         $item = remover::describe($type, $id, $courseid);
         if ($item) {
-            review::set_legit($courseid, $item->cmid, $type, $id, $item->userid, $action === 'legit');
+            // La décision vaut pour la remise affichée, même si l'élève l'a remplacée depuis.
+            review::set_legit($courseid, $item->cmid, $type, $id, $item->userid, $action === 'legit', $modified);
             $count++;
         }
     }
@@ -115,11 +116,16 @@ if ($action === 'delete') {
     require_sesskey();
     $done = 0;
     $failed = 0;
-    foreach ($selected() as list($type, $id)) {
+    $changed = 0;
+    foreach ($selected() as list($type, $id, $modified)) {
         try {
-            remover::delete($type, $id, $courseid);
+            remover::delete($type, $id, $courseid, $modified);
             $done++;
         } catch (\Throwable $e) {
+            if ($e instanceof moodle_exception && $e->errorcode === 'error_changed') {
+                $changed++;
+                continue;
+            }
             $failed++;
             debugging('local_attemptcheck : suppression de ' . $type . ':' . $id . ' — ' . $e->getMessage(),
                 DEBUG_DEVELOPER);
@@ -129,7 +135,10 @@ if ($action === 'delete') {
     if ($failed) {
         $message .= ' ' . get_string('delete_failed', 'local_attemptcheck', $failed);
     }
-    redirect($pageurl, $message, null, $failed ? \core\output\notification::NOTIFY_WARNING : $success);
+    if ($changed) {
+        $message .= ' ' . get_string('delete_changed', 'local_attemptcheck', $changed);
+    }
+    redirect($pageurl, $message, null, ($failed || $changed) ? \core\output\notification::NOTIFY_WARNING : $success);
 }
 
 $datetime = function(int $t) {
@@ -151,9 +160,11 @@ $studentnames = function(array $userids) {
 // ---------------------------------------------------------------------------
 if ($action === 'confirmdelete') {
     $items = array();
-    foreach ($selected() as list($type, $id)) {
+    foreach ($selected() as list($type, $id, $modified)) {
         $item = remover::describe($type, $id, $courseid);
         if ($item) {
+            // Remise remplacée depuis l'affichage du rapport : à relire avant d'effacer.
+            $item->changed = $type === 'assign' && $item->modified !== $modified;
             $items[] = $item;
         }
     }
@@ -182,9 +193,11 @@ if ($action === 'confirmdelete') {
             $item->attempt,
             $datetime($item->timestart),
             $datetime($item->timeend),
-            $item->candelete ? '' : html_writer::span(get_string('cannotdelete', 'local_attemptcheck'), 'text-danger'),
+            $item->candelete ? ($item->changed
+                    ? html_writer::span(get_string('changed', 'local_attemptcheck'), 'text-danger') : '')
+                : html_writer::span(get_string('cannotdelete', 'local_attemptcheck'), 'text-danger'),
         );
-        if ($item->candelete) {
+        if ($item->candelete && !$item->changed) {
             $deletable++;
         }
     }
@@ -194,8 +207,9 @@ if ($action === 'confirmdelete') {
     echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'sesskey', 'value' => sesskey()));
     echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'action', 'value' => 'delete'));
     foreach ($items as $item) {
-        if ($item->candelete) {
-            echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'keys[]', 'value' => $item->key));
+        if ($item->candelete && !$item->changed) {
+            echo html_writer::empty_tag('input', array('type' => 'hidden', 'name' => 'keys[]',
+                'value' => remover::token($item)));
         }
     }
     if ($deletable) {
@@ -217,7 +231,7 @@ $legit = review::legit($courseid);
 $rows = array();
 foreach ($items as $item) {
     $codes = array_column($item->signals, 'code');
-    $item->legit = isset($legit[$item->key]);
+    $item->legit = isset($legit[$item->key]) && review::is_legit($item, $legit[$item->key]);
     if ($item->legit && !$showlegit) {
         continue;
     }
@@ -323,7 +337,7 @@ foreach ($rows as $item) {
         $candelete[$item->cmid] = remover::can_delete($item->type, $item->cmid, $courseid);
     }
     $checkbox = new \core\output\checkbox_toggleall('attemptcheck', false, array(
-        'id' => 'attemptcheck-' . $item->type . '-' . $item->id, 'name' => 'keys[]', 'value' => $item->key,
+        'id' => 'attemptcheck-' . $item->type . '-' . $item->id, 'name' => 'keys[]', 'value' => remover::token($item),
         'label' => get_string('select'), 'labelclasses' => 'accesshide'));
 
     if ($item->type === 'assign') {
@@ -349,10 +363,10 @@ foreach ($rows as $item) {
         : new moodle_url('/mod/assign/view.php', array('id' => $item->cmid, 'action' => 'grader', 'userid' => $item->userid));
     $actions = array(html_writer::link($view, get_string('view')));
     $actions[] = html_writer::link(new moodle_url($pageurl, array(
-        'action' => $item->legit ? 'unlegit' : 'legit', 'key' => $item->key, 'sesskey' => sesskey())),
+        'action' => $item->legit ? 'unlegit' : 'legit', 'key' => remover::token($item), 'sesskey' => sesskey())),
         get_string($item->legit ? 'action_unlegit' : 'action_legit', 'local_attemptcheck'));
     if ($candelete[$item->cmid]) {
-        $actions[] = html_writer::link(new moodle_url($pageurl, array('action' => 'confirmdelete', 'key' => $item->key)),
+        $actions[] = html_writer::link(new moodle_url($pageurl, array('action' => 'confirmdelete', 'key' => remover::token($item))),
             get_string('delete'), array('class' => 'text-danger'));
     }
 
