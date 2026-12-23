@@ -15,17 +15,34 @@ class conversation {
     /** Statuts d'un message assistant en cours de traitement. */
     const BUSY_STATUSES = array('pending', 'streaming');
 
-    /**
-     * Conversation active de l'élève sur cette activité (créée au besoin).
-     */
-    public static function active($cmid, $userid) {
+    /** Sans flux ouvert depuis ce délai (secondes), une question est abandonnée. */
+    const PENDING_SECONDS = 120;
+
+    /** Attente de la fin d'une réponse arrêtée avant de traiter la question suivante (secondes). */
+    const TAKEOVER_SECONDS = 180;
+
+    /** Durée de vie des verrous, là où Moodle ne les libère pas à la mort du processus (secondes). */
+    const LOCK_LIFETIME = 1500;
+
+    /** Conversation en cours de l'élève sur cette activité, ou null. */
+    public static function find($cmid, $userid) {
         global $DB;
-        $row = $DB->get_record(self::TABLE, array(
+        $rows = $DB->get_records(self::TABLE, array(
             'cmid'   => (int)$cmid,
             'userid' => (int)$userid,
             'status' => 'active',
-        ));
-        if ($row) {
+        ), 'id DESC', '*', 0, 1);
+        return $rows ? reset($rows) : null;
+    }
+
+    /**
+     * Conversation en cours de l'élève sur cette activité, créée au besoin :
+     * à l'envoi d'une question, sous lock_sending().
+     */
+    public static function active($cmid, $userid) {
+        global $DB;
+        $row = self::find($cmid, $userid);
+        if ($row !== null) {
             return $row;
         }
         $now = time();
@@ -42,17 +59,13 @@ class conversation {
     }
 
     /**
-     * Clôt la conversation en cours (bouton « Nouvelle discussion ») et en
-     * ouvre une neuve. L'ancienne reste consultable par l'enseignant.
+     * Clôt la conversation en cours (bouton « Nouvelle discussion ») : la
+     * prochaine question en ouvrira une neuve. L'ancienne reste consultable
+     * par l'enseignant.
      */
     public static function restart($cmid, $userid) {
         global $DB;
-        $current = $DB->get_record(self::TABLE, array(
-            'cmid'   => (int)$cmid,
-            'userid' => (int)$userid,
-            'status' => 'active',
-        ));
-        if ($current) {
+        while (($current = self::find($cmid, $userid)) !== null) {
             // Ne pas abandonner une génération en cours sans la libérer.
             $busy = self::busy_message((int)$current->id);
             if ($busy !== null) {
@@ -65,7 +78,106 @@ class conversation {
                 'timemodified' => time(),
             ));
         }
-        return self::active($cmid, $userid);
+    }
+
+    /**
+     * Verrou des envois d'un élève, tous onglets et navigateurs confondus.
+     *
+     * @return \core\lock\lock|false
+     */
+    public static function lock_sending($userid) {
+        return self::lock('send_' . (int)$userid, 5);
+    }
+
+    /**
+     * Place de génération d'un élève : il n'en a qu'une, toutes activités
+     * confondues. Le flux la garde jusqu'à la fin de la génération, y compris
+     * quand la réponse est arrêtée mais se termine encore au serveur IA. La
+     * trouver libre prouve qu'aucun flux ne tourne.
+     *
+     * @return \core\lock\lock|false
+     */
+    public static function lock_generation($userid, $timeout = 0) {
+        return self::lock('generation_' . (int)$userid, $timeout);
+    }
+
+    private static function lock($name, $timeout) {
+        $lock = \core\lock\lock_config::get_lock_factory('local_aichat')
+            ->get_lock($name, $timeout, self::LOCK_LIFETIME);
+        if ($lock) {
+            // Rendu au plus tard à la fin de la requête, même par exit.
+            \core_shutdown_manager::register_function(function() use ($lock) {
+                $lock->release();
+            });
+        }
+        return $lock;
+    }
+
+    /**
+     * Réponse en cours pour cet élève, toutes activités confondues, ou null.
+     * Les demandes abandonnées sont closes au passage : un onglet fermé ou un
+     * processus arrêté ne doit pas priver l'élève du tuteur.
+     *
+     * @param int $userid
+     * @return \stdClass|null message, avec le cmid de sa conversation
+     */
+    public static function running($userid) {
+        global $DB;
+        list($insql, $params) = $DB->get_in_or_equal(self::BUSY_STATUSES);
+        $params[] = (int)$userid;
+        $rows = $DB->get_records_sql(
+            "SELECT m.*, c.cmid
+               FROM {" . self::TABLE_MSG . "} m
+               JOIN {" . self::TABLE . "} c ON c.id = m.conversationid
+              WHERE m.status $insql AND m.userid = ?
+           ORDER BY m.id DESC", $params);
+        $running = null;
+        foreach ($rows as $row) {
+            if (in_array(self::settle($row), self::BUSY_STATUSES, true) && $running === null) {
+                $running = $row;
+            }
+        }
+        return $running;
+    }
+
+    /**
+     * Statut réel d'un message en cours : il est clos s'il est abandonné, soit
+     * que son flux n'ait jamais été ouvert, soit que le processus ait disparu.
+     *
+     * @param \stdClass $message
+     * @return string statut à jour
+     */
+    public static function settle(\stdClass $message) {
+        global $DB;
+        if ($message->status === 'pending') {
+            if ((int)$message->timemodified >= time() - self::PENDING_SECONDS) {
+                return 'pending';
+            }
+        } else {
+            $lock = self::lock_generation((int)$message->userid);
+            if (!$lock) {
+                return (string)$message->status;
+            }
+            $lock->release();
+        }
+        // Relu : la réponse a pu avancer pendant ce contrôle.
+        $status = (string)$DB->get_field(self::TABLE_MSG, 'status', array('id' => (int)$message->id));
+        if ($status !== (string)$message->status) {
+            return $status;
+        }
+        self::fail_message((int)$message->id, 'failed', get_string('error_expired', 'local_aichat'));
+        return 'failed';
+    }
+
+    /**
+     * La question attend-elle toujours sa réponse ? Appelé pendant que son flux
+     * patiente : la date rafraîchie dit qu'elle n'est pas abandonnée.
+     */
+    public static function still_waiting($messageid) {
+        global $DB;
+        $where = array('id' => (int)$messageid, 'status' => 'pending');
+        $DB->set_field(self::TABLE_MSG, 'timemodified', time(), $where);
+        return $DB->record_exists(self::TABLE_MSG, $where);
     }
 
     /** Messages d'une conversation, du plus ancien au plus récent. */
@@ -77,8 +189,7 @@ class conversation {
 
     /**
      * Message assistant encore en attente ou en cours de génération, s'il y en
-     * a un : sert à empêcher deux envois simultanés et à reprendre l'affichage
-     * après un rechargement de page.
+     * a un : sert à reprendre l'affichage après un rechargement de page.
      */
     public static function busy_message($conversationid) {
         global $DB;
@@ -216,7 +327,10 @@ class conversation {
         ));
     }
 
-    /** Marque un message en échec ou annulé, en conservant l'éventuel partiel. */
+    /**
+     * Marque un message en échec ou annulé, en conservant l'éventuel partiel.
+     * Un échec, ou une question annulée avant d'être traitée, ne coûte rien.
+     */
     public static function fail_message($messageid, $status, $error, $context = null) {
         global $DB;
         $row = $DB->get_record(self::TABLE_MSG, array('id' => (int)$messageid));
@@ -229,6 +343,9 @@ class conversation {
             'error'        => ($error === null) ? null : \core_text::substr((string)$error, 0, 900),
             'timemodified' => time(),
         );
+        if ($status === 'failed' || $row->status === 'pending') {
+            $update->tokens = 0;
+        }
         $partial = trim((string)$row->content);
         if ($partial !== '' && $context !== null) {
             $update->contenthtml = content::markdown_to_html($partial, $context);

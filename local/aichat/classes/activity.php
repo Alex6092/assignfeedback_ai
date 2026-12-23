@@ -72,6 +72,8 @@ class activity {
                 'brief'        => null,
                 'briefstatus'  => 'none',
                 'briefhash'    => '',
+                'briefdraft'   => null,
+                'briefnotify'  => 0,
                 'brieferror'   => null,
                 'customprompt' => null,
                 'quizscope'    => 'all',
@@ -146,6 +148,8 @@ class activity {
      *     qu'une option ;
      *   - activité surveillée que l'enseignant n'a pas ouverte (même règle) ;
      *   - pendant une activité surveillée en mode examen : tout le cours ;
+     *   - devoir pas encore ouvert (dérogations comprises) : le tuteur connaît
+     *     la consigne et le brief, que l'élève ne doit pas découvrir avant ;
      *   - devoir déjà remis et plus modifiable (brouillons exigés et devoir
      *     envoyé, ou date limite passée) : il n'y a plus rien à y travailler.
      *     Une nouvelle tentative rouverte rend le tuteur de nouveau disponible.
@@ -176,8 +180,18 @@ class activity {
                 return 'closed_classhours';
             }
         }
-        if ($cm->modname === 'assign' && self::submission_locked($cm, $context, $userid)) {
-            return 'closed_submitted';
+        if ($cm->modname === 'assign') {
+            global $CFG;
+            require_once($CFG->dirroot . '/mod/assign/locallib.php');
+            $assign = new \assign($context, $cm, $cm->get_course());
+            // Dates de cet élève : dérogations individuelles ou de groupe.
+            $assign->update_effective_access($userid);
+            if ((int)$assign->get_instance($userid)->allowsubmissionsfromdate > time()) {
+                return 'closed_notopen';
+            }
+            if (self::submission_locked($assign, $userid)) {
+                return 'closed_submitted';
+            }
         }
         return null;
     }
@@ -185,10 +199,7 @@ class activity {
     /**
      * L'élève a-t-il remis ce devoir sans pouvoir le modifier ?
      */
-    private static function submission_locked(\cm_info $cm, \context_module $context, int $userid): bool {
-        global $CFG;
-        require_once($CFG->dirroot . '/mod/assign/locallib.php');
-        $assign = new \assign($context, $cm, $cm->get_course());
+    private static function submission_locked(\assign $assign, int $userid): bool {
         $submission = !empty($assign->get_instance()->teamsubmission)
             ? $assign->get_group_submission($userid, 0, false)
             : $assign->get_user_submission($userid, false);

@@ -46,21 +46,15 @@ $cmid      = required_param('cmid', PARAM_INT);
 $messageid = required_param('messageid', PARAM_INT);
 
 $access = activity::require_access($cmid);
-$conv   = conversation::active($cmid, $USER->id);
+$conv   = conversation::find($cmid, $USER->id);
 
 $message = $DB->get_record('local_aichat_message',
-    array('id' => $messageid, 'conversationid' => $conv->id, 'userid' => $USER->id));
+    array('id' => $messageid, 'conversationid' => $conv ? $conv->id : 0, 'userid' => $USER->id));
 if (!$message) {
     throw new moodle_exception('error_notfound', 'local_aichat');
 }
 if ($message->status !== 'pending') {
     // Déjà en cours dans un autre onglet, ou déjà terminée : rien à streamer.
-    throw new moodle_exception('error_busy', 'local_aichat');
-}
-
-// Le flux est ouvert : la demande va prendre sa place dans la file du load
-// balancer (un second onglet verra le message « en cours »).
-if (!conversation::start_message($messageid)) {
     throw new moodle_exception('error_busy', 'local_aichat');
 }
 
@@ -85,6 +79,34 @@ flush();
 // On veut être notifié de l'abandon (connection_aborted) SANS être tué, afin
 // de libérer proprement le ticket et de conserver le texte déjà produit.
 ignore_user_abort(true);
+
+// Une seule génération à la fois par élève. Celle qu'il vient d'arrêter peut se
+// terminer encore au serveur IA (voir drain_on_abort) : sa nouvelle question
+// attend ici. Place rendue à la fin de la requête, erreur fatale comprise.
+$deadline = time() + conversation::TAKEOVER_SECONDS;
+while (!conversation::lock_generation($USER->id, 2)) {
+    echo ": wait\n\n";
+    flush();
+    if (connection_aborted()) {
+        conversation::fail_message($messageid, 'cancelled', null, $access->context);
+        exit;
+    }
+    if (!conversation::still_waiting($messageid)) {
+        exit; // annulée, ou prise par un autre onglet
+    }
+    if (time() >= $deadline) {
+        $error = get_string('error_stopping', 'local_aichat');
+        conversation::fail_message($messageid, 'failed', $error, $access->context);
+        local_aichat_sse('error', array('message' => $error));
+        exit;
+    }
+}
+
+// La demande va prendre sa place dans la file du load balancer (un second
+// onglet verra le message « en cours »).
+if (!conversation::start_message($messageid)) {
+    exit; // prise par un autre onglet : le widget suit la réponse par poll
+}
 
 local_aichat_sse('start', array('messageid' => (int)$messageid));
 
@@ -135,72 +157,72 @@ try {
     $forcetool = null;
 }
 
-$rag = ['status' => 'disabled', 'hits' => [], 'refs' => []];
-if (class_exists('\\local_courserag\\retrieval') && \local_courserag\retrieval::enabled($access)) {
-    local_aichat_sse('search', ['q' => get_string('rag_searching', 'local_aichat'), 'tool' => 'course']);
-    $question = conversation::student_question((int)$conv->id, (int)$messageid);
-    $questions = $DB->get_records_select('local_aichat_message',
-        'conversationid = ? AND id < ? AND role = ? AND status = ?',
-        [(int)$conv->id, (int)$messageid, 'user', 'done'], 'id DESC', 'id,content', 0, 2);
-    $questions = array_values($questions);
-    $rag = \local_courserag\retrieval::search($access, $question, (string)($questions[1]->content ?? ''));
-}
-
-$messages = tutor::build_messages($access, (int)$conv->id, (int)$messageid, $websearch, $material);
-if ($rag['status'] !== 'disabled') {
-    // Retrieved text is data attached to the current question, never a system message.
-    $messages = \local_courserag\retrieval::augment($messages, $rag);
-    // Include partial and interrupted answers in provenance tracking.
-    $DB->set_field('local_aichat_message', 'ragrefs', json_encode($rag['refs']), ['id' => $messageid]);
-}
-
-$options = tutor::generation_options((int)$USER->id);
-// Une réponse abandonnée en cours de génération n'est pas coupée au serveur
-// IA (le load balancer garderait sa place bloquée) : elle est lue jusqu'au
-// bout sans être transmise.
-$options['drain_on_abort'] = true;
-
 $buffer    = '';
 $lastsave  = time();
 $aborted   = false;
 $lbjobid   = '';
 
-// Identifiant du job au load balancer (un par tour de génération) : le
-// widget s'en sert, via ajax.php, pour afficher le rang dans la file.
-$options['onjobid'] = function($jobid) use ($messageid, &$lbjobid) {
-    $lbjobid = (string)$jobid;
-    conversation::attach_lbjob($messageid, $jobid);
-    local_aichat_sse('queued', array('messageid' => (int)$messageid));
-};
-// Battement du load balancer pendant l'attente : relayé au navigateur (garde
-// la connexion ouverte à travers les proxys) ; c'est aussi le moment de
-// détecter que l'élève est parti. Si sa question attend encore son tour, la
-// connexion est coupée et le load balancer libère la place ; si la
-// génération a déjà commencé, on la laisse finir.
-$options['onwait'] = function() use (&$aborted, &$lbjobid) {
-    if (!$aborted) {
-        echo ": wait\n\n";
-        flush();
-    }
-    if (!connection_aborted()) {
-        return true;
-    }
-    $aborted = true;
-    try {
-        $job = \local_aifeedback\lb\client::get_job($lbjobid);
-        return !(isset($job['status']) && $job['status'] === 'queued');
-    } catch (\Throwable $e) {
-        return true;
-    }
-};
-
-// Recherche ou lecture lancée : le widget l'affiche (sinon quelques secondes
-// de silence). $kind : 'web' (requête) ou 'read' (domaine de la page lue).
-$onsearch = function($label, $kind = 'web') {
-    local_aichat_sse('search', array('q' => (string)$label, 'tool' => (string)$kind));
-};
-
 try {
+    $rag = ['status' => 'disabled', 'hits' => [], 'refs' => []];
+    if (class_exists('\\local_courserag\\retrieval') && \local_courserag\retrieval::enabled($access)) {
+        local_aichat_sse('search', ['q' => get_string('rag_searching', 'local_aichat'), 'tool' => 'course']);
+        $question = conversation::student_question((int)$conv->id, (int)$messageid);
+        $questions = $DB->get_records_select('local_aichat_message',
+            'conversationid = ? AND id < ? AND role = ? AND status = ?',
+            [(int)$conv->id, (int)$messageid, 'user', 'done'], 'id DESC', 'id,content', 0, 2);
+        $questions = array_values($questions);
+        $rag = \local_courserag\retrieval::search($access, $question, (string)($questions[1]->content ?? ''));
+    }
+
+    $messages = tutor::build_messages($access, (int)$conv->id, (int)$messageid, $websearch, $material);
+    if ($rag['status'] !== 'disabled') {
+        // Retrieved text is data attached to the current question, never a system message.
+        $messages = \local_courserag\retrieval::augment($messages, $rag);
+        // Include partial and interrupted answers in provenance tracking.
+        $DB->set_field('local_aichat_message', 'ragrefs', json_encode($rag['refs']), ['id' => $messageid]);
+    }
+
+    $options = tutor::generation_options((int)$USER->id);
+    // Une réponse abandonnée en cours de génération n'est pas coupée au serveur
+    // IA (le load balancer garderait sa place bloquée) : elle est lue jusqu'au
+    // bout sans être transmise.
+    $options['drain_on_abort'] = true;
+
+    // Identifiant du job au load balancer (un par tour de génération) : le
+    // widget s'en sert, via ajax.php, pour afficher le rang dans la file.
+    $options['onjobid'] = function($jobid) use ($messageid, &$lbjobid) {
+        $lbjobid = (string)$jobid;
+        conversation::attach_lbjob($messageid, $jobid);
+        local_aichat_sse('queued', array('messageid' => (int)$messageid));
+    };
+    // Battement du load balancer pendant l'attente : relayé au navigateur (garde
+    // la connexion ouverte à travers les proxys) ; c'est aussi le moment de
+    // détecter que l'élève est parti. Si sa question attend encore son tour, la
+    // connexion est coupée et le load balancer libère la place ; si la
+    // génération a déjà commencé, on la laisse finir.
+    $options['onwait'] = function() use (&$aborted, &$lbjobid) {
+        if (!$aborted) {
+            echo ": wait\n\n";
+            flush();
+        }
+        if (!connection_aborted()) {
+            return true;
+        }
+        $aborted = true;
+        try {
+            $job = \local_aifeedback\lb\client::get_job($lbjobid);
+            return !(isset($job['status']) && $job['status'] === 'queued');
+        } catch (\Throwable $e) {
+            return true;
+        }
+    };
+
+    // Recherche ou lecture lancée : le widget l'affiche (sinon quelques secondes
+    // de silence). $kind : 'web' (requête) ou 'read' (domaine de la page lue).
+    $onsearch = function($label, $kind = 'web') {
+        local_aichat_sse('search', array('q' => (string)$label, 'tool' => (string)$kind));
+    };
+
     if (connection_aborted() || $DB->get_field('local_aichat_message', 'status', ['id' => $messageid]) === 'cancelled') {
         conversation::fail_message($messageid, 'cancelled', null, $access->context);
         exit;
@@ -255,8 +277,8 @@ try {
             local_aichat_sse('delta', ['t' => $sources]);
         }
     }
-    conversation::finish_message($messageid, $result['content'], $access->context, 'done');
     quota::record($messageid, $question, (string)$result['content'], $filetokens);
+    conversation::finish_message($messageid, $result['content'], $access->context, 'done');
 
     $updated = $DB->get_record('local_aichat_message', array('id' => $messageid));
     local_aichat_sse('done', array(

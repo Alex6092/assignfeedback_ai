@@ -28,6 +28,9 @@ class attachment {
     const TABLE    = 'local_aichat_attachment';
     const FILEAREA = 'attachment';
 
+    /** Image réduite pour le modèle, préparée une fois à l'envoi (même itemid). */
+    const FILEAREA_REDUCED = 'reduced';
+
     /** Valeurs par défaut (voir settings.php). */
     const DEFAULT_MAXFILES = 3;
     const DEFAULT_MAXMB    = 4;
@@ -52,6 +55,9 @@ class attachment {
         '.puml', '.plantuml', '.r', '.m', '.dart', '.vue', '.svelte', '.twig',
         '.properties', '.gradle', '.cmake', '.mk', '.dockerfile', '.tex',
     );
+
+    /** Début de la mention ajoutée à la fin d'un texte tronqué. */
+    const TRUNCATED = "\n[… fichier tronqué : ";
 
     /** Fichiers texte sans extension reconnus par leur nom. */
     const TEXT_NAMES = array('makefile', 'dockerfile', 'readme', 'license');
@@ -287,7 +293,7 @@ class attachment {
         $max = self::max_chars();
         if ($out->chars > $max) {
             $text = \core_text::substr($text, 0, $max)
-                . "\n[… fichier tronqué : " . $max . ' caractères transmis sur ' . $out->chars . ']';
+                . self::TRUNCATED . $max . ' caractères transmis sur ' . $out->chars . ']';
         }
         $out->content = $text;
         $out->tokens  = quota::estimate_tokens($text);
@@ -351,7 +357,28 @@ class attachment {
                 'userid'    => (int)$userid,
                 'mimetype'  => $item->mimetype,
             ), $item->tmp);
+            if ($item->kind === 'image') {
+                self::save_reduced((int)$id, $item, $userid, $context);
+            }
         }
+    }
+
+    /** Garde l'image telle que le modèle la reçoit : elle repart avec les questions suivantes. */
+    private static function save_reduced($id, \stdClass $item, $userid, \context $context) {
+        $url = content_extractor::bytes_to_data_url(file_get_contents($item->tmp), $item->mimetype);
+        if ($url === null || !preg_match('~^data:([^;]+);base64,~', $url, $matches)) {
+            return;
+        }
+        get_file_storage()->create_file_from_string(array(
+            'contextid' => (int)$context->id,
+            'component' => 'local_aichat',
+            'filearea'  => self::FILEAREA_REDUCED,
+            'itemid'    => (int)$id,
+            'filepath'  => '/',
+            'filename'  => 'image',
+            'userid'    => (int)$userid,
+            'mimetype'  => $matches[1],
+        ), base64_decode(substr($url, strlen($matches[0]))));
     }
 
     // ------------------------------------------------------------------
@@ -362,7 +389,8 @@ class attachment {
      * Pièces de plusieurs messages.
      *
      * @param int[] $messageids
-     * @param bool  $withcontent avec le texte extrait (prompt) ou non (affichage)
+     * @param bool  $withcontent avec le texte extrait (prompt) ou non (affichage ;
+     *                           « truncated » dit alors s'il a été tronqué)
      * @return array messageid => \stdClass[] (ordre d'envoi)
      */
     public static function for_messages(array $messageids, $withcontent = false) {
@@ -371,12 +399,19 @@ class attachment {
         if (empty($messageids)) {
             return array();
         }
-        $fields = 'id, messageid, userid, contextid, filename, kind, mimetype, filesize, chars, tokens'
-            . ($withcontent ? ', content' : '');
+        $fields = 'id, messageid, userid, contextid, filename, kind, mimetype, filesize, chars, tokens, ';
+        $first  = array();
+        if ($withcontent) {
+            $fields .= 'content';
+        } else {
+            $fields .= 'CASE WHEN ' . $DB->sql_like('content', '?') . ' THEN 1 ELSE 0 END AS truncated';
+            $first[] = '%' . $DB->sql_like_escape(self::TRUNCATED) . '%';
+        }
         $out = array();
         foreach (array_chunk($messageids, 500) as $chunk) {
             list($insql, $params) = $DB->get_in_or_equal($chunk);
-            foreach ($DB->get_records_select(self::TABLE, "messageid $insql", $params, 'id ASC', $fields) as $row) {
+            foreach ($DB->get_records_sql("SELECT $fields FROM {" . self::TABLE . "} WHERE messageid $insql ORDER BY id ASC",
+                    array_merge($first, $params)) as $row) {
                 $out[(int)$row->messageid][] = $row;
             }
         }
@@ -417,14 +452,14 @@ class attachment {
         return $out;
     }
 
-    /** Le texte transmis au modèle a-t-il été tronqué ? (ligne lue avec son contenu) */
-    public static function truncated(\stdClass $row) {
-        return isset($row->content) && strpos((string)$row->content, "\n[… fichier tronqué : ") !== false;
-    }
-
     /** Image en data URL réduite pour le modèle, ou null si illisible. */
     public static function image_data_url(\stdClass $row) {
         $fs = get_file_storage();
+        $reduced = $fs->get_file((int)$row->contextid, 'local_aichat', self::FILEAREA_REDUCED, (int)$row->id, '/', 'image');
+        if ($reduced) {
+            return 'data:' . $reduced->get_mimetype() . ';base64,' . base64_encode($reduced->get_content());
+        }
+        // Image envoyée avant que la version réduite ne soit gardée.
         $files = $fs->get_area_files((int)$row->contextid, 'local_aichat', self::FILEAREA, (int)$row->id,
             'id', false);
         $file = reset($files);
@@ -488,6 +523,7 @@ class attachment {
         $fs = get_file_storage();
         foreach ($rows as $row) {
             $fs->delete_area_files((int)$row->contextid, 'local_aichat', self::FILEAREA, (int)$row->id);
+            $fs->delete_area_files((int)$row->contextid, 'local_aichat', self::FILEAREA_REDUCED, (int)$row->id);
         }
         list($idsql, $idparams) = $DB->get_in_or_equal(array_keys($rows));
         $DB->delete_records_select(self::TABLE, "id $idsql", $idparams);

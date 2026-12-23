@@ -89,8 +89,9 @@ class quota {
         $rows = $DB->get_records_select(self::TABLE, "userid $insql", $params, '',
             'userid, windowstart, bonustokens, bonusmessages, grantedby, granttime');
 
-        // Consommation de la fenêtre en cours. Les réponses annulées comptent ce
-        // que l'élève en a vu ; les réponses en échec ne comptent pas (0 token).
+        // Consommation de la fenêtre en cours. Une question compte dès son
+        // envoi, la réponse s'y ajoute à la fin ; les réponses annulées comptent
+        // ce que l'élève en a vu, celles en échec ne comptent pas (0 token).
         $usage = $DB->get_records_sql(
             "SELECT q.userid, COALESCE(SUM(m.tokens), 0) AS tokens,
                     COALESCE(SUM(CASE WHEN m.role = :roleuser THEN 1 ELSE 0 END), 0) AS messages
@@ -277,7 +278,9 @@ class quota {
     /**
      * Enregistre sur le message assistant les tokens comptés pour l'échange :
      * la question de l'élève et la réponse qu'il a vue (réponse partielle s'il
-     * l'a interrompue), sources ajoutées comprises. Les fichiers joints à la
+     * l'a interrompue), sources ajoutées comprises. Appelé à l'envoi sans
+     * réponse, puis à la fin : le total est remplacé, jamais ajouté à lui-même.
+     * Les fichiers joints à la
      * question comptent une fois, ici : le texte transmis, et un forfait par
      * image (attachment::IMAGE_TOKENS), même s'ils sont renvoyés au modèle
      * avec les questions suivantes.

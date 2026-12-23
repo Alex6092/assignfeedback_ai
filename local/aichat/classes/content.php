@@ -55,7 +55,22 @@ class content {
         if ($context !== null) {
             $options['context'] = $context;
         }
-        return format_text(self::tidy_markdown($text), FORMAT_MARKDOWN, $options);
+        return self::without_media(format_text(self::tidy_markdown($text), FORMAT_MARKDOWN, $options));
+    }
+
+    /**
+     * Retire du HTML ce que le navigateur irait chercher tout seul sur un autre
+     * site : le tuteur n'écrit que du texte, et ouvrir une conversation ne doit
+     * rien signaler à personne. Une image laisse son texte de remplacement ;
+     * les liens restent.
+     *
+     * @param string $html HTML déjà assaini
+     * @return string
+     */
+    public static function without_media($html) {
+        $html = preg_replace('~<img\b(?:[^>]*?\balt="([^"]*)")?[^>]*>~i', '$1', (string)$html);
+        $html = preg_replace('~</?(?:audio|video|source|track|picture|iframe|object|embed)\b[^>]*>~i', '', $html);
+        return preg_replace('~\sstyle="[^"]*url\s*\([^"]*"~i', '', $html);
     }
 
     /**
@@ -114,6 +129,16 @@ class content {
         if (strpos($text, '\\') === false && strpos($text, '$') === false) {
             return $text;
         }
+        // Chemins Windows (C:\…, \\serveur\partage$\…) : jamais des formules, et
+        // leurs « \ » sont doublés, sinon le markdown en retire.
+        $parts = preg_split('~((?<![A-Za-z])[A-Za-z]:\\\\[^\s`]*|\\\\\\\\[\w.-]+\\\\[^\s`]*)~u', $text, -1,
+            PREG_SPLIT_DELIM_CAPTURE);
+        if (is_array($parts) && count($parts) > 1) {
+            foreach ($parts as $i => $part) {
+                $parts[$i] = ($i % 2) ? str_replace('\\', '\\\\', $part) : self::unlatex($part);
+            }
+            return implode('', $parts);
+        }
         $inner = function($matches) {
             return self::plain_math($matches[1]);
         };
@@ -165,7 +190,10 @@ class content {
             return $matches[1] . '/' . $matches[2];
         }, $math);
         $math = preg_replace('/\\\\sqrt\s*\{([^{}]*)\}/u', '√$1', $math);
-        $math = str_replace(array_keys(self::LATEX), array_values(self::LATEX), $math);
+        // Commande entière seulement : « \to » n'est pas le début de « \tom ».
+        $math = preg_replace_callback('~\\\\(?:[a-zA-Z]+|[^a-zA-Z])~u', function($matches) {
+            return isset(self::LATEX[$matches[0]]) ? self::LATEX[$matches[0]] : $matches[0];
+        }, $math);
         // « \pm 10 V » se lit « ±10 V ».
         return preg_replace('/([±∓])[ \t]+/u', '$1', $math);
     }

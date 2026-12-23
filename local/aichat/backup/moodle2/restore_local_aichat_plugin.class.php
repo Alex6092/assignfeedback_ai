@@ -53,18 +53,26 @@ class restore_local_aichat_plugin extends restore_local_plugin {
             return (isset($src[$name]) && $src[$name] !== null) ? (string)$src[$name] : null;
         };
 
-        // Brief repris s'il était prêt ; sinon (en file, en échec) il sera
-        // régénéré. L'empreinte est comparée juste après au corrigé restauré.
-        $brief = (string)$text('brief');
-        $ready = ($text('briefstatus') === 'ready' && trim($brief) !== '');
+        // Brief en service repris, comme la version encore à relire ; sinon (en
+        // file, en échec) il sera régénéré. L'empreinte est comparée juste après
+        // au corrigé restauré. Une sauvegarde d'avant la relecture (sans
+        // « briefdraft ») ne garantit le texte que d'un brief prêt.
+        $status = $text('briefstatus');
+        $brief  = (string)$text('brief');
+        $draft  = (string)$text('briefdraft');
+        $inuse  = trim($brief) !== '' && ($status === 'ready' || array_key_exists('briefdraft', $src));
+        $review = ($status === 'review' && trim($draft) !== '');
+        $ready  = ($status === 'ready' && $inuse);
 
         activity::save($cmid, $courseid, array(
             'enabled'        => !empty($src['enabled']) ? 1 : 0,
             'includeintro'   => !empty($src['includeintro']) ? 1 : 0,
             'includebrief'   => !empty($src['includebrief']) ? 1 : 0,
-            'brief'          => $ready ? $brief : null,
-            'briefstatus'    => $ready ? 'ready' : 'none',
-            'briefhash'      => $ready ? (string)$text('briefhash') : '',
+            'brief'          => $inuse ? $brief : null,
+            'briefstatus'    => $ready ? 'ready' : ($review ? 'review' : 'none'),
+            'briefhash'      => ($ready || $review) ? (string)$text('briefhash') : '',
+            'briefdraft'     => $review ? $draft : null,
+            'briefnotify'    => $review ? time() : 0,
             'brieferror'     => null,
             'customprompt'   => $text('customprompt'),
             'quizscope'      => ($text('quizscope') === 'tagged') ? 'tagged' : 'all',

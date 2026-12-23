@@ -39,6 +39,8 @@
     var state = 'idle';        // idle | sending | queued | streaming
     var currentMessageId = 0;
     var pollTimer = null;
+    var pollCount = 0;         // interrogations déjà faites pour la question en cours
+    var sendCount = 0;         // numéro du dernier envoi
     var controller = null;     // AbortController du flux en cours
     var streamOpen = false;    // flux ouvert par cet onglet pour le message courant
     var streamNode = null;     // noeud texte de la réponse en cours
@@ -494,6 +496,15 @@
 
     function fail(message) {
         stopPolling();
+        if (streamNode) {
+            // Réponse interrompue par la panne : le texte déjà lu reste.
+            if (streamNode.textContent === '') {
+                streamNode.parentNode.remove();
+            } else {
+                streamNode.parentNode.classList.remove('local-aichat-streaming');
+            }
+            streamNode = null;
+        }
         streamOpen = false;
         state = 'idle';
         setBusy(false);
@@ -508,9 +519,14 @@
         }
     }
 
+    // Interrogations de plus en plus espacées : toute une classe peut attendre
+    // en même temps, et le rang ne change pas à chaque seconde.
     function schedulePoll() {
         stopPolling();
-        pollTimer = window.setTimeout(pollOnce, Math.max(CFG.pollinterval || 1500, 1000));
+        var base = Math.max(CFG.pollinterval || 1500, 1000);
+        var delay = (pollCount < 2) ? base * (pollCount + 1) : Math.max(base, 5000);
+        pollCount++;
+        pollTimer = window.setTimeout(pollOnce, delay);
     }
 
     // Attente au load balancer : rang estimé, ou raison de l'attente.
@@ -538,7 +554,7 @@
             if (data.quota) {
                 setQuota(data.quota);
             }
-            if (state === 'streaming') {
+            if (state === 'streaming' && streamOpen) {
                 return; // le texte arrive : le rang n'a plus d'intérêt
             }
             if (data.status === 'queued') {
@@ -572,6 +588,13 @@
             }
             if (data.status === 'cancelled') {
                 stopPolling();
+                if (streamNode) {
+                    streamNode.parentNode.classList.remove('local-aichat-streaming');
+                    streamNode = null;
+                } else {
+                    renderMessage({role: 'assistant', html: data.html, status: 'cancelled'});
+                }
+                currentMessageId = 0;
                 state = 'idle';
                 setBusy(false);
                 setStatus('');
@@ -592,6 +615,7 @@
         courseSearch = false;
         streamOpen = true;
         state = 'queued';
+        pollCount = 0;
         setStatus(S.widget_waiting || '', 'queue');
 
         var body = addBubble('assistant', 'local-aichat-streaming');
@@ -708,10 +732,6 @@
             return;
         }
         if (name === 'error') {
-            if (streamNode && streamNode.textContent === '') {
-                streamNode.parentNode.remove();
-            }
-            streamNode = null;
             fail(data.message);
         }
     }
@@ -752,6 +772,7 @@
             return;
         }
         state = 'sending';
+        var ticket = ++sendCount;
         setBusy(true);
         setStatus(S.widget_connecting || '', 'queue');
 
@@ -768,23 +789,36 @@
         pending = [];
         renderChips();
 
+        // L'élève retrouve son message et ses fichiers, pour les renvoyer.
+        function giveBack() {
+            bubble.parentNode.remove();
+            if (input.value === '') {
+                input.value = text;
+            }
+            pending = sent.concat(pending);
+            renderChips();
+            showWelcome();
+        }
+
         post('send', {content: text}, sent.map(function (item) {
             return item.file;
         })).then(function (data) {
             if (!data.ok) {
-                // Rien n'a été enregistré : l'élève retrouve son message et
-                // ses fichiers, pour corriger et renvoyer.
-                bubble.parentNode.remove();
-                if (input.value === '') {
-                    input.value = text;
-                }
-                pending = sent.concat(pending);
-                renderChips();
-                showWelcome();
+                giveBack();
                 fail(data.message);
                 if (data.error === 'quota' && data.quota) {
                     setQuota(data.quota);
                 }
+                if (data.error === 'busy') {
+                    // Question envoyée depuis un autre onglet, ou dont la
+                    // confirmation s'est perdue : on l'affiche et on la suit.
+                    loadHistory('history', data.message);
+                }
+                return;
+            }
+            if (state !== 'sending' || ticket !== sendCount) {
+                // Arrêtée pendant l'envoi.
+                post('cancel', {messageid: data.messageid}).catch(function () {});
                 return;
             }
             // Aperçus locaux remplacés par les fichiers enregistrés.
@@ -803,6 +837,9 @@
             // Le flux s'ouvre tout de suite : la demande prend sa place dans
             // la file du load balancer et le rang s'affiche en attendant.
             openStream();
+        }, function () {
+            giveBack();
+            fail(S.widget_networkerror);
         }).catch(function () {
             fail(S.widget_networkerror);
         });
@@ -835,14 +872,19 @@
         setStatus('');
     }
 
-    function loadHistory(action) {
+    // notice : message à laisser lire avant le premier point sur la réponse suivie.
+    function loadHistory(action, notice) {
         post(action || 'history', {}).then(function (data) {
             if (!data.ok) {
                 fail(data.message);
                 return;
             }
             clearList();
-            (data.messages || []).forEach(renderMessage);
+            (data.messages || []).forEach(function (message) {
+                if (message.id !== data.busymessageid) { // celle-là est suivie plus bas
+                    renderMessage(message);
+                }
+            });
             showWelcome();
             setQuota(data.quota);
             scrollDown(true);
@@ -850,8 +892,14 @@
             if (data.busymessageid) {
                 currentMessageId = data.busymessageid;
                 state = 'queued';
+                pollCount = 0;
                 setBusy(true);
-                pollOnce();
+                if (notice) {
+                    pollCount = 2;
+                    schedulePoll();
+                } else {
+                    pollOnce();
+                }
             }
         }).catch(function () {
             fail(S.widget_networkerror);

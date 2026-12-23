@@ -155,7 +155,7 @@ class budget {
      * (4 h par défaut), toutes activités confondues : elles repartent de zéro
      * avec elle, y compris quand l'enseignant la réinitialise. Exact : un
      * élève n'a jamais qu'une génération en cours à la fois
-     * (conversation::busy_message).
+     * (conversation::lock_generation).
      *
      * @param int $userid
      * @return int

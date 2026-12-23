@@ -287,5 +287,29 @@ function xmldb_local_aichat_upgrade($oldversion) {
         }
         upgrade_plugin_savepoint(true, 2026122500, 'local', 'aichat');
     }
+
+    // 2026122701 : un brief généré attend la relecture de l'enseignant. Ceux qui
+    // sont prêts restent en service ; un texte qui ne l'était pas (génération en
+    // cours ou en échec) devient la version à relire.
+    if ($oldversion < 2026122701) {
+        $table  = new xmldb_table('local_aichat_activity');
+        $fields = array(
+            new xmldb_field('briefdraft', XMLDB_TYPE_TEXT, null, null, null, null, null, 'briefhash'),
+            new xmldb_field('briefnotify', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, '0', 'briefdraft'),
+        );
+        foreach ($fields as $field) {
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        $rs = $DB->get_recordset_select('local_aichat_activity',
+            "briefstatus IN ('pending', 'failed', 'none') AND brief IS NOT NULL AND briefdraft IS NULL", null, '', 'id, brief');
+        foreach ($rs as $row) {
+            $DB->update_record('local_aichat_activity', (object)array('id' => $row->id,
+                'briefdraft' => $row->brief, 'brief' => null));
+        }
+        $rs->close();
+        upgrade_plugin_savepoint(true, 2026122701, 'local', 'aichat');
+    }
     return true;
 }

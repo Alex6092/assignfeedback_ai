@@ -9,6 +9,7 @@
 require_once(__DIR__ . '/../../config.php');
 
 use local_aichat\activity;
+use local_aichat\audience;
 use local_aichat\brief;
 use local_aichat\conversation;
 use local_aichat\moderation;
@@ -53,22 +54,34 @@ if ($action !== '' && $canconfigure) {
     }
 
     if ($action === 'savebrief' && $config !== null) {
-        $text = trim(optional_param('brief', '', PARAM_RAW));
-        activity::save($cmid, (int)$course->id, array(
-            'brief'       => ($text === '') ? null : $text,
-            'briefstatus' => ($text === '') ? 'none' : 'ready',
-            'brieferror'  => null,
-        ));
+        brief::validate($config, $cm, optional_param('brief', '', PARAM_RAW));
         redirect($pageurl, get_string('brief_saved', 'local_aichat'), null,
+            \core\output\notification::NOTIFY_SUCCESS);
+    }
+
+    if ($action === 'discardbrief' && $config !== null && $config->briefstatus === 'review') {
+        brief::discard_draft($config);
+        redirect($pageurl, get_string('brief_discarded', 'local_aichat'), null,
             \core\output\notification::NOTIFY_SUCCESS);
     }
 }
 
+// Conversation demandée : seulement celle d'un élève que l'enseignant peut voir.
+$conv = null;
+if ($conversationid > 0) {
+    require_capability('local/aichat:viewconversations', $context);
+    $conv = $DB->get_record('local_aichat_conversation',
+        array('id' => $conversationid, 'cmid' => $cmid), '*', MUST_EXIST);
+    if (!audience::can_see($cm, (int)$conv->userid, (int)$USER->id)) {
+        throw new moodle_exception('notyourgroup', 'local_aichat', $pageurl);
+    }
+}
+// Évaluation anonyme : les conversations portent le numéro de participant.
+$anonymous = $canview && audience::anonymous($cm, (int)$USER->id);
+
 // Relance des analyses de modération échouées d'une conversation.
-if ($action === 'reanalyse' && $canview && $conversationid > 0) {
+if ($action === 'reanalyse' && $conv !== null) {
     require_sesskey();
-    $DB->get_record('local_aichat_conversation',
-        array('id' => $conversationid, 'cmid' => $cmid), 'id', MUST_EXIST);
     $count = moderation::reschedule_failed($conversationid);
     redirect(new moodle_url($pageurl, array('conversation' => $conversationid)),
         get_string('moderation_requeued', 'local_aichat', $count), null,
@@ -89,19 +102,19 @@ if ($config === null || empty($config->enabled)) {
 // ---------------------------------------------------------------------------
 //  Transcription d'une conversation
 // ---------------------------------------------------------------------------
-if ($conversationid > 0) {
-    require_capability('local/aichat:viewconversations', $context);
-    $conv = $DB->get_record('local_aichat_conversation',
-        array('id' => $conversationid, 'cmid' => $cmid), '*', MUST_EXIST);
+if ($conv !== null) {
     $student = $DB->get_record('user', array('id' => $conv->userid));
+    $studentname = $student ? fullname($student) : get_string('deleteduser', 'local_aichat');
+    if ($anonymous) {
+        $studentname = audience::participant($cm, (int)$conv->userid);
+    }
 
-    echo $OUTPUT->heading(get_string('transcript_for', 'local_aichat',
-        $student ? fullname($student) : $conv->userid), 3);
+    echo $OUTPUT->heading(get_string('transcript_for', 'local_aichat', s($studentname)), 3);
     echo html_writer::tag('p', html_writer::link($pageurl,
         '← ' . get_string('backtolist', 'local_aichat')));
 
     $messages = conversation::messages($conv->id);
-    $files = \local_aichat\attachment::for_messages(array_keys($messages), true);
+    $files = \local_aichat\attachment::for_messages(array_keys($messages));
     $hasfailed = false;
     foreach ($messages as $message) {
         if ($message->role === 'user' && $message->flagstatus === 'failed') {
@@ -120,8 +133,8 @@ if ($conversationid > 0) {
         $isuser = ($message->role === 'user');
         $body   = $isuser
             ? html_writer::tag('div', nl2br(s((string)$message->content)))
-            : format_text((string)$message->contenthtml, FORMAT_HTML,
-                array('context' => $context, 'noclean' => false));
+            : \local_aichat\content::without_media(format_text((string)$message->contenthtml, FORMAT_HTML,
+                array('context' => $context, 'noclean' => false)));
 
         // Fichiers joints par l'élève : miniatures et liens de téléchargement.
         if ($isuser && isset($files[(int)$message->id])) {
@@ -136,7 +149,7 @@ if ($conversationid > 0) {
                 }
                 $detail = display_size((int)$file->filesize) . ', '
                     . get_string('attach_chars', 'local_aichat', (int)$file->chars);
-                if (\local_aichat\attachment::truncated($file)) {
+                if (!empty($file->truncated)) {
                     $detail .= ', ' . get_string('attach_truncated', 'local_aichat');
                 }
                 $items[] = html_writer::link($url, '📄 ' . s($file->filename))
@@ -220,9 +233,7 @@ if ($conversationid > 0) {
 
         echo html_writer::div(
             html_writer::tag('div',
-                html_writer::tag('strong', $isuser
-                    ? ($student ? fullname($student) : get_string('student', 'local_aichat'))
-                    : get_string('pluginname', 'local_aichat'))
+                html_writer::tag('strong', $isuser ? s($studentname) : get_string('pluginname', 'local_aichat'))
                 . ' · ' . html_writer::tag('span', userdate($message->timecreated),
                     array('class' => 'text-muted small')),
                 array('class' => 'mb-1'))
@@ -244,11 +255,20 @@ if ($canconfigure) {
         array('class' => 'text-muted'));
 
     $status = ($config !== null) ? $config->briefstatus : 'none';
-    $badges = array('ready' => 'success', 'pending' => 'info',
+    $badges = array('ready' => 'success', 'pending' => 'info', 'review' => 'warning',
                     'failed' => 'danger', 'none' => 'secondary');
+    $badge  = isset($badges[$status]) ? $badges[$status] : 'secondary';
+    $inuse  = ($config !== null) ? trim((string)$config->brief) : '';
+    $draft  = ($config !== null) ? trim((string)$config->briefdraft) : '';
     echo html_writer::tag('p',
         html_writer::span(get_string('briefstatus_' . $status, 'local_aichat'),
-            'badge badge-' . (isset($badges[$status]) ? $badges[$status] : 'secondary')));
+            'badge badge-' . $badge . ' bg-' . $badge
+            . (in_array($badge, array('warning', 'info', 'secondary'), true) ? ' text-dark' : '') . ' mr-2 me-2')
+        . get_string($inuse !== '' ? 'brief_inuse' : 'brief_notinuse', 'local_aichat'));
+    if ($status === 'review') {
+        echo $OUTPUT->notification(get_string('brief_review', 'local_aichat'),
+            \core\output\notification::NOTIFY_WARNING);
+    }
 
     if ($config !== null && $status === 'failed' && !empty($config->brieferror)) {
         echo $OUTPUT->notification(s($config->brieferror),
@@ -265,6 +285,13 @@ if ($canconfigure) {
             \core\output\notification::NOTIFY_WARNING);
     }
 
+    // Version à relire dans la zone de saisie : le texte en service reste
+    // consultable à côté, pour comparer.
+    if ($draft !== '' && $inuse !== '') {
+        echo html_writer::tag('details', html_writer::tag('summary', get_string('brief_current', 'local_aichat'))
+            . html_writer::div(nl2br(s($inuse)), 'border rounded p-2 mt-1 text-muted'), array('class' => 'mb-2'));
+    }
+
     // Édition libre : l'enseignant reste maître du texte donné au tuteur.
     echo html_writer::start_tag('form', array('method' => 'post', 'action' => $pageurl->out(false)));
     echo html_writer::empty_tag('input', array('type' => 'hidden',
@@ -272,10 +299,15 @@ if ($canconfigure) {
     echo html_writer::empty_tag('input', array('type' => 'hidden',
         'name' => 'action', 'value' => 'savebrief'));
     echo html_writer::tag('textarea',
-        s(($config !== null) ? (string)$config->brief : ''),
+        s($draft !== '' ? $draft : $inuse),
         array('name' => 'brief', 'rows' => 12, 'class' => 'form-control mb-2'));
-    echo html_writer::tag('button', get_string('brief_save', 'local_aichat'),
-        array('type' => 'submit', 'class' => 'btn btn-primary mr-2'));
+    echo html_writer::tag('button', get_string($draft !== '' ? 'brief_validate' : 'brief_save', 'local_aichat'),
+        array('type' => 'submit', 'class' => 'btn btn-primary mr-2 me-2'));
+    if ($status === 'review') {
+        echo html_writer::link(
+            new moodle_url($pageurl, array('action' => 'discardbrief', 'sesskey' => sesskey())),
+            get_string('brief_discard', 'local_aichat'), array('class' => 'btn btn-secondary mr-2 me-2'));
+    }
     echo html_writer::link(
         new moodle_url($pageurl, array('action' => 'regenerate', 'sesskey' => sesskey())),
         get_string('brief_regenerate', 'local_aichat'),
@@ -303,9 +335,20 @@ if ($canview) {
                 (SELECT COUNT(1) FROM {local_aichat_message} m3
                   WHERE m3.conversationid = c.id AND m3.flagstatus = :flagged) AS flags
            FROM {local_aichat_conversation} c
-          WHERE c.cmid = :cmid
+          WHERE c.cmid = :cmid AND c.msgcount > 0
        ORDER BY c.timemodified DESC",
         array('roleuser' => 'user', 'flagged' => 'flagged', 'cmid' => $cmid));
+    // Groupes séparés : les conversations des élèves de l'enseignant seulement.
+    $visible = audience::visible($cm, (int)$USER->id);
+    if ($visible !== null) {
+        $rows = array_filter($rows, function($row) use ($visible) {
+            return isset($visible[(int)$row->userid]);
+        });
+    }
+    if ($anonymous) {
+        echo $OUTPUT->notification(get_string('anonymousnames', 'local_aichat'),
+            \core\output\notification::NOTIFY_INFO);
+    }
 
     if (empty($rows)) {
         echo $OUTPUT->notification(get_string('noconversations', 'local_aichat'),
@@ -362,6 +405,9 @@ if ($canview) {
             }
             $name = isset($users[$row->userid]) ? fullname($users[$row->userid])
                 : get_string('deleteduser', 'local_aichat');
+            if ($anonymous) {
+                $name = audience::participant($cm, (int)$row->userid);
+            }
             $flagcell = ((int)$row->flags > 0)
                 ? html_writer::span((int)$row->flags, 'badge badge-danger')
                 : '';

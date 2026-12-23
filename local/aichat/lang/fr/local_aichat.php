@@ -62,12 +62,13 @@ $string['setting_moderation_help']        = 'Signale à l\'enseignant les tentat
 $string['setting_moderationnotify']       = 'Prévenir les enseignants';
 $string['setting_moderationnotify_help']  = 'Envoie une notification Moodle aux enseignants de l\'activité quand un message est signalé (au plus une par conversation et par heure). La notification ne reprend pas le texte de l\'élève : seulement la catégorie, le motif et un lien vers la conversation.';
 $string['messageprovider:flagged']        = 'Message d\'élève signalé par le tuteur IA';
+$string['messageprovider:briefreview']    = 'Briefs pédagogiques du tuteur IA à relire';
 
 $string['misc_heading']               = 'Interface et conservation';
 $string['setting_studentnotice']      = 'Avertissement affiché aux élèves';
 $string['setting_studentnotice_help'] = 'Message affiché en haut du volet de discussion. Puisque les enseignants peuvent lire les conversations, les élèves doivent en être informés. Laisser vide pour utiliser le texte par défaut.';
 $string['setting_pollinterval']       = 'Intervalle d\'actualisation du rang dans la file (ms)';
-$string['setting_pollinterval_help']  = 'Fréquence à laquelle le navigateur demande le rang estimé de sa question dans la file du load balancer, tant que la réponse n\'a pas commencé. Défaut : 1500 (minimum 1000).';
+$string['setting_pollinterval_help']  = 'Fréquence à laquelle le navigateur demande le rang estimé de sa question dans la file du load balancer, tant que la réponse n\'a pas commencé. L\'intervalle s\'allonge ensuite jusqu\'à 5 secondes si l\'attente dure. Défaut : 1500 (minimum 1000).';
 $string['setting_retention']          = 'Conservation des conversations (jours)';
 $string['setting_retention_help']     = 'Les conversations sans activité depuis ce nombre de jours sont supprimées par la tâche planifiée. 0 = conservation illimitée. Défaut : 180.';
 
@@ -82,7 +83,7 @@ $string['form_includeintro_help']   = 'Si cochée, la consigne de l\'activité e
 $string['setting_includeintrodefault']      = 'Transmettre la consigne au tuteur, par défaut';
 $string['setting_includeintrodefault_help'] = 'Valeur de la case « Transmettre la consigne au tuteur » pour une activité où le tuteur est configuré pour la première fois dans le formulaire de l\'activité. Avec la consigne, le tuteur peut juger la réponse de l\'élève et la lui confirmer. Les devoirs créés par Missions IA la transmettent toujours : leur consigne est la demande du client. Les activités déjà configurées gardent leur réglage.';
 $string['form_includebrief']        = 'Transmettre le brief pédagogique au tuteur';
-$string['form_includebrief_help']   = 'Si la correction IA est configurée sur ce devoir, un brief (critères, points d\'attention, erreurs fréquentes) est fabriqué automatiquement à partir de l\'énoncé et du corrigé, puis relu par vous. Le corrigé et le barème eux-mêmes ne sont JAMAIS transmis au tuteur : il ne peut donc pas les divulguer.';
+$string['form_includebrief_help']   = 'Si la correction IA est configurée sur ce devoir, un brief (critères, points d\'attention, erreurs fréquentes) est fabriqué automatiquement à partir de l\'énoncé et du corrigé. Vous recevez une notification pour le relire, et le tuteur ne l\'utilise qu\'une fois que vous l\'avez validé. Le corrigé et le barème eux-mêmes ne sont JAMAIS transmis au tuteur : il ne peut donc pas les divulguer.';
 $string['form_briefstatus']         = 'Brief pédagogique';
 $string['form_briefreview']         = 'Relire / modifier le brief';
 $string['form_customprompt']        = 'Consignes supplémentaires pour le tuteur';
@@ -90,6 +91,7 @@ $string['form_customprompt_help']   = 'Texte libre ajouté au contexte : insiste
 
 $string['briefstatus_none']    = 'Aucun brief';
 $string['briefstatus_pending'] = 'Génération en attente';
+$string['briefstatus_review']  = 'À relire';
 $string['briefstatus_ready']   = 'Brief prêt';
 $string['briefstatus_failed']  = 'Échec de génération';
 
@@ -97,7 +99,14 @@ $string['briefstatus_failed']  = 'Échec de génération';
 $string['managepagetitle']      = 'Tuteur IA';
 $string['notenabledhere']       = 'Le tuteur IA n\'est pas activé sur cette activité. Activez-le dans les paramètres de l\'activité, section « Tuteur IA ».';
 $string['brief_heading']        = 'Brief pédagogique';
-$string['brief_explain']        = 'Ce texte est la seule chose que le tuteur connaît des attendus. Il est fabriqué à partir de l\'énoncé et du corrigé de la correction IA, mais ne doit contenir aucune solution : relisez-le et modifiez-le librement.';
+$string['brief_explain']        = 'Ce texte est la seule chose que le tuteur connaît des attendus. Il est fabriqué à partir de l\'énoncé et du corrigé de la correction IA, mais ne doit contenir aucune solution : relisez-le et modifiez-le librement. Le tuteur ne l\'utilise qu\'une fois validé par vous, et votre texte n\'est jamais remplacé sans votre accord.';
+$string['brief_inuse']          = 'Le tuteur utilise un brief validé.';
+$string['brief_notinuse']       = 'Le tuteur répond sans brief pour l\'instant.';
+$string['brief_review']         = 'Ce brief vient d\'être généré : le tuteur ne l\'utilise pas encore. Vérifiez qu\'il ne contient aucun élément de réponse (valeur attendue, nom de fonction, code…), corrigez-le si besoin, puis validez-le.';
+$string['brief_validate']       = 'Valider et transmettre au tuteur';
+$string['brief_discard']        = 'Écarter cette version';
+$string['brief_discarded']      = 'Version générée écartée.';
+$string['brief_current']        = 'Brief utilisé actuellement par le tuteur';
 $string['brief_save']           = 'Enregistrer le brief';
 $string['brief_regenerate']     = 'Régénérer avec l\'IA';
 $string['brief_saved']          = 'Brief enregistré.';
@@ -105,6 +114,8 @@ $string['brief_queued']         = 'Génération du brief demandée : elle sera t
 $string['brief_notavailable']   = 'Impossible de générer un brief : activez le tuteur et renseignez un corrigé dans la correction IA de ce devoir.';
 $string['brief_stale']          = 'L\'énoncé ou le corrigé ont changé depuis la génération de ce brief. Pensez à le régénérer.';
 $string['conversations_heading'] = 'Conversations';
+$string['notyourgroup']         = 'Cette conversation est celle d\'un élève d\'un autre groupe.';
+$string['anonymousnames']       = 'L\'évaluation de ce devoir est anonyme : les élèves sont désignés par leur numéro de participant, le même que dans le tableau d\'évaluation.';
 $string['noconversations']      = 'Aucune conversation pour l\'instant.';
 $string['stats_summary']        = '{$a->conversations} conversation(s) · {$a->students} élève(s) · {$a->questions} question(s) · {$a->tokens} tokens.';
 $string['student']              = 'Élève';
@@ -199,6 +210,8 @@ Consulter la conversation : {$a->url}
 Ce signalement est produit automatiquement par une IA et peut être erroné : vérifiez la conversation avant toute décision.';
 $string['notify_small']    = 'Tuteur IA : message de {$a->student} signalé ({$a->category})';
 $string['notify_linkname'] = 'Voir la conversation';
+$string['notifybrief_subject'] = 'Tuteur IA : {$a->count} brief(s) à relire — {$a->course}';
+$string['notifybrief_body']    = 'Le brief pédagogique du tuteur IA a été généré pour {$a->count} activité(s) du cours {$a->course}. Le tuteur ne l\'utilisera qu\'une fois que vous l\'aurez relu et validé :';
 
 $string['status_done']      = 'Terminé';
 $string['status_pending']   = 'En attente';
@@ -235,10 +248,14 @@ $string['tutordisabled']   = 'Le tuteur IA n\'est pas activé sur cette activit�
 $string['closed_classhours'] = 'Le tuteur IA n\'est disponible que pendant les heures de cours.';
 $string['closed_supervised'] = 'Le tuteur IA n\'est disponible que lorsque l\'enseignant ouvre cette activité en classe.';
 $string['closed_exam']       = 'Évaluation en cours : le tuteur IA est indisponible dans ce cours jusqu\'à la fin de la séance.';
-$string['closed_submitted']  = 'Ton devoir est remis : le tuteur IA n\'est plus disponible pour cette activité.';
+$string['closed_notopen']    = 'Le tuteur IA sera disponible à l\'ouverture de ce devoir.';
+$string['closed_submitted']  = 'Votre devoir est remis : le tuteur IA n\'est plus disponible pour cette activité.';
 $string['error_empty']     = 'Votre message est vide.';
 $string['error_toolong']   = 'Votre message dépasse {$a} caractères. Raccourcissez-le.';
-$string['error_busy']      = 'Une réponse est déjà en cours. Attendez qu\'elle se termine.';
+$string['error_busy']      = 'Une réponse est déjà en cours dans cette discussion (dans un autre onglet ?). Elle s\'affiche ici ; votre message n\'est pas parti, renvoyez-le ensuite.';
+$string['error_busy_elsewhere'] = 'Le tuteur répond déjà à une de vos questions dans l\'activité « {$a} ». Attendez la fin de cette réponse, ou arrêtez-la, puis renvoyez votre message.';
+$string['error_sending']   = 'Un autre de vos messages est en cours d\'envoi. Réessayez dans quelques secondes.';
+$string['error_stopping']  = 'La réponse que vous avez arrêtée n\'est pas encore terminée sur le serveur IA. Renvoyez votre question dans un instant.';
 $string['error_quota']     = 'Vous avez atteint votre quota d\'utilisation du tuteur. Il se réinitialise à {$a->time} (dans {$a->delay}).';
 $string['error_noserver']  = 'Le serveur IA du tuteur n\'est pas configuré. Prévenez votre enseignant.';
 $string['error_notfound']  = 'Message introuvable.';
@@ -249,6 +266,7 @@ $string['brieferror_empty'] = 'Le modèle a renvoyé un brief vide.';
 
 // === Tâche planifiée ===
 $string['task_purge'] = 'Nettoyage des conversations du tuteur IA';
+$string['task_notifybriefs'] = 'Annonce des briefs du tuteur IA à relire';
 
 // === Confidentialité ===
 $string['privacy:metadata:conversation']             = 'Conversations d\'un élève avec le tuteur IA sur une activité.';

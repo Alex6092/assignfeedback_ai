@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/aichat/db" VERSION="20260919" COMMENT="AI pedagogical tutor: per-activity configuration and student conversations">
+<XMLDB PATH="local/aichat/db" VERSION="20261227" COMMENT="AI pedagogical tutor: per-activity configuration and student conversations">
   <TABLES>
 
     <TABLE NAME="local_aichat_activity" COMMENT="Per course-module configuration of the AI tutor">
@@ -10,9 +10,11 @@
         <FIELD NAME="enabled"       TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="includeintro"  TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="0" COMMENT="Give the activity instructions to the tutor (off by default)"/>
         <FIELD NAME="includebrief"  TYPE="int"  LENGTH="1"   NOTNULL="true" DEFAULT="1" COMMENT="Give the pedagogical brief (derived from the marking scheme) to the tutor"/>
-        <FIELD NAME="brief"         TYPE="text"              NOTNULL="false" COMMENT="Criteria and attention points, NEVER the solution"/>
-        <FIELD NAME="briefstatus"   TYPE="char" LENGTH="16"  NOTNULL="true" DEFAULT="none" COMMENT="none|pending|ready|failed"/>
+        <FIELD NAME="brief"         TYPE="text"              NOTNULL="false" COMMENT="Criteria and attention points used by the tutor, NEVER the solution"/>
+        <FIELD NAME="briefstatus"   TYPE="char" LENGTH="16"  NOTNULL="true" DEFAULT="none" COMMENT="none|pending|review|ready|failed (last generation; the text in use is always 'brief')"/>
         <FIELD NAME="briefhash"     TYPE="char" LENGTH="40"  NOTNULL="true" DEFAULT="" COMMENT="Hash of the source config, to detect a stale brief"/>
+        <FIELD NAME="briefdraft"    TYPE="text"              NOTNULL="false" COMMENT="Generated brief waiting for the teacher's review, not used by the tutor"/>
+        <FIELD NAME="briefnotify"   TYPE="int"  LENGTH="10"  NOTNULL="true" DEFAULT="0" COMMENT="Time the draft arrived, until teachers are notified (0 = nothing to announce)"/>
         <FIELD NAME="brieferror"    TYPE="text"              NOTNULL="false"/>
         <FIELD NAME="customprompt"  TYPE="text"              NOTNULL="false" COMMENT="Extra teacher instructions for the tutor"/>
         <FIELD NAME="quizscope"     TYPE="char" LENGTH="16"  NOTNULL="true" DEFAULT="all" COMMENT="all|tagged"/>

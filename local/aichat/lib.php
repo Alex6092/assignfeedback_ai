@@ -53,10 +53,13 @@ function local_aichat_coursemodule_standard_elements($formwrapper, $mform) {
     if ($config !== null && $config->briefstatus !== 'none') {
         $manageurl = new moodle_url('/local/aichat/manage.php', array('id' => (int)$cm->id));
         $status    = get_string('briefstatus_' . $config->briefstatus, 'local_aichat');
+        $inuse     = get_string(trim((string)$config->brief) !== '' ? 'brief_inuse' : 'brief_notinuse', 'local_aichat');
         $mform->addElement('static', 'aichatbriefstatus',
             get_string('form_briefstatus', 'local_aichat'),
-            html_writer::span(s($status), 'badge badge-info mr-2')
-            . html_writer::link($manageurl, get_string('form_briefreview', 'local_aichat')));
+            html_writer::span(s($status), 'badge mr-2 me-2 '
+                . ($config->briefstatus === 'review' ? 'badge-warning bg-warning text-dark' : 'badge-info bg-info text-dark'))
+            . html_writer::link($manageurl, get_string('form_briefreview', 'local_aichat'))
+            . html_writer::div(s($inuse), 'text-muted small'));
     }
 
     $mform->addElement('textarea', 'aichatcustomprompt',
@@ -193,7 +196,8 @@ function local_aichat_pluginfile($course, $cm, $context, $filearea, $args, $forc
         return false;
     }
     $own = ((int)$row->userid === (int)$USER->id) && has_capability('local/aichat:use', $context);
-    if (!$own && !has_capability('local/aichat:viewconversations', $context)) {
+    if (!$own && (!has_capability('local/aichat:viewconversations', $context)
+            || !\local_aichat\audience::can_see($cm, (int)$row->userid, (int)$USER->id))) {
         return false;
     }
 

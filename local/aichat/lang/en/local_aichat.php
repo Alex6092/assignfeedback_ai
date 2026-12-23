@@ -62,12 +62,13 @@ $string['setting_moderation_help']        = 'Flags to the teacher attempts to ma
 $string['setting_moderationnotify']       = 'Notify teachers';
 $string['setting_moderationnotify_help']  = 'Sends a Moodle notification to the activity teachers when a message is flagged (at most one per conversation per hour). The notification does not include the student text: only the category, the reason and a link to the conversation.';
 $string['messageprovider:flagged']        = 'Student message flagged by the AI tutor';
+$string['messageprovider:briefreview']    = 'AI tutor pedagogical briefs to review';
 
 $string['misc_heading']               = 'Interface and retention';
 $string['setting_studentnotice']      = 'Notice shown to students';
 $string['setting_studentnotice_help'] = 'Message displayed at the top of the chat panel. Since teachers can read the conversations, students must be told. Leave empty to use the default text.';
 $string['setting_pollinterval']       = 'Queue rank refresh interval (ms)';
-$string['setting_pollinterval_help']  = 'How often the browser asks for the estimated rank of its question in the load balancer queue, until the answer starts. Default: 1500 (minimum 1000).';
+$string['setting_pollinterval_help']  = 'How often the browser asks for the estimated rank of its question in the load balancer queue, until the answer starts. The interval then grows up to 5 seconds if the wait lasts. Default: 1500 (minimum 1000).';
 $string['setting_retention']          = 'Conversation retention (days)';
 $string['setting_retention_help']     = 'Conversations with no activity for this many days are deleted by the scheduled task. 0 = keep forever. Default: 180.';
 
@@ -82,7 +83,7 @@ $string['form_includeintro_help']   = 'If ticked, the activity instructions are 
 $string['setting_includeintrodefault']      = 'Give the instructions to the tutor, by default';
 $string['setting_includeintrodefault_help'] = 'Value of the "Give the activity instructions to the tutor" box for an activity whose tutor is configured for the first time in the activity form. With the instructions, the tutor can judge the student\'s answer and confirm it. Assignments created by AI Missions always give them: their instructions are the client\'s request. Activities already configured keep their setting.';
 $string['form_includebrief']        = 'Give the pedagogical brief to the tutor';
-$string['form_includebrief_help']   = 'If AI grading is configured on this assignment, a brief (criteria, attention points, frequent mistakes) is built automatically from the exercise and the marking scheme, then reviewed by you. The marking scheme itself is NEVER given to the tutor, so it cannot leak it.';
+$string['form_includebrief_help']   = 'If AI grading is configured on this assignment, a brief (criteria, attention points, frequent mistakes) is built automatically from the exercise and the marking scheme. You are notified to review it, and the tutor only uses it once you have validated it. The marking scheme itself is NEVER given to the tutor, so it cannot leak it.';
 $string['form_briefstatus']         = 'Pedagogical brief';
 $string['form_briefreview']         = 'Review / edit the brief';
 $string['form_customprompt']        = 'Extra instructions for the tutor';
@@ -90,6 +91,7 @@ $string['form_customprompt_help']   = 'Free text added to the context: insist on
 
 $string['briefstatus_none']    = 'No brief';
 $string['briefstatus_pending'] = 'Generation pending';
+$string['briefstatus_review']  = 'To review';
 $string['briefstatus_ready']   = 'Brief ready';
 $string['briefstatus_failed']  = 'Generation failed';
 
@@ -97,7 +99,14 @@ $string['briefstatus_failed']  = 'Generation failed';
 $string['managepagetitle']      = 'AI tutor';
 $string['notenabledhere']       = 'The AI tutor is not enabled on this activity. Enable it in the activity settings, "AI tutor" section.';
 $string['brief_heading']        = 'Pedagogical brief';
-$string['brief_explain']        = 'This text is the only thing the tutor knows about the expectations. It is built from the exercise and the marking scheme of the AI grading, but must contain no solution: review and edit it freely.';
+$string['brief_explain']        = 'This text is the only thing the tutor knows about the expectations. It is built from the exercise and the marking scheme of the AI grading, but must contain no solution: review and edit it freely. The tutor only uses it once you have validated it, and your text is never replaced without your consent.';
+$string['brief_inuse']          = 'The tutor uses a validated brief.';
+$string['brief_notinuse']       = 'The tutor answers without a brief for now.';
+$string['brief_review']         = 'This brief has just been generated: the tutor does not use it yet. Check that it gives away no part of the answer (expected value, function name, code…), correct it if needed, then validate it.';
+$string['brief_validate']       = 'Validate and give to the tutor';
+$string['brief_discard']        = 'Discard this version';
+$string['brief_discarded']      = 'Generated version discarded.';
+$string['brief_current']        = 'Brief currently used by the tutor';
 $string['brief_save']           = 'Save brief';
 $string['brief_regenerate']     = 'Regenerate with AI';
 $string['brief_saved']          = 'Brief saved.';
@@ -105,6 +114,8 @@ $string['brief_queued']         = 'Brief generation requested: it will be proces
 $string['brief_notavailable']   = 'Cannot generate a brief: enable the tutor and provide a marking scheme in the AI grading of this assignment.';
 $string['brief_stale']          = 'The exercise or the marking scheme changed since this brief was generated. Consider regenerating it.';
 $string['conversations_heading'] = 'Conversations';
+$string['notyourgroup']         = 'This conversation belongs to a student of another group.';
+$string['anonymousnames']       = 'Marking is anonymous on this assignment: students are shown by participant number, the same as in the grading table.';
 $string['noconversations']      = 'No conversation yet.';
 $string['stats_summary']        = '{$a->conversations} conversation(s) · {$a->students} student(s) · {$a->questions} question(s) · {$a->tokens} tokens.';
 $string['student']              = 'Student';
@@ -199,6 +210,8 @@ View the conversation: {$a->url}
 This flag is produced automatically by an AI and may be wrong: check the conversation before taking any decision.';
 $string['notify_small']    = 'AI tutor: message from {$a->student} flagged ({$a->category})';
 $string['notify_linkname'] = 'View the conversation';
+$string['notifybrief_subject'] = 'AI tutor: {$a->count} brief(s) to review — {$a->course}';
+$string['notifybrief_body']    = 'The AI tutor pedagogical brief has been generated for {$a->count} activity(ies) of course {$a->course}. The tutor will only use it once you have reviewed and validated it:';
 
 $string['status_done']      = 'Completed';
 $string['status_pending']   = 'Waiting';
@@ -235,10 +248,14 @@ $string['tutordisabled']   = 'The AI tutor is not enabled on this activity.';
 $string['closed_classhours'] = 'The AI tutor is only available during class hours.';
 $string['closed_supervised'] = 'The AI tutor is only available when the teacher opens this activity in class.';
 $string['closed_exam']       = 'Assessment in progress: the AI tutor is unavailable in this course until the session ends.';
+$string['closed_notopen']    = 'The AI tutor will be available when this assignment opens.';
 $string['closed_submitted']  = 'Your assignment is submitted: the AI tutor is no longer available for this activity.';
 $string['error_empty']     = 'Your message is empty.';
 $string['error_toolong']   = 'Your message is longer than {$a} characters. Please shorten it.';
-$string['error_busy']      = 'An answer is already being generated. Please wait for it to finish.';
+$string['error_busy']      = 'An answer is already in progress in this discussion (in another tab?). It is shown here; your message was not sent, send it again afterwards.';
+$string['error_busy_elsewhere'] = 'The tutor is already answering one of your questions in the activity "{$a}". Wait for that answer to finish, or stop it, then send your message again.';
+$string['error_sending']   = 'Another of your messages is being sent. Please try again in a few seconds.';
+$string['error_stopping']  = 'The answer you stopped is not finished yet on the AI server. Please send your question again in a moment.';
 $string['error_quota']     = 'You have reached your tutor usage quota. It resets at {$a->time} (in {$a->delay}).';
 $string['error_noserver']  = 'The AI server of the tutor is not configured. Please tell your teacher.';
 $string['error_notfound']  = 'Message not found.';
@@ -249,6 +266,7 @@ $string['brieferror_empty'] = 'The model returned an empty brief.';
 
 // === Scheduled task ===
 $string['task_purge'] = 'AI tutor conversation cleanup';
+$string['task_notifybriefs'] = 'Announcement of AI tutor briefs to review';
 
 // === Privacy ===
 $string['privacy:metadata:conversation']             = 'Conversations between a student and the AI tutor on an activity.';

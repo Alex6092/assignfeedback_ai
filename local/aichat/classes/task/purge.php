@@ -24,8 +24,7 @@ class purge extends \core\task\scheduled_task {
             array('pending', 'streaming', time() - HOURSECS), '', 'id');
         if (!empty($stale)) {
             list($insql, $params) = $DB->get_in_or_equal(array_keys($stale));
-            $DB->set_field_select('local_aichat_message', 'status', 'failed',
-                "id $insql", $params);
+            $DB->execute("UPDATE {local_aichat_message} SET status = 'failed', tokens = 0 WHERE id $insql", $params);
             mtrace('local_aichat: ' . count($stale) . ' message(s) bloqué(s) libéré(s)');
         }
 

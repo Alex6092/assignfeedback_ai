@@ -13,7 +13,10 @@ defined('MOODLE_INTERNAL') || die();
  * : critères, notions à mobiliser, erreurs fréquentes, questions à poser. Le
  * tuteur ne peut pas divulguer ce qu'il n'a jamais reçu.
  *
- * Le brief est relu et modifiable par l'enseignant avant d'être utilisé.
+ * Le brief est relu par l'enseignant avant d'être utilisé : la colonne « brief »
+ * est le texte que le tuteur reçoit, « briefdraft » la version générée qui
+ * attend sa relecture. Une nouvelle génération ne remplace donc jamais un texte
+ * en service.
  */
 class brief {
 
@@ -22,6 +25,12 @@ class brief {
 
     /** Délai avant un nouvel essai (secondes). */
     const RETRY_DELAY = 600;
+
+    /** Annonce des briefs à relire : une fois ce délai écoulé sans nouveau brief dans le cours (secondes)… */
+    const NOTIFY_DELAY = 600;
+
+    /** … et au plus tard ce délai après le premier. */
+    const NOTIFY_MAX = 3600;
 
     /** Schéma de sortie imposé au modèle. */
     private static function schema() {
@@ -96,10 +105,11 @@ class brief {
             return false;
         }
 
-        $hash = self::hash($fbcfg);
-        if (!$force && $config->briefstatus === 'ready' && $config->briefhash === $hash
-                && trim((string)$config->brief) !== '') {
-            return false; // brief à jour
+        // À jour : brief ou proposition tirés de ce corrigé, ou texte que
+        // l'enseignant a écrit, modifié ou vidé depuis (voir validate()).
+        if (!$force && $config->briefhash === self::hash($fbcfg)
+                && in_array($config->briefstatus, array('ready', 'review', 'none'), true)) {
+            return false;
         }
         if (!$force && $config->briefstatus === 'pending') {
             return false; // déjà en file
@@ -139,6 +149,7 @@ class brief {
             $DB->update_record(activity::TABLE, (object)array(
                 'id'           => (int)$config->id,
                 'briefstatus'  => 'none',
+                'briefhash'    => '',
                 'timemodified' => time(),
             ));
             return null;
@@ -167,7 +178,8 @@ class brief {
     }
 
     /**
-     * Enregistre le brief généré.
+     * Enregistre le brief généré, à relire par l'enseignant. Le tuteur garde
+     * d'ici là le brief qu'il avait.
      *
      * @param int   $cmid
      * @param array $result JSON renvoyé par le modèle
@@ -190,12 +202,135 @@ class brief {
 
         $DB->update_record(activity::TABLE, (object)array(
             'id'           => (int)$config->id,
-            'brief'        => $text,
-            'briefstatus'  => 'ready',
+            'briefdraft'   => $text,
+            'briefstatus'  => 'review',
             'briefhash'    => ($fbcfg !== null) ? self::hash($fbcfg) : (string)$config->briefhash,
+            'briefnotify'  => time(),
             'brieferror'   => null,
             'timemodified' => time(),
         ));
+    }
+
+    /**
+     * Texte validé par l'enseignant : le tuteur l'utilise dès maintenant. Il
+     * vaut pour le corrigé actuel, donc rien n'est régénéré tant que celui-ci ne
+     * change pas ; vidé, le tuteur s'en passe.
+     *
+     * @param \stdClass          $config réglages du tuteur sur l'activité
+     * @param \cm_info|\stdClass $cm
+     * @param string             $text
+     */
+    public static function validate(\stdClass $config, $cm, $text) {
+        $text = trim((string)$text);
+        activity::save((int)$config->cmid, (int)$config->courseid, array(
+            'brief'       => ($text === '') ? null : $text,
+            'briefstatus' => ($text === '') ? 'none' : 'ready',
+            'briefhash'   => self::hash(self::source_config($cm)),
+            'briefdraft'  => null,
+            'briefnotify' => 0,
+            'brieferror'  => null,
+        ));
+    }
+
+    /** Version générée écartée : le tuteur garde le brief déjà validé, s'il y en a un. */
+    public static function discard_draft(\stdClass $config) {
+        activity::save((int)$config->cmid, (int)$config->courseid, array(
+            'briefstatus' => (trim((string)$config->brief) === '') ? 'none' : 'ready',
+            'briefdraft'  => null,
+            'briefnotify' => 0,
+        ));
+    }
+
+    /**
+     * Annonce aux enseignants les briefs à relire : un seul message par cours
+     * pour les devoirs créés ensemble, et un seul par brief généré.
+     *
+     * @param int|null $now
+     * @return int nombre de cours annoncés
+     */
+    public static function notify_waiting($now = null) {
+        global $DB;
+        $now  = ($now === null) ? time() : (int)$now;
+        $rows = $DB->get_records_select(activity::TABLE,
+            "briefstatus = 'review' AND briefnotify > 0 AND enabled = 1 AND includebrief = 1", array(),
+            'courseid, id', 'id, cmid, courseid, briefnotify');
+        $bycourse = array();
+        foreach ($rows as $row) {
+            $bycourse[(int)$row->courseid][(int)$row->id] = $row;
+        }
+        $sent = 0;
+        foreach ($bycourse as $courseid => $waiting) {
+            $times = array_map(function($row) {
+                return (int)$row->briefnotify;
+            }, $waiting);
+            if ($now - min($times) < self::NOTIFY_MAX && ($now - max($times) < self::NOTIFY_DELAY
+                    || $DB->record_exists(activity::TABLE, array('courseid' => $courseid, 'briefstatus' => 'pending')))) {
+                continue; // d'autres briefs de ce cours arrivent
+            }
+            // Soldé avant l'envoi : un incident de messagerie ne doit pas
+            // relancer la même annonce toutes les dix minutes.
+            list($insql, $params) = $DB->get_in_or_equal(array_keys($waiting));
+            $DB->set_field_select(activity::TABLE, 'briefnotify', 0, "id $insql", $params);
+            try {
+                self::notify($courseid, array_map(function($row) {
+                    return (int)$row->cmid;
+                }, $waiting));
+                $sent++;
+            } catch (\Throwable $e) {
+                debugging('local_aichat: briefs à relire non annoncés — ' . $e->getMessage(), DEBUG_DEVELOPER);
+            }
+        }
+        return $sent;
+    }
+
+    /**
+     * @param int   $courseid
+     * @param int[] $cmids activités dont le brief attend
+     */
+    private static function notify($courseid, array $cmids) {
+        $modinfo = get_fast_modinfo($courseid);
+        $course  = $modinfo->get_course();
+        $context = \context_course::instance($courseid);
+        $links   = array();
+        foreach ($cmids as $cmid) {
+            if (isset($modinfo->cms[$cmid]) && empty($modinfo->cms[$cmid]->deletioninprogress)) {
+                $links[] = array(
+                    'name' => format_string($modinfo->cms[$cmid]->name, true, array('context' => $context)),
+                    'url'  => new \moodle_url('/local/aichat/manage.php', array('id' => $cmid)),
+                );
+            }
+        }
+        if (!$links) {
+            return;
+        }
+        $a = (object)array(
+            'count'  => count($links),
+            'course' => format_string($course->shortname, true, array('context' => $context)),
+        );
+        $text = get_string('notifybrief_body', 'local_aichat', $a);
+        $html = \html_writer::tag('p', s($text));
+        $list = '';
+        foreach ($links as $link) {
+            $text .= "\n- " . html_entity_decode($link['name'], ENT_QUOTES, 'UTF-8') . ' : ' . $link['url']->out(false);
+            $list .= \html_writer::tag('li', \html_writer::link($link['url'], $link['name']));
+        }
+        foreach (get_enrolled_users($context, 'local/aichat:configure', 0, 'u.*', null, 0, 0, true) as $teacher) {
+            $msg = new \core\message\message();
+            $msg->component         = 'local_aichat';
+            $msg->name              = 'briefreview';
+            $msg->userfrom          = \core_user::get_noreply_user();
+            $msg->userto            = $teacher;
+            $msg->subject           = get_string('notifybrief_subject', 'local_aichat', $a);
+            $msg->fullmessage       = $text;
+            $msg->fullmessageformat = FORMAT_PLAIN;
+            $msg->fullmessagehtml   = $html . \html_writer::tag('ul', $list);
+            $msg->smallmessage      = $msg->subject;
+            $msg->notification      = 1;
+            $msg->contexturl        = $links[0]['url']->out(false);
+            $msg->contexturlname    = get_string('form_briefreview', 'local_aichat');
+            $msg->courseid          = (int)$courseid;
+            message_send($msg);
+        }
     }
 
     /**

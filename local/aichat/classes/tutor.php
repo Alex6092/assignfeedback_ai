@@ -347,8 +347,9 @@ class tutor {
                 . content::truncate($competencies, 800);
         }
 
-        if (!empty($config->includebrief) && $config->briefstatus === 'ready'
-                && trim((string)$config->brief) !== '') {
+        // Le texte validé par l'enseignant seulement : une version générée depuis
+        // attend sa relecture à part (voir brief).
+        if (!empty($config->includebrief) && trim((string)$config->brief) !== '') {
             $parts[] = "Points d'attention pédagogiques (pour TOI, à ne pas recopier tel quel) :\n"
                 . content::truncate(trim((string)$config->brief), 2500);
         }
@@ -502,7 +503,18 @@ class tutor {
         $messages = array(
             array('role' => 'system', 'content' => self::system_prompt($access, $websearch, $material, $withfiles)),
         );
+        // Certains modèles refusent une conversation qui n'alterne pas élève et
+        // tuteur : l'historique commence par une question, et une réponse
+        // interrompue ou retirée laisse une mention.
+        $last = 'system';
         foreach ($history as $item) {
+            if ($last === 'system' && $item['role'] === 'assistant') {
+                continue;
+            }
+            if ($last === 'user' && $item['role'] === 'user') {
+                $messages[] = array('role' => 'assistant', 'content' => '(Réponse interrompue.)');
+            }
+            $last = $item['role'];
             unset($item['id']);
             $messages[] = $item;
         }

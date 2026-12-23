@@ -49,8 +49,18 @@ function local_aichat_error($code, $message, array $extra = array()) {
 $cmid   = required_param('cmid', PARAM_INT);
 $action = required_param('action', PARAM_ALPHA);
 
-$access = activity::require_access($cmid);
-$conv   = conversation::active($cmid, $USER->id);
+// Tuteur fermé, session expirée… : l'élève lit la raison dans le widget.
+try {
+    $access = activity::require_access($cmid);
+} catch (\moodle_exception $e) {
+    local_aichat_error($e->errorcode, $e->getMessage());
+}
+// Plus rien n'est écrit dans la session : la rendre évite que les autres pages
+// de l'élève attendent la lecture d'un fichier ou une réponse du load balancer.
+\core\session\manager::write_close();
+
+// Créée à la première question seulement (action « send »).
+$conv = conversation::find($cmid, $USER->id);
 
 switch ($action) {
 
@@ -58,17 +68,17 @@ switch ($action) {
     //  Historique (chargement initial du widget, reprise après F5)
     // -----------------------------------------------------------------
     case 'history':
-        $rows        = conversation::messages($conv->id);
+        $rows        = $conv ? conversation::messages($conv->id) : array();
         $attachments = attachment::for_messages(array_keys($rows));
         $messages    = array();
         foreach ($rows as $row) {
             $messages[] = conversation::export($row,
                 isset($attachments[(int)$row->id]) ? $attachments[(int)$row->id] : array());
         }
-        $busy = conversation::busy_message($conv->id);
+        $busy = $conv ? conversation::busy_message($conv->id) : null;
         local_aichat_reply(array(
             'ok'             => true,
-            'conversationid' => (int)$conv->id,
+            'conversationid' => $conv ? (int)$conv->id : 0,
             'messages'       => $messages,
             'busymessageid'  => ($busy !== null) ? (int)$busy->id : 0,
             'quota'          => (array)quota::check($USER->id),
@@ -79,10 +89,13 @@ switch ($action) {
     //  Nouvelle discussion
     // -----------------------------------------------------------------
     case 'newconv':
-        $conv = conversation::restart($cmid, $USER->id);
+        if (!conversation::lock_sending($USER->id)) {
+            local_aichat_error('sending', get_string('error_sending', 'local_aichat'));
+        }
+        conversation::restart($cmid, $USER->id);
         local_aichat_reply(array(
             'ok'             => true,
-            'conversationid' => (int)$conv->id,
+            'conversationid' => 0,
             'messages'       => array(),
             'busymessageid'  => 0,
             'quota'          => (array)quota::check($USER->id),
@@ -108,12 +121,22 @@ switch ($action) {
                 get_string('error_toolong', 'local_aichat', $maxchars));
         }
 
-        // Une seule génération à la fois par conversation : évite le double
-        // envoi (double-clic, deuxième onglet) et le mélange des réponses.
-        $busy = conversation::busy_message($conv->id);
+        // Un seul envoi à la fois par élève, tous onglets et navigateurs
+        // confondus : les contrôles qui suivent voient les autres questions, et
+        // un seul fichier est lu à la fois. Verrou rendu à la fin de la requête.
+        if (!conversation::lock_sending($USER->id)) {
+            local_aichat_error('sending', get_string('error_sending', 'local_aichat'));
+        }
+        // Une seule réponse à la fois par élève, toutes activités confondues.
+        $busy = conversation::running($USER->id);
         if ($busy !== null) {
-            local_aichat_error('busy', get_string('error_busy', 'local_aichat'),
-                array('messageid' => (int)$busy->id));
+            if ((int)$busy->cmid === $cmid) {
+                local_aichat_error('busy', get_string('error_busy', 'local_aichat'),
+                    array('messageid' => (int)$busy->id));
+            }
+            $other = get_coursemodule_from_id('', (int)$busy->cmid);
+            local_aichat_error('busyelsewhere', get_string('error_busy_elsewhere', 'local_aichat',
+                $other ? format_string($other->name, true, array('context' => $access->context)) : '?'));
         }
 
         $quota = quota::check($USER->id);
@@ -141,6 +164,7 @@ switch ($action) {
         // Premier message depuis la fin de la fenêtre précédente : la
         // nouvelle démarre maintenant (avant l'enregistrement du message).
         quota::open_window($USER->id);
+        $conv   = conversation::active($cmid, $USER->id);
         $pair   = conversation::add_exchange($conv, $content);
         if ($prepared) {
             try {
@@ -151,6 +175,8 @@ switch ($action) {
                 local_aichat_error('attach', get_string('attach_saveerror', 'local_aichat'));
             }
         }
+        // La question compte dès l'envoi ; la réponse s'y ajoutera à la fin.
+        quota::record($pair->assistantid, $content, '', attachment::tokens_for_message($pair->usermsgid));
         // Analyse de modération en parallèle, via la file de jobs : sans effet
         // sur la réponse du tuteur. Un échec de mise en file ne doit jamais
         // empêcher l'élève d'obtenir sa réponse.
@@ -177,8 +203,12 @@ switch ($action) {
     // -----------------------------------------------------------------
     case 'poll':
         $messageid = required_param('messageid', PARAM_INT);
-        $message   = $DB->get_record('local_aichat_message',
-            array('id' => $messageid, 'conversationid' => $conv->id, 'userid' => $USER->id));
+        $where     = array('id' => $messageid, 'conversationid' => $conv ? $conv->id : 0, 'userid' => $USER->id);
+        $message   = $DB->get_record('local_aichat_message', $where);
+        // Flux disparu en cours de réponse : le message est clos tout de suite.
+        if ($message && $message->status === 'streaming' && conversation::settle($message) !== 'streaming') {
+            $message = $DB->get_record('local_aichat_message', $where);
+        }
         if (!$message) {
             local_aichat_error('notfound', get_string('error_notfound', 'local_aichat'));
         }
@@ -205,7 +235,7 @@ switch ($action) {
         $reply = array('ok' => true, 'status' => 'queued', 'position' => null, 'reason' => '');
         if ((string)$message->lbjobid !== '') {
             try {
-                $job = client::get_job((string)$message->lbjobid);
+                $job = client::get_job((string)$message->lbjobid, 3); // le rang est un confort : pas d'attente
                 if (isset($job['status']) && $job['status'] === 'queued') {
                     $queue = (isset($job['queue']) && is_array($job['queue'])) ? $job['queue'] : array();
                     $reply['position'] = (isset($queue['estimated_jobs_ahead'])
@@ -235,7 +265,7 @@ switch ($action) {
     case 'cancel':
         $messageid = required_param('messageid', PARAM_INT);
         $message   = $DB->get_record('local_aichat_message',
-            array('id' => $messageid, 'conversationid' => $conv->id, 'userid' => $USER->id));
+            array('id' => $messageid, 'conversationid' => $conv ? $conv->id : 0, 'userid' => $USER->id));
         if (!$message) {
             local_aichat_error('notfound', get_string('error_notfound', 'local_aichat'));
         }

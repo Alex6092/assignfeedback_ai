@@ -334,9 +334,13 @@ class moderation {
 
         $teachers = get_enrolled_users($context, 'local/aichat:viewconversations',
             0, 'u.*', null, 0, 0, true);
-        if (empty($teachers)) {
-            return;
-        }
+        unset($teachers[(int)$student->id]);
+        // Groupes séparés : les enseignants du groupe de l'élève. À défaut tous,
+        // car une alerte ne doit pas se perdre.
+        $same = array_filter($teachers, function($teacher) use ($cm, $student) {
+            return audience::can_see($cm, (int)$student->id, (int)$teacher->id);
+        });
+        $teachers = $same ? $same : $teachers;
 
         $url = new \moodle_url('/local/aichat/manage.php',
             array('id' => (int)$cm->id, 'conversation' => (int)$conv->id));
@@ -350,9 +354,10 @@ class moderation {
         );
 
         foreach ($teachers as $teacher) {
-            if ((int)$teacher->id === (int)$student->id) {
-                continue;
-            }
+            // Évaluation anonyme : pas de nom, sauf pour un élève en détresse,
+            // qu'il faut pouvoir retrouver.
+            $a->student = ($category !== 'detresse' && audience::anonymous($cm, (int)$teacher->id))
+                ? audience::participant($cm, (int)$student->id) : fullname($student);
             $msg = new \core\message\message();
             $msg->component         = 'local_aichat';
             $msg->name              = 'flagged';

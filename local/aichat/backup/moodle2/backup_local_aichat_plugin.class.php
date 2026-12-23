@@ -36,6 +36,7 @@ class backup_local_aichat_plugin extends backup_local_plugin {
             'brief',
             'briefstatus',
             'briefhash',
+            'briefdraft',
             'customprompt',
             'quizscope',
             'quiztag',
