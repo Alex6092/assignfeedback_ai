@@ -169,5 +169,15 @@ function xmldb_local_aifeedback_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026103000, 'local', 'aifeedback');
     }
 
+    if ($oldversion < 2026122701) {
+        // Dernière étape écrite par l'IA. Vide sur les corrections déjà faites : voir quiz_grader::teacher_step().
+        $table = new xmldb_table('local_aifeedback_qgrading');
+        $field = new xmldb_field('aistep', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'mark');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122701, 'local', 'aifeedback');
+    }
+
     return true;
 }

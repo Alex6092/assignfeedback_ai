@@ -21,6 +21,9 @@ class secret {
         if ($plain === null || $plain === '') {
             return '';
         }
+        if (strpos((string)$plain, self::PREFIX) === 0) {
+            return (string)$plain; // Déjà chiffrée : options relues en base puis réenregistrées.
+        }
         try {
             return self::PREFIX . \core\encryption::encrypt((string)$plain);
         } catch (\Throwable $e) {

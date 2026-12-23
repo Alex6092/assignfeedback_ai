@@ -174,15 +174,17 @@ $string['retry_pagetitle']      = 'Relancer une correction IA';
 $string['retry_confirm_body']   = 'Confirmer la relance de la correction IA pour cette copie. Elle sera remise en file d\'attente sur le serveur IA et traitée sous peu.';
 $string['retry_confirm_button'] = 'Confirmer la relance';
 $string['retry_lasterror']      = 'Dernière erreur :';
+$string['retry_teachermark']    = 'Vous avez noté cette question. La nouvelle correction de l\'IA remplacera votre note et votre commentaire.';
 
 // Relance de la correction IA d'un test
 $string['regrade_nav']          = 'Relancer la correction IA';
 $string['regrade_pagetitle']    = 'Relancer la correction IA du test';
 $string['regrade_intro']        = 'Choisissez les questions corrigées par IA dont la correction doit être refaite. Chaque copie concernée est remise en file d\'attente sur le serveur IA ; sa nouvelle note et son nouveau commentaire remplacent les précédents dès que sa correction arrive, et la note du test est recalculée.';
-$string['regrade_warning']      = 'Une note ou un commentaire modifié à la main sur ces questions sera remplacé par la nouvelle correction IA.';
+$string['regrade_warning']      = 'Les notes que vous avez saisies ou modifiées sur ces questions sont gardées, sauf si vous cochez la case en bas de page.';
 $string['regrade_question']     = 'Question';
 $string['regrade_slot']         = 'Question {$a}';
 $string['regrade_generated']    = 'Corrigées';
+$string['regrade_kept']         = 'Notées par vous';
 $string['regrade_failed']       = 'En échec';
 $string['regrade_pending']      = 'En cours';
 $string['regrade_scope']        = 'Copies à recorriger';
@@ -192,6 +194,8 @@ $string['regrade_submit']       = 'Relancer la correction';
 $string['regrade_none']         = 'Aucune question de ce test n\'a encore été corrigée par IA.';
 $string['regrade_noselection']  = 'Aucune question choisie : rien n\'a été relancé.';
 $string['regrade_queued']       = 'Corrections IA relancées : {$a}. Elles seront traitées sous peu.';
+$string['regrade_keptcount']    = 'Notes gardées, car saisies à la main : {$a}.';
+$string['regrade_replace']      = 'Remplacer aussi les notes saisies ou modifiées à la main';
 
 // Page « Corrections IA en échec » (failures.php, 2.3.0)
 $string['failures_page']          = 'Corrections IA en échec';
@@ -224,6 +228,8 @@ $string['questionattemptmissing'] = 'La tentative de question liée à ce job IA
 // Carte de feedback
 $string['feedback_pending']  = 'Le feedback IA est en cours de génération. Reviens consulter cette tentative dans quelques instants.';
 $string['feedback_failed']   = 'La génération du feedback IA a échoué. Un enseignant doit examiner cette copie manuellement.';
+$string['feedback_kept']     = 'Votre note est gardée. L\'IA proposait :';
+$string['feedback_empty']    = 'Aucun commentaire.';
 $string['feedback_error']    = 'Erreur de lecture du feedback IA.';
 $string['strengths']         = 'Points forts';
 $string['improvements']      = 'Points à améliorer';

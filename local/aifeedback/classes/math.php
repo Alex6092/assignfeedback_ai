@@ -25,6 +25,7 @@ class math {
         if ($value <= 0) {
             return 0.0;
         }
-        return ceil($value * 4) / 4;
+        // Arrondi d'abord : 7,000000001 (erreur de calcul) vaut 7, pas 7,25.
+        return ceil(round($value * 4, 6)) / 4;
     }
 }

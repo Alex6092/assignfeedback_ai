@@ -59,6 +59,14 @@ class run_job extends \core\task\adhoc_task {
         \core\task\manager::queue_adhoc_task($task);
     }
 
+    /** Une tâche attend-elle déjà pour ce payload, quel que soit son délai ? */
+    public static function queued($handlername, \stdClass $payload): bool {
+        global $DB;
+        $data = json_encode((object)array('handler' => (string)$handlername, 'payload' => $payload));
+        return $DB->record_exists_select('task_adhoc', 'classname = ? AND (attemptsavailable IS NULL OR attemptsavailable > 0) AND '
+            . $DB->sql_compare_text('customdata', \core_text::strlen($data) + 1) . ' = ?', array('\\' . self::class, $data));
+    }
+
     public function execute() {
         $data    = $this->get_custom_data();
         $handler = isset($data->handler) ? (string)$data->handler : '';

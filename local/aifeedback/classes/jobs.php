@@ -73,10 +73,12 @@ class jobs {
      * @param string    $component frankenstyle du handler (ex. 'assignfeedback_ai')
      * @param \stdClass $payload   données du handler (identifiants)
      * @param int       $delay     délai minimal avant traitement (secondes)
+     * @param bool      $once      ne rien ajouter si une tâche attend déjà pour ce payload
      * @return bool false si un job était déjà en cours
      */
-    public static function enqueue($component, \stdClass $payload, $delay = 0) {
-        if (self::active_job($component, $payload) !== null) {
+    public static function enqueue($component, \stdClass $payload, $delay = 0, $once = false) {
+        if (self::active_job($component, $payload) !== null
+                || ($once && task\run_job::queued($component, $payload))) {
             return false;
         }
         task\run_job::queue($component, $payload, (int)$delay);
@@ -96,11 +98,17 @@ class jobs {
      */
     public static function restart($component, \stdClass $payload, $delay = 0) {
         $active = self::active_job($component, $payload);
-        if ($active !== null && in_array($active->status, array('submitting', 'submitted'), true)) {
-            if ((string)$active->lbjobid !== '') {
-                client::cancel_if_queued((string)$active->lbjobid);
+        if ($active !== null) {
+            // Reçu ou en cours d'application : le verrou dit si un processus s'en occupe encore. S'il l'a, la
+            // nouvelle demande attendra qu'il ait fini (voir run()).
+            $lock = \core\lock\lock_config::get_lock_factory('local_aifeedback')->get_lock('lbjob_' . (int)$active->id, 0, 60);
+            if ($lock) {
+                if (in_array($active->status, array('submitting', 'submitted'), true) && (string)$active->lbjobid !== '') {
+                    client::cancel_if_queued((string)$active->lbjobid);
+                }
+                self::finish($active, 'cancelled', null);
+                $lock->release();
             }
-            self::finish($active, 'cancelled', null);
         }
         task\run_job::queue($component, $payload, (int)$delay);
     }
@@ -172,6 +180,9 @@ class jobs {
 
         try {
             $active = self::active_job($component, $payload);
+            if ($active !== null && in_array($active->status, array('received', 'processing'), true)) {
+                return self::outcome(self::RUN_RETRY, self::RETRY_TRANSIENT); // un résultat s'applique : on repasse après
+            }
             if ($active !== null && $active->status !== 'submitting') {
                 return self::outcome(self::RUN_SKIPPED); // déjà au load balancer
             }
@@ -539,6 +550,11 @@ class jobs {
                         self::resubmit($row, 'job introuvable sur le load balancer');
                         continue;
                     }
+                    if (!$e->transient) {
+                        // Refus propre à ce job : les suivants n'y sont pour rien.
+                        $log('job ' . $row->lbjobid . ' non relu : ' . $e->getMessage());
+                        continue;
+                    }
                     $log('load balancer injoignable : ' . $e->getMessage());
                     break; // inutile d'insister pour les suivants
                 }
@@ -569,7 +585,8 @@ class jobs {
                 array('submitting', $now - self::RECONCILE_SUBMITTED), 'id ASC', '*', 0, 100);
             foreach ($rows as $row) {
                 $payload = json_decode((string)$row->payload);
-                if (is_object($payload)) {
+                // Un nouvel essai est déjà prévu (quota, file pleine) : le devancer ne ferait qu'ajouter des tâches.
+                if (is_object($payload) && !task\run_job::queued((string)$row->component, $payload)) {
                     $out = self::run((string)$row->component, $payload);
                     if ($out['retry'] > 0) {
                         task\run_job::queue((string)$row->component, $payload, $out['retry']);
@@ -598,13 +615,20 @@ class jobs {
                 continue;
             }
             foreach ($payloads as $payload) {
-                if (self::enqueue($component, $payload)) {
+                if (self::enqueue($component, $payload, 0, true)) {
                     $log('travail orphelin remis en file (' . $component . ')');
                 }
             }
         }
 
-        // 5) Purge de l'historique (le résultat est effacé dès l'application).
+        // 5) Corrections de test dont la tentative a été supprimée une par une.
+        if ((int)get_config('local_aifeedback', 'orphanpurge') < $now - DAYSECS) {
+            set_config('orphanpurge', $now, 'local_aifeedback');
+            $DB->delete_records_select('local_aifeedback_qgrading',
+                'questionattemptid NOT IN (SELECT id FROM {question_attempts})');
+        }
+
+        // 6) Purge de l'historique (le résultat est effacé dès l'application).
         list($insql, $params) = $DB->get_in_or_equal(array('done', 'failed', 'cancelled', 'building'));
         $params[] = $now - self::PURGE_AFTER;
         $DB->delete_records_select(self::TABLE, 'status ' . $insql . ' AND timemodified < ?', $params);
@@ -791,7 +815,8 @@ class jobs {
         if ($e instanceof \moodle_exception && !empty($e->debuginfo)) {
             $msg .= ' — ' . $e->debuginfo;
         }
-        return $msg;
+        // Un extrait coupé au milieu d'un caractère serait refusé par la base, et le job recommencerait sans fin.
+        return limits::cut(limits::utf8($msg), 4000);
     }
 
     /**
@@ -804,7 +829,14 @@ class jobs {
             return;
         }
         if (class_exists('\core\cron') && method_exists('\core\cron', 'setup_user')) {
-            \core\cron::setup_user();
+            if (CLI_SCRIPT) {
+                \core\cron::setup_user();
+            } else {
+                // Callback : Moodle refuse cet appel dans une page, sauf si on lui laisse la page.
+                global $PAGE;
+                $PAGE->set_context(\context_system::instance());
+                \core\cron::setup_user(null, null, true);
+            }
         } else if (function_exists('cron_setup_user')) {
             cron_setup_user();
         }

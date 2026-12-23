@@ -173,11 +173,12 @@ class client {
      * État (et résultat) d'un job.
      *
      * @param string $id
+     * @param int    $timeout attente maximale (secondes) : courte quand un élève attend la page
      * @return array
      * @throws lb_exception
      */
-    public static function get_job($id) {
-        return self::request('GET', '/v1/jobs/' . rawurlencode((string)$id), null, self::headers());
+    public static function get_job($id, $timeout = self::TIMEOUT) {
+        return self::request('GET', '/v1/jobs/' . rawurlencode((string)$id), null, self::headers(), $timeout);
     }
 
     /**
@@ -412,7 +413,7 @@ class client {
             'CURLOPT_HTTPHEADER'     => $headers,
         ));
         if ($method === 'POST') {
-            $raw = $curl->post($url, json_encode($body, JSON_UNESCAPED_UNICODE));
+            $raw = $curl->post($url, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
         } else {
             $raw = $curl->get($url);
         }

@@ -78,6 +78,8 @@ if ($outcome !== 'received') {
 // recevra « duplicate ».
 ignore_user_abort(true);
 core_php_time_limit::raise(600);
+// L'étape suivante d'une longue correction se prépare ici aussi : la limite d'une page Web ne lui suffit pas.
+raise_memory_limit(MEMORY_HUGE);
 try {
     jobs::process($rowid);
 } catch (\Throwable $e) {

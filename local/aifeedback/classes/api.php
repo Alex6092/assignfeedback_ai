@@ -86,7 +86,7 @@ class api {
             'CURLOPT_HTTPHEADER'     => $req['headers'],
         ));
 
-        $raw = $curl->post($req['url'], json_encode($req['payload'], JSON_UNESCAPED_UNICODE));
+        $raw = $curl->post($req['url'], json_encode($req['payload'], JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 
         $info = is_array($curl->info) ? $curl->info : array();
         if ($curl->get_errno()) {
@@ -406,7 +406,7 @@ class api {
             },
         ));
 
-        $curl->post($req['url'], json_encode($payload, JSON_UNESCAPED_UNICODE));
+        $curl->post($req['url'], json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
 
         // Erreur annoncée par le load balancer après ouverture du flux
         // (génération échouée, expirée, annulée) : le HTTP valait déjà 200.

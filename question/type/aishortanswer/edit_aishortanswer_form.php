@@ -87,7 +87,7 @@ class qtype_aishortanswer_edit_form extends question_edit_form {
             $question->apiurl_override = $question->options->apiurl_override;
             $question->model           = $question->options->model;
             $question->model_override  = $question->options->model_override;
-            $question->apikey          = $question->options->apikey; // déjà déchiffrée
+            $question->apikey          = \local_aifeedback\secret::decrypt((string)$question->options->apikey);
             $question->apikey_override = $question->options->apikey_override;
         }
         return $question;

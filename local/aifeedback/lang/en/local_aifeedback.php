@@ -174,15 +174,17 @@ $string['retry_pagetitle']      = 'Re-run an AI grading';
 $string['retry_confirm_body']   = 'Confirm re-running the AI grading for this attempt. It will be re-queued on the AI server and processed shortly.';
 $string['retry_confirm_button'] = 'Confirm re-run';
 $string['retry_lasterror']      = 'Last error:';
+$string['retry_teachermark']    = 'You have marked this question. The new AI grading will replace your mark and comment.';
 
 // Re-run the AI grading of a quiz
 $string['regrade_nav']          = 'Re-run AI grading';
 $string['regrade_pagetitle']    = 'Re-run the AI grading of the quiz';
 $string['regrade_intro']        = 'Choose the AI-graded questions whose grading must be redone. Each affected attempt is re-queued on the AI server; its new mark and comment replace the previous ones as soon as its grading arrives, and the quiz grade is recomputed.';
-$string['regrade_warning']      = 'A mark or comment changed by hand on these questions will be replaced by the new AI grading.';
+$string['regrade_warning']      = 'Marks you entered or changed on these questions are kept, unless you tick the box at the bottom of the page.';
 $string['regrade_question']     = 'Question';
 $string['regrade_slot']         = 'Question {$a}';
 $string['regrade_generated']    = 'Graded';
+$string['regrade_kept']         = 'Marked by you';
 $string['regrade_failed']       = 'Failed';
 $string['regrade_pending']      = 'In progress';
 $string['regrade_scope']        = 'Attempts to regrade';
@@ -192,6 +194,8 @@ $string['regrade_submit']       = 'Re-run the grading';
 $string['regrade_none']         = 'No question of this quiz has been graded by AI yet.';
 $string['regrade_noselection']  = 'No question chosen: nothing was re-run.';
 $string['regrade_queued']       = 'AI gradings re-run: {$a}. They will be processed shortly.';
+$string['regrade_keptcount']    = 'Marks kept because they were entered by hand: {$a}.';
+$string['regrade_replace']      = 'Also replace marks entered or changed by hand';
 
 // "Failed AI corrections" page (failures.php, 2.3.0)
 $string['failures_page']          = 'Failed AI corrections';
@@ -224,6 +228,8 @@ $string['questionattemptmissing'] = 'The question attempt linked to this AI job 
 // Feedback card
 $string['feedback_pending']  = 'AI feedback is being generated. Come back in a few moments to see it.';
 $string['feedback_failed']   = 'AI feedback generation failed. A teacher needs to grade this response manually.';
+$string['feedback_kept']     = 'Your mark is kept. The AI suggested:';
+$string['feedback_empty']    = 'No comment.';
 $string['feedback_error']    = 'Error reading AI feedback.';
 $string['strengths']         = 'Strengths';
 $string['improvements']      = 'Areas for improvement';

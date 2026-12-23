@@ -10,7 +10,7 @@ defined('MOODLE_INTERNAL') || die();
  */
 class qtype_aiessay_question extends question_with_responses {
 
-    /** @var string editor|editorfilepicker|plain|monospaced|noinline */
+    /** @var string voir qtype_aiessay::text_format() */
     public $responseformat;
     /** @var int 0|1 */
     public $responserequired;
@@ -52,7 +52,7 @@ class qtype_aiessay_question extends question_with_responses {
 
     public function get_expected_data() {
         $data = array();
-        if ($this->responseformat === 'editor' || $this->responseformat === 'editorfilepicker') {
+        if (\qtype_aiessay::text_format((string)$this->responseformat) === 'editor') {
             $data['answer']       = PARAM_RAW;
             $data['answerformat'] = PARAM_ALPHANUMEXT;
         } else {
@@ -83,30 +83,11 @@ class qtype_aiessay_question extends question_with_responses {
     }
 
     public function is_complete_response(array $response) {
-        // Pas de texte ET pas de pièces jointes attendues → incomplet.
-        $hastext = !empty($response['answer']) && trim((string)$response['answer']) !== '';
-        $hasfiles = false;
-        if (isset($response['attachments']) && $response['attachments']) {
-            $files = $response['attachments']->get_files();
-            $hasfiles = !empty($files);
-        }
-        $minfiles = (int)$this->attachmentsrequired;
-        $needstext = (int)$this->responserequired === 1;
-
-        if ($needstext && !$hastext) {
-            return false;
-        }
-        if ($minfiles > 0) {
-            $count = isset($files) ? count($files) : 0;
-            if ($count < $minfiles) {
-                return false;
-            }
-        }
-        return $hastext || $hasfiles;
+        // Seul le texte compte : l'IA ne lit pas les pièces jointes, que d'anciennes questions demandaient.
+        return isset($response['answer']) && trim((string)$response['answer']) !== '';
     }
 
     public function is_gradable_response(array $response) {
-        // On accepte de noter du moment qu'il y a quelque chose (texte ou fichier).
         return $this->is_complete_response($response);
     }
 

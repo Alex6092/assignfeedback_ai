@@ -30,12 +30,22 @@ $PAGE->set_heading($course->fullname);
 
 // Lignes de correction IA de ce test, avec la position de la question.
 $rows = $DB->get_records_sql("
-    SELECT g.id, g.component, g.questionid, g.status, qa.slot
+    SELECT g.id, g.component, g.questionid, g.userid, g.status, qa.slot
       FROM {local_aifeedback_qgrading} g
       JOIN {question_attempts} qa ON qa.id = g.questionattemptid
       JOIN {quiz_attempts} qza ON qza.uniqueid = qa.questionusageid
      WHERE qza.quiz = :quizid
   ORDER BY qa.slot, g.id", array('quizid' => (int)$cm->instance));
+
+// Groupes séparés : seulement les élèves que l'enseignant peut noter.
+$cminfo  = get_fast_modinfo($course)->get_cm($cm->id);
+$visible = array();
+$rows = array_filter($rows, function($r) use ($course, $cminfo, &$visible) {
+    if (!isset($visible[$r->userid])) {
+        $visible[$r->userid] = groups_user_groups_visible($course, (int)$r->userid, $cminfo);
+    }
+    return $visible[$r->userid];
+});
 
 // Regroupement par position dans le test (une question aléatoire ou modifiée
 // peut avoir plusieurs versions, donc plusieurs questionid, à la même place).
@@ -45,7 +55,7 @@ foreach ($rows as $r) {
     if (!isset($slots[$slot])) {
         $slots[$slot] = (object)array(
             'questionids' => array(),
-            'counts'      => array('generated' => 0, 'failed' => 0, 'pending' => 0),
+            'counts'      => array('generated' => 0, 'kept' => 0, 'failed' => 0, 'pending' => 0),
         );
     }
     $slots[$slot]->questionids[(int)$r->questionid] = true;
@@ -57,6 +67,7 @@ foreach ($rows as $r) {
 if (data_submitted() && confirm_sesskey()) {
     $chosen = optional_param_array('slots', array(), PARAM_INT);
     $scope  = optional_param('scope', 'all', PARAM_ALPHA);
+    $replace = (bool)optional_param('replace', 0, PARAM_BOOL);
     if (empty($chosen)) {
         redirect($pageurl, get_string('regrade_noselection', 'local_aifeedback'), null,
             \core\output\notification::NOTIFY_WARNING);
@@ -64,6 +75,7 @@ if (data_submitted() && confirm_sesskey()) {
     $chosen = array_flip(array_map('intval', $chosen));
 
     $count = 0;
+    $kept  = 0;
     foreach ($rows as $r) {
         if (!isset($chosen[(int)$r->slot])) {
             continue;
@@ -72,12 +84,15 @@ if (data_submitted() && confirm_sesskey()) {
             continue;
         }
         $row = $DB->get_record('local_aifeedback_qgrading', array('id' => (int)$r->id));
-        if ($row && \local_aifeedback\quiz_grader::requeue($row)) {
+        if ($row && \local_aifeedback\quiz_grader::requeue($row, $replace)) {
             $count++;
+        } else {
+            $kept++;
         }
     }
 
-    redirect($pageurl, get_string('regrade_queued', 'local_aifeedback', $count), null,
+    redirect($pageurl, get_string('regrade_queued', 'local_aifeedback', $count)
+        . ($kept ? ' ' . get_string('regrade_keptcount', 'local_aifeedback', $kept) : ''), null,
         \core\output\notification::NOTIFY_SUCCESS);
 }
 
@@ -114,6 +129,7 @@ $table->head = array(
     '',
     get_string('regrade_question', 'local_aifeedback'),
     get_string('regrade_generated', 'local_aifeedback'),
+    get_string('regrade_kept', 'local_aifeedback'),
     get_string('regrade_failed', 'local_aifeedback'),
     get_string('regrade_pending', 'local_aifeedback'),
 );
@@ -137,6 +153,7 @@ foreach ($slots as $slot => $s) {
         $checkbox,
         html_writer::tag('label', $label, array('for' => $id)),
         $s->counts['generated'],
+        $s->counts['kept'],
         $s->counts['failed'],
         $s->counts['pending'],
     );
@@ -156,6 +173,12 @@ foreach (array('all', 'failed') as $scope) {
             array('for' => $id, 'class' => 'form-check-label')),
         'form-check');
 }
+
+echo html_writer::div(
+    html_writer::empty_tag('input', array('type' => 'checkbox', 'name' => 'replace', 'value' => 1,
+        'id' => 'local_aifeedback_regrade_replace', 'class' => 'form-check-input')) .
+    html_writer::tag('label', get_string('regrade_replace', 'local_aifeedback'),
+        array('for' => 'local_aifeedback_regrade_replace', 'class' => 'form-check-label')), 'form-check mt-2');
 
 echo html_writer::start_div('mt-3');
 echo html_writer::empty_tag('input', array(

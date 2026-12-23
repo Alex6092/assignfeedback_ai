@@ -36,6 +36,9 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
     /** Table partagée de suivi des corrections. */
     const TABLE = 'local_aifeedback_qgrading';
 
+    /** Statut d'une copie notée à la main : l'IA n'y touche plus. */
+    const KEPT = 'kept';
+
     // === Hooks à implémenter par chaque type de question ===================
 
     /** Frankenstyle du composant, ex. 'qtype_aiessay'. */
@@ -96,7 +99,7 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
         if (!empty($question->apiurl_override) && !empty($question->apiurl)) {
             $request->set_direct((string)$question->apiurl,
                 (!empty($question->apikey_override) && !empty($question->apikey))
-                    ? (string)$question->apikey : '', // déjà déchiffrée à l'init
+                    ? secret::decrypt((string)$question->apikey) : '',
                 $model);
         }
         return $request;
@@ -128,8 +131,15 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
 
         // === ÉTAPE A : persistance du résultat AVANT d'appliquer la note ====
         $row->aifeedback   = json_encode($result, JSON_UNESCAPED_UNICODE);
-        $row->mark         = $mark;
         $row->timemodified = time();
+        if (self::teacher_step($row, $qa) !== null) {
+            // Notée à la main entre-temps : la proposition est gardée, pas appliquée.
+            $row->mark   = $mark;
+            $row->status = self::KEPT;
+            $DB->update_record(self::TABLE, $row);
+            return null;
+        }
+        $row->mark = $mark;
         $DB->update_record(self::TABLE, $row);
 
         $this->apply_grade($row, $result, $mark, $qarec, $quba, $qa);
@@ -142,11 +152,22 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
      * file par le handler du composant (un job encore en cours au load balancer
      * est remplacé).
      *
-     * @param \stdClass $row ligne de {local_aifeedback_qgrading}
-     * @return bool false si le composant n'a plus de handler de correction
+     * @param \stdClass $row     ligne de {local_aifeedback_qgrading}
+     * @param bool      $replace remplacer aussi une note saisie par l'enseignant
+     * @return bool false si cette note est gardée, ou si le composant n'a plus de handler de correction
      */
-    public static function requeue(\stdClass $row): bool {
+    public static function requeue(\stdClass $row, bool $replace = false): bool {
         global $DB;
+        $qa = self::question_attempt($row);
+        if ($qa !== null) {
+            if (!$replace && self::teacher_step($row, $qa) !== null) {
+                $DB->update_record(self::TABLE, (object)array('id' => (int)$row->id, 'status' => self::KEPT,
+                    'timemodified' => time()));
+                return false;
+            }
+            // Ce qui est déjà là pourra être remplacé ; une note posée après, non.
+            $row->aistep = $qa->get_num_steps() - 1;
+        }
         $row->status        = 'pending';
         $row->attempts      = 0;
         $row->error_message = null;
@@ -161,6 +182,43 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
         }
         \local_aifeedback\jobs::restart((string)$row->component, (object)array('rowid' => (int)$row->id));
         return true;
+    }
+
+    /** Tentative de question d'une ligne, ou null si elle n'existe plus. */
+    private static function question_attempt(\stdClass $row): ?\question_attempt {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/lib/questionlib.php');
+        $qarec = $DB->get_record('question_attempts', array('id' => (int)$row->questionattemptid), 'id, questionusageid, slot');
+        return $qarec ? \question_engine::load_questions_usage_by_activity((int)$qarec->questionusageid)
+            ->get_question_attempt((int)$qarec->slot) : null;
+    }
+
+    /** L'enseignant a-t-il noté cette question depuis le dernier passage de l'IA ? */
+    public static function graded_by_teacher(\stdClass $row): bool {
+        $qa = self::question_attempt($row);
+        return $qa !== null && self::teacher_step($row, $qa) !== null;
+    }
+
+    /**
+     * Étape où l'enseignant a posé la dernière note ou le dernier commentaire,
+     * null si l'IA peut écrire.
+     *
+     * « aistep » retient la dernière étape que l'IA a le droit de remplacer.
+     * Sur les lignes plus anciennes, on reconnaît sa carte et sa note.
+     */
+    public static function teacher_step(\stdClass $row, \question_attempt $qa): ?int {
+        foreach ($qa->get_reverse_step_iterator() as $number => $step) {
+            if (!$step->has_behaviour_var('comment') && !$step->has_behaviour_var('mark')) {
+                continue;
+            }
+            if (isset($row->aistep)) {
+                return ($number > (int)$row->aistep) ? $number : null;
+            }
+            $mark    = $step->get_behaviour_var('mark');
+            $changed = $row->mark !== null && $mark !== null && $mark !== '' && abs((float)$mark - (float)$row->mark) > 0.001;
+            return ($changed || strpos((string)$step->get_behaviour_var('comment'), 'local-aifeedback-') === false) ? $number : null;
+        }
+        return null;
     }
 
     public function fail(\stdClass $payload, string $error, bool $permanent): ?int {
@@ -280,11 +338,13 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
         global $DB;
 
         $commenthtml = $this->render_feedback_comment($result);
-        $quba->manual_grade($qa->get_slot(), $commenthtml, $mark, FORMAT_HTML);
+        // Question sur 0 point : un commentaire, pas de note (le noyau diviserait par zéro).
+        $quba->manual_grade($qa->get_slot(), $commenthtml, ((float)$qa->get_max_mark() > 0) ? $mark : null, FORMAT_HTML);
         \question_engine::save_questions_usage_by_activity($quba);
-        $this->recompute_quiz_grade($qarec);
+        $this->recompute_quiz_grade($qarec, $quba);
 
         $row->status        = 'generated';
+        $row->aistep        = $qa->get_num_steps() - 1;
         $row->error_message = null;
         $row->timemodified  = time();
         $DB->update_record(self::TABLE, $row);
@@ -304,6 +364,7 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
         // Garde-fous non modifiables par l'enseignant : échelle du score + intégrité.
         $system   .= \local_aifeedback\prompt::score_scale_suffix();
         $system   .= \local_aifeedback\prompt::integrity_suffix(false);
+        $system   .= \local_aifeedback\prompt::secrecy_suffix();
 
         $exercise = trim(html_to_text((string)$question->questiontext, 0, false));
 
@@ -373,7 +434,7 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
      * \mod_quiz\grade_calculator (les fonctions quiz_save_best_grade() /
      * quiz_set_grade() ont été supprimées en Moodle 5.x).
      */
-    protected function recompute_quiz_grade($qarec) {
+    protected function recompute_quiz_grade($qarec, \question_usage_by_activity $quba) {
         global $CFG, $DB;
         require_once($CFG->dirroot . '/mod/quiz/lib.php');
         require_once($CFG->dirroot . '/mod/quiz/locallib.php');
@@ -384,10 +445,14 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
             return; // pas un quiz_attempt (autre consumer du question engine)
         }
 
+        // Cette tentative seulement : recalculer celles de toute la classe à chaque question coûte cher,
+        // et repousse l'avis « tentative notée » de tous les élèves.
+        if ($quizattempt->state === \mod_quiz\quiz_attempt::FINISHED) {
+            $DB->update_record('quiz_attempts', (object)array('id' => (int)$quizattempt->id,
+                'sumgrades' => $quba->get_total_mark(), 'timemodified' => time()));
+        }
         $quizobj = \mod_quiz\quiz_settings::create((int)$quizattempt->quiz);
-        $calc    = $quizobj->get_grade_calculator();
-        $calc->recompute_all_attempt_sumgrades();
-        $calc->recompute_final_grade((int)$quizattempt->userid);
+        $quizobj->get_grade_calculator()->recompute_final_grade((int)$quizattempt->userid);
     }
 
     /**
@@ -408,54 +473,38 @@ abstract class quiz_grader implements \local_aifeedback\async_handler, \local_ai
         $DB->update_record(self::TABLE, $row);
 
         // Définitivement en échec : pose un commentaire de notation manuelle
-        // visible à la relecture, avec le motif et un lien de relance pour
-        // l'enseignant. Best effort — si le quba ne se charge pas, on ignore.
+        // visible à la relecture. Le motif et le lien de relance, réservés à
+        // l'enseignant, sont affichés par feedback_card::status(). Best effort —
+        // si le quba ne se charge pas, on ignore.
         if ($row->status === 'failed') {
             $this->post_failure_comment($row);
         }
     }
 
     /**
-     * Pose, en best effort, un commentaire HTML sur la question_attempt
-     * échouée : message d'erreur + lien de relance vers /local/aifeedback/retry.php.
-     * Le mark reste null (la question conserve son état needsgrading).
+     * Pose, en best effort, un commentaire sur la question échouée. Une question
+     * déjà notée, par l'enseignant ou par l'IA, n'est pas touchée : un
+     * commentaire sans note l'effacerait.
      */
     protected function post_failure_comment(\stdClass $row): void {
-        global $CFG, $DB;
+        global $DB;
         try {
-            require_once($CFG->dirroot . '/lib/questionlib.php');
-
-            $qarec = $DB->get_record('question_attempts',
-                array('id' => (int)$row->questionattemptid));
-            if (!$qarec) {
+            list(, $quba, $qa) = $this->load_attempt($row);
+            if (self::teacher_step($row, $qa) !== null) {
+                $DB->set_field(self::TABLE, 'status', self::KEPT, array('id' => (int)$row->id));
                 return;
             }
-            $quba = \question_engine::load_questions_usage_by_activity(
-                (int)$qarec->questionusageid);
-
-            $retryurl = (new \moodle_url('/local/aifeedback/retry.php',
-                array('id' => (int)$row->id)))->out(false);
-            $errmsg   = isset($row->error_message) ? (string)$row->error_message : '';
-
-            $html  = \html_writer::start_div('alert alert-warning local-aifeedback-failed');
-            $html .= \html_writer::tag('p',
-                \html_writer::tag('strong', get_string('feedback_failed', 'local_aifeedback')));
-            if ($errmsg !== '') {
-                $html .= \html_writer::tag('p',
-                    \html_writer::tag('em', s($errmsg)),
-                    array('class' => 'small text-muted'));
+            if ($qa->get_fraction() !== null) {
+                return;
             }
-            $html .= \html_writer::div(
-                \html_writer::link($retryurl,
-                    get_string('retry_button', 'local_aifeedback'),
-                    array('class' => 'btn btn-secondary btn-sm')),
-                'mt-2');
-            $html .= \html_writer::end_div();
-
-            $quba->manual_grade((int)$qarec->slot, $html, null, FORMAT_HTML);
+            $html = \html_writer::div(\html_writer::tag('strong', get_string('feedback_failed', 'local_aifeedback')),
+                'alert alert-warning local-aifeedback-failed');
+            $quba->manual_grade($qa->get_slot(), $html, null, FORMAT_HTML);
             \question_engine::save_questions_usage_by_activity($quba);
+            $DB->set_field(self::TABLE, 'aistep', $qa->get_num_steps() - 1, array('id' => (int)$row->id));
         } catch (\Throwable $e) {
-            // Ne jamais lever depuis le path d'échec.
+            // Ne jamais lever depuis le chemin d'échec.
+            debugging('local_aifeedback: commentaire d\'échec non posé — ' . $e->getMessage(), DEBUG_DEVELOPER);
         }
     }
 }

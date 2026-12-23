@@ -13,7 +13,12 @@ function local_aifeedback_extend_navigation_course(navigation_node $parentnode, 
     if (!has_any_capability(array('mod/assign:grade', 'mod/quiz:grade'), $context)) {
         return;
     }
-    $count = count(\local_aifeedback\failures::find((int)$course->id));
+    $cache = cache::make('local_aifeedback', 'failurecount');
+    $count = $cache->get((int)$course->id);
+    if ($count === false) {
+        $count = count(\local_aifeedback\failures::find((int)$course->id));
+        $cache->set((int)$course->id, $count);
+    }
     if (!$count) {
         return;
     }

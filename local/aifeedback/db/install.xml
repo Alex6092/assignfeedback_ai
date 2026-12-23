@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/aifeedback/db" VERSION="20261030" COMMENT="Shared AI feedback infrastructure">
+<XMLDB PATH="local/aifeedback/db" VERSION="20261227" COMMENT="Shared AI feedback infrastructure">
   <TABLES>
 
     <TABLE NAME="local_aifeedback_qgrading" COMMENT="One row per quiz question_attempt graded (or being graded) by the LLM, shared by all AI question types">
@@ -14,6 +14,7 @@
         <FIELD NAME="aifeedback"        TYPE="text"                NOTNULL="false"/>
         <FIELD NAME="error_message"     TYPE="text"                NOTNULL="false"/>
         <FIELD NAME="mark"              TYPE="number" LENGTH="10"  DECIMALS="5" NOTNULL="false"/>
+        <FIELD NAME="aistep"            TYPE="int"    LENGTH="10"  NOTNULL="false" COMMENT="Last step of the question attempt the AI may replace; a later mark comes from the teacher"/>
         <FIELD NAME="timecreated"       TYPE="int"    LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
         <FIELD NAME="timemodified"      TYPE="int"    LENGTH="10"  NOTNULL="true" DEFAULT="0"/>
       </FIELDS>

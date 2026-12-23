@@ -49,7 +49,8 @@ class qtype_aishortanswer_renderer extends qtype_renderer {
         return $result;
     }
 
-    public function specific_feedback(question_attempt $qa) {
-        return \local_aifeedback\feedback_card::render_for_qa($qa, 'qtype_aishortanswer');
+    /** État de la correction IA, puis le feedback habituel. */
+    public function feedback(question_attempt $qa, question_display_options $options) {
+        return \local_aifeedback\feedback_card::status($qa, $options) . parent::feedback($qa, $options);
     }
 }

@@ -33,7 +33,9 @@ class qtype_aishortanswer_question extends question_with_responses {
 
     public function summarise_response(array $response) {
         $text = isset($response['answer']) ? (string)$response['answer'] : '';
-        return shorten_text(trim($text), 200);
+        // shorten_text() lit « a<b » comme une balise et efface la suite.
+        $text = trim(preg_replace('/\s+/u', ' ', $text) ?? $text);
+        return (core_text::strlen($text) > 200) ? rtrim(core_text::substr($text, 0, 197)) . '...' : $text;
     }
 
     public function un_summarise_response(string $summary) {

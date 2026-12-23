@@ -39,6 +39,10 @@ $course = get_course($cm->course);
 require_login($course, false, $cm);
 $context = \context_module::instance($cm->id);
 require_capability('mod/quiz:grade', $context);
+$cminfo = get_fast_modinfo($course)->get_cm($cm->id);
+if (!groups_user_groups_visible($course, (int)$row->userid, $cminfo)) {
+    throw new \moodle_exception('retry_notfound', 'local_aifeedback');
+}
 
 $pageurl = new moodle_url('/local/aifeedback/retry.php', array('id' => $id));
 $PAGE->set_url($pageurl);
@@ -48,8 +52,9 @@ $PAGE->set_heading(get_string('retry_pagetitle', 'local_aifeedback'));
 // === Exécution (POST avec sesskey) ===
 if (data_submitted() && confirm_sesskey()) {
 
-    // Correction entièrement fraîche, remise en file par le handler du composant.
-    \local_aifeedback\quiz_grader::requeue($row);
+    // Correction entièrement fraîche, remise en file par le handler du composant. La page a prévenu
+    // qu'elle remplacera une note saisie à la main.
+    \local_aifeedback\quiz_grader::requeue($row, true);
 
     redirect(new moodle_url('/mod/quiz/review.php', array('attempt' => (int)$qza->id)),
         get_string('retry_queued', 'local_aifeedback'), null,
@@ -64,6 +69,9 @@ echo html_writer::div(
     get_string('retry_confirm_body', 'local_aifeedback'),
     'alert alert-info');
 
+if (\local_aifeedback\quiz_grader::graded_by_teacher($row)) {
+    echo html_writer::div(get_string('retry_teachermark', 'local_aifeedback'), 'alert alert-warning');
+}
 if (!empty($row->error_message)) {
     echo html_writer::div(
         html_writer::tag('strong', get_string('retry_lasterror', 'local_aifeedback') . ' ') .

@@ -31,9 +31,13 @@ class observer {
 
         // Liste les question_attempts de la tentative avec leur type de question.
         $qarecords = $DB->get_records_sql("
-            SELECT qa.id AS qaid, qa.slot, qa.questionid, q.qtype
+            SELECT qa.id AS qaid, qa.slot, qa.questionid, q.qtype, st.state
               FROM {question_attempts} qa
               JOIN {question} q ON q.id = qa.questionid
+              JOIN {question_attempt_steps} st ON st.questionattemptid = qa.id
+                   AND st.sequencenumber = (SELECT MAX(s2.sequencenumber)
+                                              FROM {question_attempt_steps} s2
+                                             WHERE s2.questionattemptid = qa.id)
              WHERE qa.questionusageid = :usageid
           ORDER BY qa.slot
         ", array('usageid' => (int)$quizattempt->uniqueid));
@@ -55,6 +59,12 @@ class observer {
             $handlerclass = '\\' . $component . '\\job_handler';
             if (!class_exists($handlerclass) ||
                     !is_subclass_of($handlerclass, '\\local_aifeedback\\quiz_grader')) {
+                continue;
+            }
+
+            // Laissée vide : Moodle la compte non répondue, sans note à donner. Une génération n'apprendrait rien.
+            // Selon la version de Moodle, l'événement précède ou suit le passage à « non répondue ».
+            if (in_array($r->state, array('todo', 'gaveup'), true)) {
                 continue;
             }
 
@@ -80,7 +90,7 @@ class observer {
                        AND g.questionid = :questionid
                        AND g.userid     = :userid
                        AND qza.quiz     = :quizid
-                       AND g.status IN ('pending', 'generated', 'failed')",
+                       AND g.status IN ('pending', 'generated', 'failed', 'kept')",
                     array(
                         'component'  => $component,
                         'questionid' => $questionid,

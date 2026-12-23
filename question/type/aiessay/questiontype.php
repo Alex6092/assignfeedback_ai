@@ -46,6 +46,11 @@ class qtype_aiessay extends question_type {
         'vision_enabled_override' => 0,
     );
 
+    /** Format de saisie, sans ceux d'anciennes questions qui n'offraient aucune zone de texte. */
+    public static function text_format(string $format): string {
+        return in_array($format, array('plain', 'monospaced'), true) ? $format : 'editor';
+    }
+
     public function is_manual_graded() {
         // Du point de vue de mod_quiz on est en "needs grading" tant que le
         // job IA n'a pas tourné. C'est exactement ce que fait qtype_essay :
@@ -95,17 +100,6 @@ class qtype_aiessay extends question_type {
     }
 
     /**
-     * Charge la config IA pour le formulaire d'édition (déchiffre l'apikey).
-     */
-    public function get_question_options($question) {
-        $result = parent::get_question_options($question);
-        if (!empty($question->options->apikey)) {
-            $question->options->apikey = \local_aifeedback\secret::decrypt($question->options->apikey);
-        }
-        return $result;
-    }
-
-    /**
      * Options transportées par la sauvegarde et l'export XML : toutes celles de
      * extra_question_fields() sauf NONPORTABLE_FIELDS.
      *
@@ -144,8 +138,7 @@ class qtype_aiessay extends question_type {
     }
 
     /**
-     * Export Moodle XML sans la clé API : get_question_options() l'a déchiffrée,
-     * l'export par défaut l'écrirait en clair.
+     * Export Moodle XML sans la clé API, propre à ce site.
      */
     public function export_to_xml($question, qformat_xml $format, $extra = null) {
         $expout = '';
@@ -202,7 +195,7 @@ class qtype_aiessay extends question_type {
         $question->apiurl_override           = (int)$opts->apiurl_override;
         $question->model                     = (string)$opts->model;
         $question->model_override            = (int)$opts->model_override;
-        $question->apikey                    = (string)$opts->apikey; // déjà déchiffrée
+        $question->apikey                    = (string)$opts->apikey; // chiffrée : seule la correction la déchiffre
         $question->apikey_override           = (int)$opts->apikey_override;
         $question->vision_enabled            = (int)$opts->vision_enabled;
         $question->vision_enabled_override   = (int)$opts->vision_enabled_override;
