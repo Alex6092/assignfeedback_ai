@@ -206,13 +206,47 @@ export async function readVmFiles(baseDir, tpdir) {
 }
 
 /**
- * Déploie un module.
+ * Ce qu'un déploiement interrompu a déjà créé, pour que l'agent puisse le reprendre
+ * ou l'effacer : sans cette liste, une relance est refusée (« Déjà présent »).
+ *
+ * @param {{steps: {what: string, result: any}[], activities: {key: string, cmid?: number|null}[]}} report
+ * @returns {string}
+ */
+export function progressText(report) {
+  const cms = report.activities.filter((entry) => entry.cmid).map((entry) => `${entry.key} (cm ${entry.cmid})`);
+  const categories = report.steps.filter(({ result }) => result?.categoryid)
+    .map(({ result }) => `« ${result.category ?? '?'} » (questioncategory ${result.categoryid})`);
+  return [
+    'Déploiement interrompu : ce qui précède l\'erreur est resté dans Moodle, masqué.',
+    `Étapes faites : ${report.steps.map(({ what }) => what).join(' ; ')}.`,
+    ...(cms.length ? [`Activités créées : ${cms.join(', ')}.`] : []),
+    ...(categories.length ? [`Catégories de questions remplies : ${categories.join(', ')}.`] : []),
+    'Avant de relancer, supprimer ces activités puis ces catégories (moodle_delete_draft).',
+  ].join('\n');
+}
+
+/**
+ * Déploie un module. Si une étape échoue après une première écriture, l'erreur dit ce
+ * qui a été créé (message, et propriété `report`).
  *
  * @param {{callJson: Function}} client
  * @param {string} manifestPath chemin de module.deploy.json
  * @param {{courseid?: number, dryRun?: boolean, log?: Function}} [options]
  */
-export async function deployModule(client, manifestPath, { courseid, dryRun = false, log = () => {} } = {}) {
+export async function deployModule(client, manifestPath, options = {}) {
+  const progress = { report: null };
+  try {
+    return await runDeployment(client, manifestPath, options, progress);
+  } catch (error) {
+    if (progress.report?.steps.length && !options.dryRun) {
+      error.message = `${error.message}\n\n${progressText(progress.report)}`;
+      error.report = progress.report;
+    }
+    throw error;
+  }
+}
+
+async function runDeployment(client, manifestPath, { courseid, dryRun = false, log = () => {} }, progress) {
   const file = path.resolve(manifestPath);
   const dir = path.dirname(file);
   const manifest = JSON.parse((await fs.readFile(file, 'utf8')).replace(/^﻿/, ''));
@@ -225,6 +259,7 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
   }
   const section = manifest.section?.number;
   const report = { courseid: target, section, dryRun, steps: [], activities: [], warnings: [], differences: [] };
+  progress.report = report;
   const step = (what, result) => {
     report.steps.push({ what, result });
     for (const warning of result?.warnings ?? []) {
@@ -357,7 +392,8 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
   for (const activity of manifest.activities) {
     const modname = ROLE_MODULES[activity.role];
     if (!modname) {
-      report.warnings.push(`${activity.key} : rôle « ${activity.role} » non déployable par le pont (à créer à la main).`);
+      report.warnings.push(`${activity.key} : rôle « ${activity.role} » non déployable avec le module (à créer `
+        + `${activity.role === 'video' ? 'avec moodle_create_module, modname videoqcm, ou ' : ''}à la main).`);
       continue;
     }
     const entry = { key: activity.key, role: activity.role, name: activity.name, modname };
@@ -453,7 +489,7 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
         if (split.ai) {
           imported.ai = step(`${activity.key} : questions IA → « ${category} — IA »`, await client.callJson(
             'local_aibridge_import_questions',
-            { courseid: target, category: `${category} — IA`, parent: dryRun ? '' : category, xml: split.ai, dryrun: dryRun }));
+            { courseid: target, category: `${category} — IA`, parent: category, xml: split.ai, dryrun: dryRun }));
         }
       } else {
         imported = { regular: step(`${activity.key} : questions → « ${category} »`, await client.callJson(
@@ -522,7 +558,8 @@ export async function deployModule(client, manifestPath, { courseid, dryRun = fa
           slots.push({ random: { categoryid: imported.ai.categoryid }, count: activity.questions.draw_ai, maxmark: 1 });
         }
       } else {
-        slots = marks.map((m) => ({ idnumber: m.idnumber, maxmark: m.maxmark }));
+        // La catégorie qu'on vient de remplir : un ancien import peut avoir laissé les mêmes idnumber dans le cours.
+        slots = marks.map((m) => ({ idnumber: m.idnumber, categoryid: imported.regular.categoryid, maxmark: m.maxmark }));
         entry.slots = slots.length;
         const missing = marks.filter((m) => !m.idnumber).length;
         if (missing) {

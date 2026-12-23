@@ -20,8 +20,8 @@ class get_efe_competences extends base {
 
     public static function execute(): array {
         self::validate_parameters(self::execute_parameters(), array());
-        self::require_bridge_user();
         return audit::run('get_efe_competences', array(), 0, 0, function() {
+            self::require_bridge_user();
             $out = array('installed' => false, 'configured' => false, 'error' => null,
                 'n1' => array(), 'n2' => array(), 'n3' => array());
             if (class_exists('\local_efenotes\referentiel') && class_exists('\local_efenotes\api_client')) {

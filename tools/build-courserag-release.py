@@ -1,5 +1,6 @@
 """Build individual Moodle plugin ZIPs and a service source ZIP; exclude credentials/caches."""
 from pathlib import Path
+import re
 import zipfile
 
 root = Path(__file__).resolve().parents[1]
@@ -8,7 +9,8 @@ dist.mkdir(parents=True, exist_ok=True)
 for directory, name in [('local/courserag', 'local_courserag'), ('local/aichat', 'local_aichat'),
                         ('services/courserag', 'courserag_service')]:
     base = root / directory
-    version = 2026111202 if name == 'local_courserag' else 2026111200
+    plugin = base / 'version.php'
+    version = re.search(r'\$plugin->version\s*=\s*(\d+)', plugin.read_text(encoding='utf-8-sig'))[1] if plugin.exists() else '0.1.1'
     output = dist / f'{name}-{version}.zip'
     with zipfile.ZipFile(output, 'w', zipfile.ZIP_DEFLATED) as archive:
         for file in sorted(base.rglob('*')):

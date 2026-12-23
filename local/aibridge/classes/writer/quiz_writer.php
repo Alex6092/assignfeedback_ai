@@ -4,8 +4,8 @@ namespace local_aibridge\writer;
 defined('MOODLE_INTERNAL') || die();
 
 /**
- * Structure d'un test créé par le pont : questions fixes (par idnumber, dans
- * l'ordre) et tirages aléatoires dans une catégorie de la banque du cours.
+ * Structure d'un test créé par le pont : questions fixes (par idnumber et
+ * catégorie, dans l'ordre) et tirages aléatoires dans une catégorie de la banque du cours.
  *
  * Les tirages aléatoires sont posés par slot_random avec son filtre : la
  * méthode structure::add_random_questions() ne transmet pas le filtre de
@@ -17,8 +17,8 @@ class quiz_writer {
      * Remplit un test vide.
      *
      * @param int   $cmid   test brouillon du pont, sans question ni tentative
-     * @param array $layout {slots: [{idnumber, maxmark?} | {random: {categoryid}, count, maxmark?}],
-     *                       shufflequestions?: bool, heading?: string}
+     * @param array $layout {slots: [{idnumber, categoryid?, maxmark?} | {random: {categoryid}, count, maxmark?}],
+     *                       shufflequestions?: bool, heading?: string} ; categoryid : celui renvoyé par l'import
      * @param bool  $dryrun
      * @return array
      */
@@ -56,7 +56,7 @@ class quiz_writer {
                     'maxmark' => $maxmark === null ? 1.0 : $maxmark);
             } else {
                 $idnumber = trim((string)($slot['idnumber'] ?? ''));
-                $questionid = self::question_by_idnumber($idnumber, (int)$course->id);
+                $questionid = self::question_by_idnumber($idnumber, (int)$course->id, (int)($slot['categoryid'] ?? 0));
                 if (!$questionid) {
                     throw new \moodle_exception('error_questionidnumber', 'local_aibridge', '', $idnumber);
                 }
@@ -138,26 +138,40 @@ class quiz_writer {
     }
 
     /**
-     * Dernière version de la question d'idnumber donné, dans une banque du cours.
+     * Dernière version de la question d'idnumber donné, dans une banque du cours. Un
+     * idnumber n'est unique que dans sa catégorie : s'il y en a plusieurs dans le cours
+     * (ancien import gardé à côté du nouveau), la catégorie est obligatoire.
      *
+     * @param string $idnumber
+     * @param int    $courseid
+     * @param int    $categoryid 0 : toutes les catégories du cours
      * @return int|null
      */
-    private static function question_by_idnumber(string $idnumber, int $courseid): ?int {
+    private static function question_by_idnumber(string $idnumber, int $courseid, int $categoryid): ?int {
         global $DB;
         if ($idnumber === '') {
             return null;
         }
-        $sql = "SELECT q.id
+        $sql = "SELECT q.id, qc.id AS categoryid, qc.name
                   FROM {question_bank_entries} qbe
                   JOIN {question_versions} qv ON qv.questionbankentryid = qbe.id
                   JOIN {question} q ON q.id = qv.questionid
                   JOIN {question_categories} qc ON qc.id = qbe.questioncategoryid
                   JOIN {context} ctx ON ctx.id = qc.contextid AND ctx.contextlevel = :level
                   JOIN {course_modules} cm ON cm.id = ctx.instanceid
-                 WHERE qbe.idnumber = :idnumber AND cm.course = :courseid
-              ORDER BY qv.version DESC";
+                 WHERE qbe.idnumber = :idnumber AND cm.course = :courseid"
+            . ($categoryid ? ' AND qc.id = :categoryid' : '') . '
+              ORDER BY qv.version DESC, q.id DESC';
         $rows = $DB->get_records_sql($sql, array('level' => CONTEXT_MODULE, 'idnumber' => $idnumber,
-            'courseid' => $courseid), 0, 1);
+            'courseid' => $courseid) + ($categoryid ? array('categoryid' => $categoryid) : array()));
+        $categories = array();
+        foreach ($rows as $row) {
+            $categories[$row->categoryid] = $row->categoryid . ' « ' . $row->name . ' »';
+        }
+        if (count($categories) > 1) {
+            throw new \moodle_exception('error_questionambiguous', 'local_aibridge', '',
+                (object)array('idnumber' => $idnumber, 'categories' => implode(', ', $categories)));
+        }
         return $rows ? (int)reset($rows)->id : null;
     }
 }

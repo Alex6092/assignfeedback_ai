@@ -27,8 +27,8 @@ class list_courses extends base {
 
     public static function execute(string $search = ''): array {
         $params = self::validate_parameters(self::execute_parameters(), array('search' => $search));
-        self::require_bridge_user();
         return audit::run('list_courses', $params, 0, 0, function() use ($params) {
+            self::require_bridge_user();
             $needle = \core_text::strtolower(trim($params['search']));
             $courses = get_user_capability_course('local/aibridge:read', null, true,
                 'fullname, shortname, idnumber, category, visible, startdate', 'sortorder') ?: array();

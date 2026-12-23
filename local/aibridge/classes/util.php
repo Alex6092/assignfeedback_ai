@@ -51,7 +51,8 @@ class util {
 
     /**
      * Arbre de conditions d'accès décodé, avec le nom des activités citées
-     * (conditions d'achèvement, verrous d'activité surveillée).
+     * (conditions d'achèvement, verrous d'activité surveillée). La valeur d'une
+     * condition de profil est masquée : elle nomme souvent un élève.
      *
      * @param string|null $json course_modules.availability ou course_sections.availability
      * @param \course_modinfo|null $modinfo pour résoudre les cmid en noms
@@ -81,6 +82,9 @@ class util {
                 $cmid = (int)$node[$field];
                 $node['_' . $field . 'name'] = isset($cms[$cmid]) ? $cms[$cmid]->name : null;
             }
+        }
+        if (($node['type'] ?? '') === 'profile' && isset($node['v']) && $node['v'] !== '') {
+            $node['v'] = redactor::MASK;
         }
         if (isset($node['c']) && is_array($node['c'])) {
             foreach ($node['c'] as $i => $child) {

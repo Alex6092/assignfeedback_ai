@@ -21,8 +21,8 @@ class get_site_info extends base {
 
     public static function execute(): array {
         self::validate_parameters(self::execute_parameters(), array());
-        self::require_bridge_user();
         return audit::run('get_site_info', array(), 0, 0, function() {
+            self::require_bridge_user();
             return array('json' => util::encode(site_reader::read()));
         });
     }

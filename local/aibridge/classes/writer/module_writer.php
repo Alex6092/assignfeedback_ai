@@ -32,7 +32,7 @@ class module_writer {
      * Crée une activité masquée.
      *
      * @param \stdClass $course   cours (écriture déjà autorisée par guard)
-     * @param int       $section  numéro de section
+     * @param int       $section  numéro de section (créée masquée si elle manque)
      * @param string    $modname  page, label, url, lesson, quiz, assign, videoqcm
      * @param string    $name     nom affiché
      * @param string    $intro    description (HTML)
@@ -133,6 +133,10 @@ class module_writer {
             return $out;
         }
 
+        if (!get_fast_modinfo($course)->get_section_info($section)) {
+            // Laissée à create_module(), la section naîtrait visible et hors du registre.
+            course_writer::upsert_section($course, $section, null, null, false);
+        }
         $result = create_module($info);
         $cmid = (int)$result->coursemodule;
         created::add(created::CM, $cmid, (int)$course->id);
@@ -352,6 +356,10 @@ class module_writer {
             if (preg_match('/apikey|password|secret|token/i', (string)$field) && !preg_match('/_override$/', (string)$field)) {
                 unset($settings[$field]);
                 $warnings[] = 'Champ « ' . $field . ' » ignoré : les secrets se règlent dans Moodle, pas par le pont.';
+            } else if (preg_match('/apiurl/i', (string)$field)) {
+                // C'est ce serveur qui recevrait les copies.
+                unset($settings[$field]);
+                $warnings[] = 'Champ « ' . $field . ' » ignoré : le serveur d\'IA se règle dans Moodle, pas par le pont.';
             }
         }
         return $settings;

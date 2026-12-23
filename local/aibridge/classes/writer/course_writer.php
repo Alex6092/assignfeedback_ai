@@ -81,7 +81,10 @@ class course_writer {
     /**
      * Crée la section n° $number si elle manque (et celles qui la précèdent),
      * puis règle son nom et son résumé. Une section créée par le pont est
-     * masquée ; une section existante garde sa visibilité.
+     * masquée ; une section existante garde sa visibilité, sauf une section
+     * vierge (ni nom, ni résumé, ni activité), prise en charge comme si le pont
+     * la créait. Une section que les élèves voient, ou qui ne vient pas du pont,
+     * n'est jamais modifiée : demander les valeurs qu'elle a déjà est sans effet.
      *
      * @param \stdClass   $course
      * @param int         $number   numéro de la section (1, 2...)
@@ -107,6 +110,20 @@ class course_writer {
             $fields['summary'] = $summary;
             $fields['summaryformat'] = FORMAT_HTML;
         }
+        $adopt = false;
+        if ($existing) {
+            $adopt = self::is_blank($existing) && $number > 0;
+            $public = $course->visible && $existing->visible;
+            $changes = trim((string)$existing->name) !== ($fields['name'] ?? trim((string)$existing->name))
+                || self::html((string)$existing->summary) !== self::html($fields['summary'] ?? (string)$existing->summary);
+            if (!$changes) {
+                $fields = array();
+            } else if (!$adopt && ($public || !created::has(created::SECTION, (int)$existing->id))) {
+                throw new \moodle_exception('error_sectionlocked', 'local_aibridge', '',
+                    (object)array('section' => $number, 'name' => (string)$existing->name));
+            }
+            $adopt = $adopt && $changes;
+        }
         if ($dryrun) {
             return array('dryrun' => true, 'section' => $number, 'create' => !$existing, 'fields' => $fields);
         }
@@ -124,6 +141,13 @@ class course_writer {
         }
 
         $section = $modinfo->get_section_info($number);
+        if ($adopt) {
+            created::add(created::SECTION, (int)$section->id, (int)$course->id);
+            if ($course->visible && $section->visible) {
+                $actions->set_visibility($section, false);
+                $section = get_fast_modinfo($course->id)->get_section_info($number);
+            }
+        }
         if ($fields) {
             $actions->update($section, $fields);
         }
@@ -143,5 +167,18 @@ class course_writer {
             'visible'   => (int)$section->visible,
             'created'   => in_array((int)$section->id, $createdids, true),
         );
+    }
+
+    /** Section sans nom, sans résumé et sans activité. */
+    private static function is_blank(\section_info $section): bool {
+        global $DB;
+        return trim((string)$section->name) === '' && trim((string)$section->summary) === ''
+            && empty($section->component)
+            && trim((string)$DB->get_field('course_sections', 'sequence', array('id' => $section->id))) === '';
+    }
+
+    /** Texte comparable : les fins de ligne ne comptent pas. */
+    private static function html(string $text): string {
+        return trim(str_replace(array("\r\n", "\r"), "\n", $text));
     }
 }

@@ -35,3 +35,37 @@ test('an invalid notebook prevents every Moodle call, including section creation
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('check-notebook.mjs du skill refuse ce que refuse le serveur, et rien de plus', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const { spawnSync } = await import('node:child_process');
+  const script = fileURLToPath(new URL('../../../skills/moodle-ciel/scripts/check-notebook.mjs', import.meta.url));
+  const good = JSON.parse(await fs.readFile(template, 'utf8'));
+  const variants = {
+    modèle: () => {},
+    'fichier joint': (b) => { b.files = { 'data/mesures.csv': 'eA==' }; },
+    'nom de fichier': (b) => { b.files = { '../secret.py': 'eA==' }; },
+    'type de fichier': (b) => { b.files = { 'outil.exe': 'eA==' }; },
+    'pas en base64': (b) => { b.files = { 'a.txt': 'é' }; },
+    'liste de fichiers': (b) => { b.files = ['a.txt']; },
+    'grade_id mal formé': (b) => { b.master.cells.find((c) => c.metadata?.nbgrader?.grade).metadata.nbgrader.grade_id = 'test 1'; },
+    '301 cellules': (b) => { b.master.cells.push(...Array(301).fill({ cell_type: 'markdown', source: '', metadata: {} })); },
+    'barème vide': (b) => { b.rubric = ' '; },
+    pondération: (b) => { b.tests_weight = 70.5; },
+  };
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'check-notebook-'));
+  const file = path.join(dir, 'bundle.json');
+  for (const [name, change] of Object.entries(variants)) {
+    const bundle = structuredClone(good);
+    change(bundle);
+    await fs.writeFile(file, JSON.stringify(bundle));
+    let accepted = true;
+    try {
+      validateNotebookBundle(bundle);
+    } catch {
+      accepted = false;
+    }
+    assert.equal(spawnSync(process.execPath, [script, file]).status === 0, accepted, name);
+    assert.equal(accepted, ['modèle', 'fichier joint'].includes(name), name);
+  }
+});

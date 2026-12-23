@@ -5,7 +5,9 @@ defined('MOODLE_INTERNAL') || die();
 
 /**
  * Journal des appels au pont : qui, quelle fonction, sur quel cours ou
- * quelle activité, avec quel résultat et en combien de temps.
+ * quelle activité, avec quel résultat et en combien de temps. Les contrôles
+ * de droits se font dans la fonction passée à run(), pour que les refus y
+ * figurent aussi.
  */
 class audit {
 

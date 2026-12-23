@@ -22,12 +22,12 @@ class get_module extends base {
     }
 
     public static function execute(int $cmid): array {
-        global $DB;
         $params = self::validate_parameters(self::execute_parameters(), array('cmid' => $cmid));
         $cmid = (int)$params['cmid'];
-        $courseid = (int)$DB->get_field('course_modules', 'course', array('id' => $cmid), MUST_EXIST);
-        self::require_course_read($courseid);
-        return audit::run('get_module', $params, $courseid, $cmid, function() use ($cmid) {
+        $courseid = self::course_of($cmid);
+        return audit::run('get_module', $params, $courseid, $cmid, function() use ($courseid, $cmid) {
+            self::require_cm($cmid);
+            self::require_course_read($courseid);
             return array('json' => util::encode(module_reader::read($cmid)));
         });
     }

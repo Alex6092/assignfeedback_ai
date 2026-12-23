@@ -25,13 +25,14 @@ class aichat implements extension {
 
     public function read(\cm_info $cm): ?array {
         global $DB;
-        $row = $DB->get_record('local_aichat_activity', array('cmid' => $cm->id),
-            'enabled, includeintro, includebrief, customprompt, websearch, websearchsites, '
-            . 'brief, briefstatus, brieferror, timemodified');
+        $row = $DB->get_record('local_aichat_activity', array('cmid' => $cm->id));
         if (!$row) {
             return null;
         }
-        $data = (array)$row;
+        // « brief » : texte en service. « briefdraft » : version générée que
+        // l'enseignant doit encore valider (absente des anciens tuteurs).
+        $data = array_intersect_key((array)$row, array_flip(array('enabled', 'includeintro', 'includebrief',
+            'customprompt', 'websearch', 'websearchsites', 'brief', 'briefdraft', 'briefstatus', 'brieferror')));
         $data['timemodified'] = util::date($row->timemodified);
         return $data;
     }

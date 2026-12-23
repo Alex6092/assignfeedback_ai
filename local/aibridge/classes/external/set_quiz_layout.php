@@ -19,26 +19,25 @@ class set_quiz_layout extends base {
         return new external_function_parameters(array(
             'cmid'   => new external_value(PARAM_INT, 'Test (brouillon du pont, sans question)'),
             'layout' => new external_value(PARAM_RAW, 'Structure en JSON : {"slots": [{"idnumber": "IA-T5-Q1", '
-                . '"maxmark": 2}, {"random": {"categoryid": 12}, "count": 9}], "shufflequestions": true}'),
+                . '"categoryid": 13, "maxmark": 2}, {"random": {"categoryid": 12}, "count": 9}], "shufflequestions": true}'),
             'dryrun' => new external_value(PARAM_BOOL, 'Vérifier sans modifier', VALUE_DEFAULT, false),
         ));
     }
 
     public static function execute(int $cmid, string $layout, bool $dryrun = false): array {
-        global $DB;
         $params = self::validate_parameters(self::execute_parameters(),
             array('cmid' => $cmid, 'layout' => $layout, 'dryrun' => $dryrun));
         $cmid = (int)$params['cmid'];
-        $courseid = (int)$DB->get_field('course_modules', 'course', array('id' => $cmid), MUST_EXIST);
-        self::validate_context(\context_course::instance($courseid));
-        require_capability('mod/quiz:manage', \context_module::instance($cmid));
-
+        $courseid = self::course_of($cmid);
         $decoded = json_decode($params['layout'], true);
-        if (!is_array($decoded)) {
-            throw new \moodle_exception('error_quizlayout', 'local_aibridge');
-        }
         $logparams = array('cmid' => $cmid, 'layout' => $decoded, 'dryrun' => $params['dryrun']);
-        return audit::run('set_quiz_layout', $logparams, $courseid, $cmid, function() use ($cmid, $decoded, $params) {
+        return audit::run('set_quiz_layout', $logparams, $courseid, $cmid, function() use ($courseid, $cmid, $decoded, $params) {
+            self::require_cm($cmid);
+            self::validate_context(\context_course::instance($courseid));
+            require_capability('mod/quiz:manage', \context_module::instance($cmid));
+            if (!is_array($decoded)) {
+                throw new \moodle_exception('error_quizlayout', 'local_aibridge');
+            }
             return array('json' => util::encode(quiz_writer::set_layout($cmid, $decoded, (bool)$params['dryrun'])));
         });
     }

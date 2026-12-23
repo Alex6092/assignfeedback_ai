@@ -325,10 +325,11 @@ class module_reader {
         }
 
         // Dérogations : celles des groupes sont des réglages, celles des
-        // élèves (rattrapages) ne sont que comptées.
+        // élèves (rattrapages) ne sont que comptées. Le motif, texte libre, peut
+        // nommer un élève : il n'est pas renvoyé.
         $groupoverrides = array();
         foreach ($DB->get_records_select('quiz_overrides', 'quiz = ? AND groupid IS NOT NULL', array($quiz->id)) as $override) {
-            $row = util::row($override, array('id', 'quiz', 'userid'));
+            $row = util::row($override, array('id', 'quiz', 'userid', 'reason', 'reasonformat'));
             $row['groupname'] = groups_get_group_name($override->groupid);
             $groupoverrides[] = $row;
         }

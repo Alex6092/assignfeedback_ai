@@ -15,7 +15,7 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { slugify } from './shape.js';
+import { insideRoot, slugify } from './shape.js';
 
 const pad = (n) => String(n).padStart(3, '0');
 
@@ -30,7 +30,7 @@ export async function snapshotCourse(client, courseid, outdir, { log = () => {},
   let root = '';
   let files = 0;
   const write = async (relative, content) => {
-    const target = path.join(root, relative);
+    const target = insideRoot(root, relative);
     await mkdir(path.dirname(target), { recursive: true });
     await writeFile(target, typeof content === 'string' ? content : `${JSON.stringify(content, null, 2)}\n`, 'utf8');
     files += 1;
@@ -53,7 +53,7 @@ export async function snapshotCourse(client, courseid, outdir, { log = () => {},
   for (const section of course.sections ?? []) {
     for (const cm of section.cms ?? []) {
       index += 1;
-      const base = `${pad(index)}-${slugify(cm.name, 40)}-${cm.modname}-${cm.cmid}`;
+      const base = `${pad(index)}-${slugify(cm.name, 40)}-${slugify(cm.modname)}-${Number(cm.cmid)}`;
       const entry = {
         index, section: section.number, sectionname: section.name, cmid: cm.cmid, modname: cm.modname,
         name: cm.name, visible: cm.visible, extensions: cm.extensions ?? [], file: null, contents: [], questions: null,
@@ -149,7 +149,7 @@ async function writeBanks(client, write, courseid, warnings) {
         });
         if (result.xml) {
           const file = await write(path.join('questions',
-            `banque-${bank.cmid}-${category.id}-${slugify(category.name, 40)}.xml`), result.xml);
+            `banque-${Number(bank.cmid)}-${Number(category.id)}-${slugify(category.name, 40)}.xml`), result.xml);
           out.push({ bank: bank.name, modname: bank.modname, category: category.name, count: category.questioncount, file });
         }
       } catch (error) {

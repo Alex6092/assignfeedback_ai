@@ -35,12 +35,11 @@ class create_course extends base {
             'categoryid' => $categoryid, 'fullname' => $fullname, 'shortname' => $shortname, 'idnumber' => $idnumber,
             'summary' => $summary, 'numsections' => $numsections, 'startdate' => $startdate, 'dryrun' => $dryrun,
         ));
-        $context = \context_coursecat::instance((int)$params['categoryid']);
-        self::validate_context($context);
-        guard::require_category((int)$params['categoryid']);
-        require_capability('moodle/course:create', $context);
-
         return audit::run('create_course', $params, 0, 0, function() use ($params) {
+            $context = \context_coursecat::instance((int)$params['categoryid']);
+            self::validate_context($context);
+            guard::require_category((int)$params['categoryid']);
+            require_capability('moodle/course:create', $context);
             return array('json' => util::encode(course_writer::create_course((int)$params['categoryid'],
                 $params['fullname'], $params['shortname'], array(
                     'idnumber'    => $params['idnumber'],

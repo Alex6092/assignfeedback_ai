@@ -46,6 +46,12 @@ $functions = array(
         'type'         => 'read',
         'capabilities' => 'local/aibridge:read',
     ),
+    'local_aibridge_get_lesson_file' => array(
+        'classname'    => 'local_aibridge\external\get_lesson_file',
+        'description'  => 'Une image d\'une page de leçon, citée par get_module.',
+        'type'         => 'read',
+        'capabilities' => 'local/aibridge:read',
+    ),
     'local_aibridge_get_questions' => array(
         'classname'    => 'local_aibridge\external\get_questions',
         'description'  => 'Banques de questions du cours, catégories, questions, export Moodle XML.',
@@ -105,16 +111,16 @@ $functions = array(
     ),
     'local_aibridge_delete_draft' => array(
         'classname'    => 'local_aibridge\external\delete_draft',
-        'description'  => 'Supprime un objet créé par le pont et encore masqué.',
+        'description'  => 'Supprime un objet créé par le pont, encore masqué et sans travail d\'élève.',
         'type'         => 'write',
         'capabilities' => 'local/aibridge:write',
     ),
 );
 
 // Service prêt à l'emploi : l'administrateur l'active, y autorise le compte
-// de service et crée un jeton. Il reprend aussi quelques fonctions du cœur.
-// Les fonctions d'autres plugins (local_efenotes...) passent par nos propres
-// fonctions : un service ne doit lister que des fonctions qui existent.
+// de service et crée un jeton. Il ne liste que nos propres fonctions, et pas de
+// téléchargement direct (downloadfiles) : ce que le jeton permet de lire est
+// ainsi exactement ce que le pont renvoie et journalise.
 $services = array(
     'Pont IA (Claude Code, Codex)' => array(
         'shortname'       => 'local_aibridge',
@@ -126,6 +132,7 @@ $services = array(
             'local_aibridge_list_courses',
             'local_aibridge_get_course',
             'local_aibridge_get_module',
+            'local_aibridge_get_lesson_file',
             'local_aibridge_get_questions',
             'local_aibridge_get_efe_competences',
             'local_aibridge_create_course',
@@ -136,13 +143,10 @@ $services = array(
             'local_aibridge_set_quiz_layout',
             'local_aibridge_set_module_extras',
             'local_aibridge_delete_draft',
-            'core_webservice_get_site_info',
-            'core_course_get_categories',
-            'core_course_search_courses',
         ),
         'restrictedusers' => 1,
         'enabled'         => 0,
-        'downloadfiles'   => 1,
+        'downloadfiles'   => 0,
         'uploadfiles'     => 0,
     ),
 );

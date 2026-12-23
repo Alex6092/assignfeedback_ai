@@ -32,13 +32,13 @@ class site_reader {
      */
     const SETTINGS = array(
         'local_aifeedback'      => array('model_feedback', 'vision_enabled', 'defaultsystemprompt', 'max_attempts_to_grade'),
-        'assignfeedback_ai'     => array('default', 'showscore'),
+        'assignfeedback_ai'     => array('default', 'showscore', 'submitdelay'),
         'local_projectreview'   => array('opinions', 'lanes', 'maxparallel', 'maxturns', 'thinking'),
         'local_aichat'          => array('model_tutor', 'includeintrodefault', 'websearch_enabled', 'quota_messages',
             'quota_tokens', 'quota_window_hours', 'moderation_enabled'),
         'local_efenotes'        => array('seuil_jaune_default', 'seuil_bleu_default', 'seuil_vert_default', 'showinstructions'),
         'local_classhours'      => array('graceminutes', 'efeauto_default', 'useglobal_default', 'extratimedefault'),
-        'local_aimissions'      => array('scalename', 'maxsprints', 'communication_competency'),
+        'local_aimissions'      => array('scalename', 'maxsprints', 'communication_competency', 'maxpending', 'maxperday'),
         'block_avancementlapro' => array('efe_enable', 'nativesync_default'),
     );
 

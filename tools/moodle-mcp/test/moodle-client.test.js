@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
 import { loadConfig, ConfigError } from '../src/config.js';
 import { flattenParams, MoodleClient, MoodleError } from '../src/moodle-client.js';
@@ -65,6 +66,35 @@ test('une page HTML (maintenance) est signalée comme réponse non JSON', async 
 test('une erreur HTTP est signalée avec son statut', async () => {
   const client = new MoodleClient({ url: 'https://moodle.test', token: 't', fetchImpl: fakeFetch('oops', 503) });
   await assert.rejects(client.call('x'), (error) => error.status === 503);
+});
+
+test('une redirection est refusée : le jeton ne part jamais à une autre adresse', async () => {
+  const received = [];
+  const serve = (handler) => new Promise((resolve) => {
+    const server = http.createServer(handler).listen(0, '127.0.0.1', () => resolve(server));
+  });
+  const other = await serve((request, response) => {
+    request.on('data', (chunk) => received.push(String(chunk)));
+    request.on('end', () => response.end('{"json":"{}"}'));
+  });
+  const elsewhere = `http://127.0.0.1:${other.address().port}/webservice/rest/server.php`;
+  try {
+    for (const status of [301, 307, 308]) {
+      const moodle = await serve((request, response) => {
+        request.resume();
+        response.writeHead(status, { Location: elsewhere }).end();
+      });
+      const client = new MoodleClient({ url: `http://127.0.0.1:${moodle.address().port}`, token: 'SECRET' });
+      await assert.rejects(client.call('x'), (error) => error.status === status && error.message.includes(elsewhere)
+        && /MOODLE_URL/.test(error.message) && !error.message.includes('SECRET'));
+      moodle.closeAllConnections();
+      moodle.close();
+    }
+    assert.deepEqual(received, []);
+  } finally {
+    other.closeAllConnections();
+    other.close();
+  }
 });
 
 test('configuration : https exigé hors poste local, lecture seule par défaut', () => {

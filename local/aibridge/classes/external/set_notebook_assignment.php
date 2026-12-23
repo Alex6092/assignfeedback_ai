@@ -15,12 +15,13 @@ class set_notebook_assignment extends base {
     }
     public static function execute(int $cmid, string $bundle, bool $dryrun = false): array {
         $p = self::validate_parameters(self::execute_parameters(), compact('cmid', 'bundle', 'dryrun'));
-        [$course, $cm] = \local_aibridge\writer\guard::require_draft_cm($p['cmid'], 'assign');
-        self::validate_context(\context_module::instance($cm->id));
-        require_capability('moodle/course:manageactivities', \context_course::instance($course->id));
-        $decoded = json_decode($p['bundle'], true, 512, JSON_THROW_ON_ERROR);
-        return \local_aibridge\audit::run('set_notebook_assignment', ['cmid' => $cm->id, 'dryrun' => $p['dryrun']],
-            $course->id, $cm->id, function() use ($cm, $decoded, $p) {
+        $cmid = (int)$p['cmid'];
+        return \local_aibridge\audit::run('set_notebook_assignment', ['cmid' => $cmid, 'dryrun' => $p['dryrun']],
+            self::course_of($cmid), $cmid, function() use ($cmid, $p) {
+                [$course, $cm] = \local_aibridge\writer\guard::require_draft_cm($cmid, 'assign');
+                self::validate_context(\context_module::instance($cm->id));
+                require_capability('moodle/course:manageactivities', \context_course::instance($course->id));
+                $decoded = json_decode($p['bundle'], true, 512, JSON_THROW_ON_ERROR);
                 return ['json' => \local_aibridge\util::encode(\local_notebook\manager::put_version($cm->id, $decoded, $p['dryrun']))];
             });
     }

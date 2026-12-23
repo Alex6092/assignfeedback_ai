@@ -23,6 +23,18 @@ abstract class base extends external_api {
         return $context;
     }
 
+    /** Cours d'une activité, 0 si elle n'existe pas : pour le journal, écrit même quand l'appel est refusé. */
+    protected static function course_of(int $cmid): int {
+        global $DB;
+        return (int)$DB->get_field('course_modules', 'course', array('id' => $cmid));
+    }
+
+    /** Refuse une activité introuvable. */
+    protected static function require_cm(int $cmid): void {
+        global $DB;
+        $DB->get_field('course_modules', 'id', array('id' => $cmid), MUST_EXIST);
+    }
+
     /**
      * Le compte doit pouvoir lire au moins un cours par le pont : c'est ce qui
      * distingue le compte de service d'un utilisateur quelconque du service.

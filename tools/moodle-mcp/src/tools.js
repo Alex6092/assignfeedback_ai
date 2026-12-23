@@ -239,7 +239,9 @@ function registerWriteTools(server, client, safe) {
   server.registerTool('moodle_upsert_section', {
     title: 'Moodle : créer ou renommer une section',
     description: 'Crée la section n° « section » si elle manque (MASQUÉE, avec celles qui la précèdent), puis règle '
-      + 'son nom et son résumé. Une section existante garde sa visibilité.',
+      + 'son nom et son résumé. Une section vierge (ni nom, ni résumé, ni activité) est prise en charge de la même façon. '
+      + 'Une section visible par les élèves, ou créée à la main, n\'est jamais modifiée : seul son nom actuel est accepté '
+      + '(pont 0.6.2).',
     inputSchema: {
       courseid: z.number().int().positive(),
       section: z.number().int().min(0).max(100),
@@ -256,8 +258,8 @@ function registerWriteTools(server, client, safe) {
 
   server.registerTool('moodle_create_module', {
     title: 'Moodle : créer une activité (bac à sable)',
-    description: 'Crée une activité MASQUÉE (page, label, url, lesson, quiz, assign) dans une section d\'un cours bac à '
-      + 'sable. « settings » reçoit les champs du formulaire de l\'activité (noms des champs Moodle : attempts, delay1, '
+    description: 'Crée une activité MASQUÉE (page, label, url, lesson, quiz, assign, videoqcm) dans une section d\'un cours bac à '
+      + 'sable. Vidéo + QCM (videoqcm) : champs youtubeurl, questions et livequestions (listes), allowtablet, grade, completionfinish. « settings » reçoit les champs du formulaire de l\'activité (noms des champs Moodle : attempts, delay1, '
       + 'duedate, assignsubmission_onlinetext_enabled, aichatenabled, efenotes_enabled, efenotes_competence...). '
       + 'Compétences : efenotes_competence (codes EFE N2 ou N3), efenotes_enabled = 1 si la note est reportée dans EFE '
       + '(« évaluée »), 0 sinon (« travaillée ») ; c\'est là que la Correction IA et le tuteur les lisent. '
@@ -271,7 +273,7 @@ function registerWriteTools(server, client, safe) {
     inputSchema: {
       courseid: z.number().int().positive(),
       section: z.number().int().min(0).max(100),
-      modname: z.enum(['page', 'label', 'url', 'lesson', 'quiz', 'assign']),
+      modname: z.enum(['page', 'label', 'url', 'lesson', 'quiz', 'assign', 'videoqcm']),
       name: z.string().describe('Nom affiché (peut être vide pour une étiquette).'),
       intro: z.string().default('').describe('Description HTML.'),
       intro_file: z.string().optional().describe('Fichier de la description (remplace « intro »).'),
@@ -345,20 +347,25 @@ function registerWriteTools(server, client, safe) {
     const split = splitAiQuestions(xml);
     const regular = split.regular ? await client.callJson('local_aibridge_import_questions',
       { courseid, category, parent, xml: split.regular, dryrun }) : null;
-    const ai = split.ai ? await client.callJson('local_aibridge_import_questions',
-      { courseid, category: `${category} — IA`, parent: category, xml: split.ai, dryrun }) : null;
-    return textResult({ regular, ai });
+    try {
+      const ai = split.ai ? await client.callJson('local_aibridge_import_questions',
+        { courseid, category: `${category} — IA`, parent: category, xml: split.ai, dryrun }) : null;
+      return textResult({ regular, ai });
+    } catch (error) {
+      throw regular?.categoryid ? new Error(`${error.message}\nLes autres questions sont déjà importées dans `
+        + `« ${category} » (questioncategory ${regular.categoryid}).`) : error;
+    }
   }));
 
   server.registerTool('moodle_set_quiz_layout', {
     title: 'Moodle : questions d\'un test',
-    description: 'Remplit un test VIDE créé par le pont : emplacements fixes repérés par idnumber (dans l\'ordre, avec '
-      + 'leurs points) et/ou tirages aléatoires dans une catégorie (categoryid renvoyé par moodle_import_questions). '
+    description: 'Remplit un test VIDE créé par le pont : emplacements fixes repérés par idnumber et categoryid (dans '
+      + 'l\'ordre, avec leurs points ; categoryid est obligatoire si le cours a plusieurs questions de même idnumber) et/ou tirages aléatoires dans une catégorie (categoryid renvoyé par moodle_import_questions). '
       + 'shufflequestions mélange l\'ordre des questions (test sommatif).',
     inputSchema: {
       cmid: z.number().int().positive(),
       slots: z.array(z.union([
-        z.object({ idnumber: z.string().min(1), maxmark: z.number().optional() }),
+        z.object({ idnumber: z.string().min(1), categoryid: z.number().int().positive().optional(), maxmark: z.number().optional() }),
         z.object({ random: z.object({ categoryid: z.number().int().positive() }), count: z.number().int().positive(),
           maxmark: z.number().optional() }),
       ])).min(1),
@@ -518,10 +525,11 @@ function registerWriteTools(server, client, safe) {
     title: 'Moodle : supprimer un brouillon du pont',
     description: 'Supprime un objet que le pont a créé et qui est encore MASQUÉ : activité (cm), section vide '
       + '(section : id de course_sections) ou cours entier (course : seulement s\'il ne contient que des brouillons '
-      + 'du pont). Tout objet publié ou créé à la main est refusé par Moodle. questioncategory (id de '
+      + 'du pont). Moodle refuse tout objet publié ou créé à la main, une activité où un élève a travaillé (remise, '
+      + 'tentative, note), même remasquée, et une banque qui contient des questions de l\'enseignant. questioncategory (id de '
       + 'question_categories, voir moodle_get_questions) : catégorie créée par le pont, avec ses sous-catégories et '
-      + 'leurs questions, pour réimporter au même nom ; refusé si une question vient d\'un autre compte ou sert encore '
-      + '(supprimer d\'abord le test). Pont 0.3.4 au moins.',
+      + 'leurs questions, pour réimporter au même nom ; refusé si une question vient d\'un autre compte ou sert encore, '
+      + 'tirage aléatoire compris (supprimer d\'abord le test). Pont 0.3.4 au moins.',
     inputSchema: {
       objecttype: z.enum(['cm', 'section', 'course', 'questioncategory']),
       objectid: z.number().int().positive(),

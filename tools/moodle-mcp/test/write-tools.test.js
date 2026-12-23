@@ -171,3 +171,16 @@ test('moodle_set_module_extras : agent, seuls les champs donnés partent', async
   assert.equal((await run({ agentmod: true })).isError, true);
   assert.equal(calls.length, 2);
 });
+
+test('moodle_create_module accepte une vidéo ; moodle_set_quiz_layout transmet la catégorie d\'une question', async () => {
+  const { client, calls } = await connect({ readonly: false });
+  const video = { youtubeurl: 'https://youtu.be/abcdefghijk', questions: [{ question: 'Q', time: 'end', choices: ['a', 'b', 'c', 'd'], correct: 0 }] };
+  const result = await client.callTool({ name: 'moodle_create_module',
+    arguments: { courseid: 80, section: 5, modname: 'videoqcm', name: 'Vidéo', settings: video } });
+  assert.ok(!result.isError, result.content[0].text);
+  assert.equal(calls[0].params.modname, 'videoqcm');
+  assert.deepEqual(JSON.parse(calls[0].params.settings), video);
+  await client.callTool({ name: 'moodle_set_quiz_layout',
+    arguments: { cmid: 12, slots: [{ idnumber: 'T1-Q1', categoryid: 40, maxmark: 2 }, { idnumber: 'T1-Q2' }] } });
+  assert.deepEqual(JSON.parse(calls[1].params.layout).slots, [{ idnumber: 'T1-Q1', categoryid: 40, maxmark: 2 }, { idnumber: 'T1-Q2' }]);
+});

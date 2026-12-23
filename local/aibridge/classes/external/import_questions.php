@@ -33,15 +33,14 @@ class import_questions extends base {
             'courseid' => $courseid, 'category' => $category, 'parent' => $parent, 'xml' => $xml, 'dryrun' => $dryrun,
         ));
         $courseid = (int)$params['courseid'];
-        $context = \context_course::instance($courseid);
-        self::validate_context($context);
-        $course = guard::require_course($courseid);
-        require_capability('moodle/course:manageactivities', $context);
-
         // Au journal : pas le XML (corrigés), seulement sa taille.
         $logparams = array('courseid' => $courseid, 'category' => $params['category'], 'parent' => $params['parent'],
             'xmlbytes' => strlen($params['xml']), 'dryrun' => $params['dryrun']);
-        return audit::run('import_questions', $logparams, $courseid, 0, function() use ($course, $params) {
+        return audit::run('import_questions', $logparams, $courseid, 0, function() use ($courseid, $params) {
+            $context = \context_course::instance($courseid);
+            self::validate_context($context);
+            $course = guard::require_course($courseid);
+            require_capability('moodle/course:manageactivities', $context);
             return array('json' => util::encode(question_writer::import($course, $params['category'],
                 $params['parent'], $params['xml'], (bool)$params['dryrun'])));
         });

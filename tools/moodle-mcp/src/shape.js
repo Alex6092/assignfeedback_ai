@@ -2,6 +2,8 @@
 // tronqués par défaut, pour rester sous la limite de taille d'une réponse
 // d'outil MCP. Le contenu intégral passe par html: "full" ou par le snapshot.
 
+import path from 'node:path';
+
 /**
  * Copie de `value` où chaque chaîne plus longue que `max` est tronquée.
  *
@@ -34,6 +36,32 @@ export function textResult(data) {
 /** Réponse d'erreur d'un outil MCP (l'agent voit le message). */
 export function errorResult(error) {
   return { isError: true, content: [{ type: 'text', text: error?.message ?? String(error) }] };
+}
+
+/**
+ * Nom d'un fichier de Moodle ramené à un nom de fichier local : ni dossier, ni
+ * caractère interdit sous Windows ou qui changerait le sens d'un src HTML.
+ *
+ * @param {string} name
+ */
+export function localName(name) {
+  // eslint-disable-next-line no-control-regex
+  return String(name ?? '').replace(/[\\/:*?"<>|#%&'\x00-\x1f]/g, '_').replace(/[. ]+$/, '') || 'sans-nom';
+}
+
+/**
+ * Chemin d'un fichier à écrire sous `root` ; refuse tout chemin qui en sortirait.
+ *
+ * @param {string} root
+ * @param {string} relative
+ */
+export function insideRoot(root, relative) {
+  const base = path.resolve(root);
+  const target = path.resolve(base, relative);
+  if (!target.startsWith(base.endsWith(path.sep) ? base : base + path.sep)) {
+    throw new Error(`Chemin refusé, hors du dossier choisi : ${relative}`);
+  }
+  return target;
 }
 
 /**

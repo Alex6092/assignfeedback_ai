@@ -32,21 +32,20 @@ class set_module_extras extends base {
     }
 
     public static function execute(int $cmid, string $extras, bool $dryrun = false): array {
-        global $DB;
         $params = self::validate_parameters(self::execute_parameters(),
             array('cmid' => $cmid, 'extras' => $extras, 'dryrun' => $dryrun));
         $cmid = (int)$params['cmid'];
-        $courseid = (int)$DB->get_field('course_modules', 'course', array('id' => $cmid), MUST_EXIST);
-        $context = \context_course::instance($courseid);
-        self::validate_context($context);
-        require_capability('moodle/course:manageactivities', $context);
-
+        $courseid = self::course_of($cmid);
         $decoded = json_decode($params['extras'], true);
-        if (!is_array($decoded)) {
-            throw new \moodle_exception('error_extras', 'local_aibridge');
-        }
         $logparams = array('cmid' => $cmid, 'extras' => $decoded, 'dryrun' => $params['dryrun']);
-        return audit::run('set_module_extras', $logparams, $courseid, $cmid, function() use ($cmid, $decoded, $params) {
+        return audit::run('set_module_extras', $logparams, $courseid, $cmid, function() use ($courseid, $cmid, $decoded, $params) {
+            self::require_cm($cmid);
+            $context = \context_course::instance($courseid);
+            self::validate_context($context);
+            require_capability('moodle/course:manageactivities', $context);
+            if (!is_array($decoded)) {
+                throw new \moodle_exception('error_extras', 'local_aibridge');
+            }
             return array('json' => util::encode(extras_writer::apply($cmid, $decoded, (bool)$params['dryrun'])));
         });
     }

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { slugify, truncateStrings } from '../src/shape.js';
+import { insideRoot, localName, slugify, truncateStrings } from '../src/shape.js';
 import { snapshotCourse } from '../src/snapshot.js';
 
 /** Faux client : réponses en dur par fonction, appels mémorisés. */
@@ -55,6 +55,37 @@ test('slugify : sans accents ni caractères spéciaux', () => {
   assert.equal(slugify('M2 — Leçon « Nmap » !'), 'm2-lecon-nmap');
   assert.equal(slugify(''), 'sans-nom');
   assert.equal(slugify('a'.repeat(80), 10), 'aaaaaaaaaa');
+});
+
+test('localName et insideRoot : rien ne s\'écrit hors du dossier choisi', () => {
+  assert.equal(localName('../..\\C:evil?.cmd'), '.._.._C_evil_.cmd');
+  assert.equal(localName('schéma 2.png'), 'schéma 2.png');
+  const root = path.join(os.tmpdir(), 'racine');
+  assert.equal(insideRoot(root, path.join('a', 'b.json')), path.join(root, 'a', 'b.json'));
+  for (const bad of ['../x', '../racine2/x', '.', path.resolve(root, '..', 'x')]) {
+    assert.throws(() => insideRoot(root, bad), /hors du dossier choisi/, bad);
+  }
+});
+
+test('snapshot : un type d\'activité ou une position venus du serveur ne changent pas de dossier', async () => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'moodle-mcp-'));
+  try {
+    const client = fakeClient({
+      local_aibridge_get_site_info: SITE,
+      local_aibridge_get_course: { course: COURSE.course, sections: [{ number: 1, name: 'M1', cms: [
+        { cmid: 10, modname: '../../../../dehors/page', name: 'A', visible: 1 }, { cmid: 11, modname: 'lesson', name: 'B', visible: 1 }] }] },
+      local_aibridge_get_module: ({ cmid }) => (cmid === 10 ? { modname: 'page', instance: { content: '<p>a</p>' } }
+        : { modname: 'lesson', content: { pages: [{ position: '../../../../../dehors', title: 'x', contents: '<p>b</p>' }] } }),
+      local_aibridge_get_questions: { questions: [], banks: [] },
+      local_aibridge_get_efe_competences: {},
+    });
+    const result = await snapshotCourse(client, 9, path.join(dir, 'choisi'));
+    assert.deepEqual(await readdir(dir), ['choisi']);
+    assert.deepEqual(await readdir(path.join(dir, 'choisi')), ['kali-2026']);
+    assert.match(result.warnings.join(), /hors du dossier choisi/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test('truncateStrings : seules les chaînes longues sont coupées', () => {

@@ -263,7 +263,9 @@ test('deployModule : ordre des appels, tirages, questions fixes, surveillance et
   assert.deepEqual(layouts[0].slots, [{ random: { categoryid: 101 }, count: 2, maxmark: 1 },
     { random: { categoryid: 102 }, count: 1, maxmark: 1 }]);
   assert.equal(layouts[0].shufflequestions, false);
-  assert.deepEqual(layouts[1].slots, [{ idnumber: 'IA-T5-Q1', maxmark: 8 }, { idnumber: 'IA-T5-Q2', maxmark: 12 }]);
+  // La catégorie que l'import vient de remplir : un ancien import peut avoir les mêmes idnumber.
+  assert.deepEqual(layouts[1].slots, [{ idnumber: 'IA-T5-Q1', categoryid: 103, maxmark: 8 },
+    { idnumber: 'IA-T5-Q2', categoryid: 103, maxmark: 12 }]);
   assert.equal(layouts[1].shufflequestions, true);
 
   const aiImport = moodle.calls.filter((c) => c.fn.endsWith('import_questions'))[1];
@@ -281,6 +283,32 @@ test('deployModule : ordre des appels, tirages, questions fixes, surveillance et
   assert.equal(tp.duedate, '2026-11-09T12:00');
 
   assert.deepEqual(report.differences, []);
+});
+
+test('deployModule : une erreur en route dit ce qui est déjà créé ; en simulation, seulement l\'erreur', async () => {
+  const manifest = await moduleOnDisk();
+  const failing = (moodle) => ({ async callJson(fn, params = {}) {
+    if (fn === 'local_aibridge_import_questions' && params.category === 'M5 - Test sommatif') {
+      throw new Error('La catégorie « M5 - Test sommatif » contient déjà des questions');
+    }
+    return moodle.callJson(fn, params);
+  } });
+  await assert.rejects(deployModule(failing(fakeMoodle()), manifest), (error) => {
+    assert.match(error.message, /^La catégorie « M5 - Test sommatif » contient déjà des questions\n/);
+    assert.match(error.message, /Activités créées : lecon \(cm 3001\), entrainement \(cm 3002\), tp1 \(cm 3003\)\./);
+    assert.match(error.message, /questioncategory 101\), .*questioncategory 102\)/);
+    assert.match(error.message, /Étapes faites : section 5 ; lecon : création \(lesson\)/);
+    assert.equal(error.report.activities.length, 4);
+    return true;
+  });
+  await assert.rejects(deployModule(failing(fakeMoodle()), manifest, { dryRun: true }), { message: /questions$/ });
+});
+
+test('deployModule : la simulation contrôle la sous-catégorie IA là où elle sera créée', async () => {
+  const moodle = fakeMoodle();
+  await deployModule(moodle, await moduleOnDisk(), { dryRun: true });
+  const ai = moodle.calls.find((c) => c.fn.endsWith('import_questions') && c.params.category.endsWith('— IA'));
+  assert.equal(ai.params.parent, 'M5 - Entraînement');
 });
 
 test('relativeImageSources : src relatifs seulement, hors commentaires', () => {

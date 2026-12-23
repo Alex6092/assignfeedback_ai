@@ -22,7 +22,7 @@ class question_writer {
      * @param string    $name    catégorie de destination (créée si besoin, doit être vide)
      * @param string    $parent  catégorie parente (créée si besoin) ; vide : directement sous « top »
      * @param string    $xml     questions au format Moodle XML
-     * @param bool      $dryrun  lire le fichier sans rien écrire
+     * @param bool      $dryrun  lire le fichier et contrôler la catégorie sans rien écrire
      * @return array
      */
     public static function import(\stdClass $course, string $name, string $parent, string $xml, bool $dryrun): array {
@@ -40,7 +40,12 @@ class question_writer {
         if (!$parsed) {
             throw new \moodle_exception('error_noquestions', 'local_aibridge');
         }
+        self::check_ai_server($xml);
         if ($dryrun) {
+            $category = self::find($course, $name, $parent);
+            if ($category) {
+                self::require_empty($category);
+            }
             return array('dryrun' => true, 'category' => $name, 'parent' => $parent, 'questions' => $parsed);
         }
 
@@ -54,9 +59,7 @@ class question_writer {
         $top = question_get_top_category((int)$context->id, true);
         $parentcat = $parent === '' ? $top : self::category((int)$context->id, (int)$top->id, $parent, (int)$course->id);
         $category = self::category((int)$context->id, (int)$parentcat->id, $name, (int)$course->id);
-        if ($DB->record_exists('question_bank_entries', array('questioncategoryid' => $category->id))) {
-            throw new \moodle_exception('error_categorynotempty', 'local_aibridge', '', $name);
-        }
+        self::require_empty($category);
 
         $file = make_request_directory() . '/import.xml';
         file_put_contents($file, $xml);
@@ -105,6 +108,45 @@ class question_writer {
             'expected'   => count($parsed),
             'questions'  => $questions,
         );
+    }
+
+    /** L'import ne complète pas une catégorie : elle doit être vide. */
+    private static function require_empty(\stdClass $category): void {
+        global $DB;
+        if ($DB->record_exists('question_bank_entries', array('questioncategoryid' => $category->id))) {
+            throw new \moodle_exception('error_categorynotempty', 'local_aibridge', '', $category->name);
+        }
+    }
+
+    /**
+     * Le serveur d'IA d'une question se règle dans Moodle : c'est lui qui recevrait
+     * les réponses des élèves. Un export dont l'adresse est vide est accepté.
+     */
+    private static function check_ai_server(string $xml): void {
+        if (preg_match('~<apiurl\b(?![^>]*/>)[^>]*>(?!\s*</apiurl\s*>)~i', $xml)
+                || preg_match('~<apiurl_override\b(?![^>]*/>)[^>]*>(?!\s*0?\s*</apiurl_override\s*>)~i', $xml)) {
+            throw new \moodle_exception('error_importapiurl', 'local_aibridge');
+        }
+    }
+
+    /**
+     * Catégorie où irait l'import, si elle existe déjà (simulation : rien n'est créé).
+     *
+     * @return \stdClass|null
+     */
+    private static function find(\stdClass $course, string $name, string $parent): ?\stdClass {
+        global $DB;
+        $bank = \core_question\local\bank\question_bank_helper::get_default_open_instance_system_type($course);
+        if (!$bank) {
+            return null;
+        }
+        $contextid = (int)\context_module::instance((int)$bank->id)->id;
+        $category = $DB->get_record('question_categories', array('contextid' => $contextid, 'parent' => 0));
+        foreach (array_filter(array($parent, $name), 'strlen') as $wanted) {
+            $category = $category ? $DB->get_record('question_categories',
+                array('contextid' => $contextid, 'parent' => $category->id, 'name' => $wanted)) : false;
+        }
+        return $category ?: null;
     }
 
     /**

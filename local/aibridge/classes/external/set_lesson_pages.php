@@ -27,26 +27,26 @@ class set_lesson_pages extends base {
     }
 
     public static function execute(int $cmid, string $pages, bool $dryrun = false, string $files = ''): array {
-        global $DB;
         $params = self::validate_parameters(self::execute_parameters(),
             array('cmid' => $cmid, 'pages' => $pages, 'dryrun' => $dryrun, 'files' => $files));
         $cmid = (int)$params['cmid'];
-        $courseid = (int)$DB->get_field('course_modules', 'course', array('id' => $cmid), MUST_EXIST);
-        self::validate_context(\context_course::instance($courseid));
-        require_capability('moodle/course:manageactivities', \context_module::instance($cmid));
-
+        $courseid = self::course_of($cmid);
         $decoded = json_decode($params['pages'], true);
-        if (!is_array($decoded)) {
-            throw new \moodle_exception('error_lessonpages', 'local_aibridge');
-        }
         $images = trim($params['files']) === '' ? array() : json_decode($params['files'], true);
-        if (!is_array($images)) {
-            throw new \moodle_exception('error_lessonimages', 'local_aibridge');
-        }
         // Au journal : le nombre d'images, jamais leur contenu.
-        $logparams = array('cmid' => $cmid, 'pages' => count($decoded), 'images' => count($images),
-            'dryrun' => $params['dryrun']);
-        return audit::run('set_lesson_pages', $logparams, $courseid, $cmid, function() use ($cmid, $decoded, $images, $params) {
+        $logparams = array('cmid' => $cmid, 'pages' => is_array($decoded) ? count($decoded) : null,
+            'images' => is_array($images) ? count($images) : null, 'dryrun' => $params['dryrun']);
+        return audit::run('set_lesson_pages', $logparams, $courseid, $cmid,
+                function() use ($courseid, $cmid, $decoded, $images, $params) {
+            self::require_cm($cmid);
+            self::validate_context(\context_course::instance($courseid));
+            require_capability('moodle/course:manageactivities', \context_module::instance($cmid));
+            if (!is_array($decoded)) {
+                throw new \moodle_exception('error_lessonpages', 'local_aibridge');
+            }
+            if (!is_array($images)) {
+                throw new \moodle_exception('error_lessonimages', 'local_aibridge');
+            }
             return array('json' => util::encode(lesson_writer::set_pages($cmid, $decoded, (bool)$params['dryrun'], $images)));
         });
     }

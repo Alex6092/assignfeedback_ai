@@ -25,8 +25,8 @@ class get_course extends base {
     public static function execute(int $courseid): array {
         $params = self::validate_parameters(self::execute_parameters(), array('courseid' => $courseid));
         $courseid = (int)$params['courseid'];
-        self::require_course_read($courseid);
         return audit::run('get_course', $params, $courseid, 0, function() use ($courseid) {
+            self::require_course_read($courseid);
             return array('json' => util::encode(course_reader::read($courseid)));
         });
     }

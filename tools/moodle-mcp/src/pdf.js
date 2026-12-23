@@ -13,7 +13,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { slugify } from './shape.js';
+import { insideRoot, localName, slugify } from './shape.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** Règles d'impression du plugin, lues dans le dépôt (le thème les contient si le plugin est installé). */
@@ -48,11 +48,44 @@ export async function findBrowser(env = process.env) {
 }
 
 /**
+ * Attend un PDF complet (marque de fin « %%EOF »). Edge peut rendre la main tout de
+ * suite et laisser un autre processus écrire le fichier une ou deux secondes plus tard.
+ *
+ * @param {string} pdfFile
+ * @param {number} deadline horodatage limite, en millisecondes
+ */
+export async function waitForPdf(pdfFile, deadline) {
+  for (;;) {
+    const data = await fs.readFile(pdfFile).catch(() => Buffer.alloc(0));
+    if (data.subarray(-32).includes('%%EOF')) {
+      return;
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`${pdfFile} : PDF absent ou incomplet.`);
+    }
+    await new Promise((resolve) => { setTimeout(resolve, 200); });
+  }
+}
+
+/** Profils laissés par une impression précédente : Edge les garde ouverts un moment après avoir écrit le PDF. */
+async function removeOldProfiles() {
+  const names = (await fs.readdir(os.tmpdir()).catch(() => [])).filter((name) => /^moodle-pdf-\w{6}$/.test(name));
+  for (const dir of names.map((name) => path.join(os.tmpdir(), name))) {
+    const stat = await fs.stat(dir).catch(() => null);
+    if (stat && Date.now() - stat.mtimeMs > 600000) {
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    }
+  }
+}
+
+/**
  * Imprime un fichier HTML local en PDF avec le navigateur, sans fenêtre et
  * avec un profil temporaire (sinon Edge s'accroche à la session ouverte de
  * l'utilisateur au lieu d'imprimer).
  */
 export async function printToPdf(browser, htmlFile, pdfFile, { timeoutMs = 120000 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  await fs.rm(pdfFile, { force: true });
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'moodle-pdf-'));
   const args = [
     '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
@@ -63,10 +96,7 @@ export async function printToPdf(browser, htmlFile, pdfFile, { timeoutMs = 12000
     await new Promise((resolve, reject) => {
       execFile(browser, args, { timeout: timeoutMs, windowsHide: true }, (error) => (error ? reject(error) : resolve()));
     });
-    const stat = await fs.stat(pdfFile);
-    if (!stat.size) {
-      throw new Error(`${pdfFile} : PDF vide.`);
-    }
+    await waitForPdf(pdfFile, deadline);
   } finally {
     await fs.rm(profile, { recursive: true, force: true }).catch(() => {});
   }
@@ -94,12 +124,17 @@ export async function themeCssFromLoginPage(wwwroot, fetchImpl = globalThis.fetc
   }
 }
 
-/** Page HTML autonome, au balisage de local_lessonexport (même rendu que dans Moodle). */
+/**
+ * Page HTML autonome, au balisage de local_lessonexport (même rendu que dans Moodle).
+ * Ouverte depuis le disque, elle ne doit ni exécuter de script, ni inclure un autre
+ * fichier du poste : une leçon n'a besoin que de texte, d'images et de cadres web.
+ */
 export function lessonDocument({ title, css, sections }) {
   return `<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="script-src 'none'; object-src 'none'; frame-src https:; base-uri 'none'; form-action 'none'">
 <title>${escapeHtml(title)}</title>
 ${css.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`).join('\n')}
 <style>
@@ -110,7 +145,7 @@ ${css.map((href) => `<link rel="stylesheet" href="${escapeHtml(href)}">`).join('
 </head>
 <body class="local-lessonexport">
 <div id="page"><div id="region-main">
-${sections.join('\n')}
+${sections.join('\n').replace(/<meta\b[^>]*>/gi, '')}
 </div></div>
 </body>
 </html>
@@ -135,7 +170,7 @@ ${body}
 /**
  * Exporte les leçons d'un cours.
  *
- * @param {{callJson: Function, download: Function}} client
+ * @param {{callJson: Function}} client
  * @param {number} courseid
  * @param {string} outdir dossier de destination (un sous-dossier au nom abrégé du cours y est créé)
  * @param {{browser?: string, fetchImpl?: typeof fetch, print?: Function, log?: Function, includeHidden?: boolean}} [options]
@@ -184,6 +219,7 @@ export async function exportLessonsPdf(client, courseid, outdir, options = {}) {
   }
 
   const browser = options.browser ?? await findBrowser();
+  await removeOldProfiles();
   const sections = [];
   const files = [];
   for (const [index, { cm, section }] of lessons.entries()) {
@@ -195,19 +231,16 @@ export async function exportLessonsPdf(client, courseid, outdir, options = {}) {
       }
       let html = page.contents ?? '';
       for (const file of page.files ?? []) {
-        if (!module.contextid) {
-          warnings.push(`${cm.name} : image « ${file.filename} » non récupérée (local_aibridge 0.3.1 requis).`);
-          continue;
-        }
-        const local = `${cm.cmid}-${page.id}-${file.filename}`;
+        const local = `${Number(cm.cmid)}-${Number(page.id)}-${localName(file.filename)}`;
         try {
-          const data = await client.download(`/${module.contextid}/mod_lesson/page_contents/${page.id}${file.filepath}${file.filename}`);
-          await fs.writeFile(path.join(root, 'images', local), data);
+          const image = await client.callJson('local_aibridge_get_lesson_file',
+            { cmid: cm.cmid, pageid: page.id, filename: file.filename, filepath: file.filepath });
+          await fs.writeFile(insideRoot(path.join(root, 'images'), local), Buffer.from(image.content, 'base64'));
           const encoded = file.filepath.split('/').map(encodeURIComponent).join('/') + encodeURIComponent(file.filename);
           html = html.split(`@@PLUGINFILE@@${encoded}`).join(`images/${local}`)
             .split(`@@PLUGINFILE@@${file.filepath}${file.filename}`).join(`images/${local}`);
         } catch (error) {
-          warnings.push(`${cm.name} : image « ${file.filename} » : ${error.message}`);
+          warnings.push(`${cm.name} : image « ${file.filename} » non récupérée (pont 0.6.2 au moins) : ${error.message}`);
         }
       }
       pages.push({ title: page.title, html, question: page.type !== 'content' });

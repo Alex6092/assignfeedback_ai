@@ -39,21 +39,20 @@ class create_module extends base {
             'intro' => $intro, 'settings' => $settings, 'dryrun' => $dryrun, 'beforecmid' => $beforecmid,
         ));
         $courseid = (int)$params['courseid'];
-        $context = \context_course::instance($courseid);
-        self::validate_context($context);
-        $course = guard::require_course($courseid);
-        require_capability('moodle/course:manageactivities', $context);
-
-        // Un objet JSON (liste de champs nommés), pas une liste.
         $decoded = json_decode(trim($params['settings']) === '' ? '{}' : $params['settings'], true);
-        if (!is_array($decoded) || ($decoded && array_keys($decoded) === range(0, count($decoded) - 1))) {
-            throw new \moodle_exception('error_settings', 'local_aibridge');
-        }
 
-        // Au journal, les réglages décodés : le masquage des secrets porte sur les noms de champs.
+        // Au journal, les réglages décodés (null si illisibles) : le masquage des secrets porte sur les noms de champs.
         $logparams = $params;
         $logparams['settings'] = $decoded;
-        return audit::run('create_module', $logparams, $courseid, 0, function() use ($course, $params, $decoded) {
+        return audit::run('create_module', $logparams, $courseid, 0, function() use ($courseid, $params, $decoded) {
+            $context = \context_course::instance($courseid);
+            self::validate_context($context);
+            $course = guard::require_course($courseid);
+            require_capability('moodle/course:manageactivities', $context);
+            // Un objet JSON (liste de champs nommés), pas une liste.
+            if (!is_array($decoded) || ($decoded && array_keys($decoded) === range(0, count($decoded) - 1))) {
+                throw new \moodle_exception('error_settings', 'local_aibridge');
+            }
             return array('json' => util::encode(module_writer::create($course, (int)$params['section'],
                 $params['modname'], $params['name'], $params['intro'], $decoded, (bool)$params['dryrun'],
                 (int)$params['beforecmid'])));

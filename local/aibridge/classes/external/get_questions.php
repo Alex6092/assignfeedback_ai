@@ -36,8 +36,8 @@ class get_questions extends base {
             'courseid' => $courseid, 'categoryids' => $categoryids, 'questionids' => $questionids,
             'includebanks' => $includebanks, 'includexml' => $includexml));
         $courseid = (int)$params['courseid'];
-        self::require_course_read($courseid);
         return audit::run('get_questions', $params, $courseid, 0, function() use ($params, $courseid) {
+            self::require_course_read($courseid);
             $questions = question_reader::questions($courseid, $params['categoryids'], $params['questionids']);
             $out = array('questions' => $questions);
             if ($params['includebanks']) {

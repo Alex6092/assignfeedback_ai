@@ -50,14 +50,14 @@ class delete_draft extends base {
             $coursecontext = $context ? $context->get_course_context(false) : false;
             $courseid = $coursecontext ? (int)$coursecontext->instanceid : 0;
         }
-        if ($courseid > 0 && $DB->record_exists('course', array('id' => $courseid))) {
-            self::validate_context(\context_course::instance($courseid));
-        } else {
-            self::validate_context(\context_system::instance());
-        }
-
         return audit::run('delete_draft', $params, $courseid, $type === created::CM ? $id : 0,
-            function() use ($type, $id, $params) {
+            function() use ($type, $id, $courseid, $params) {
+                global $DB;
+                if ($courseid > 0 && $DB->record_exists('course', array('id' => $courseid))) {
+                    self::validate_context(\context_course::instance($courseid));
+                } else {
+                    self::validate_context(\context_system::instance());
+                }
                 return array('json' => util::encode(draft_writer::delete($type, $id, (bool)$params['dryrun'])));
             });
     }

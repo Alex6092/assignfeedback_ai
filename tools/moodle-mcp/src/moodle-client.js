@@ -97,6 +97,8 @@ export class MoodleClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
         body,
+        // Une redirection 307 ou 308 renverrait le corps, donc le jeton, à une autre adresse.
+        redirect: 'manual',
         signal: AbortSignal.timeout(this.timeoutMs),
       });
     } catch (error) {
@@ -104,6 +106,10 @@ export class MoodleClient {
       throw new MoodleError(`Moodle injoignable (${this.url}) : ${reason}`);
     }
 
+    if (response.status >= 300 && response.status < 400) {
+      throw new MoodleError(`Moodle redirige vers ${response.headers?.get('location') ?? 'une autre adresse'} : `
+        + 'mettre l\'adresse finale du site dans MOODLE_URL.', { status: response.status });
+    }
     const text = await response.text();
     if (!response.ok) {
       throw new MoodleError(`Moodle a répondu HTTP ${response.status} à ${wsfunction}.`, { status: response.status });
@@ -121,32 +127,6 @@ export class MoodleClient {
       throw new MoodleError(`${wsfunction} : ${message}`, data);
     }
     return data;
-  }
-
-  /**
-   * Télécharge un fichier d'une zone de fichiers (images d'une page de leçon...)
-   * par webservice/pluginfile.php. Le jeton part dans le corps POST.
-   *
-   * @param {string} filepath chemin après pluginfile.php : /contextid/composant/zone/itemid/fichier
-   * @returns {Promise<Buffer>}
-   */
-  async download(filepath) {
-    const encoded = filepath.split('/').map((part) => encodeURIComponent(part)).join('/');
-    let response;
-    try {
-      response = await this.fetchImpl(`${this.url}/webservice/pluginfile.php${encoded}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ token: this.token }),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (error) {
-      throw new MoodleError(`Fichier injoignable (${filepath}) : ${error?.message}`);
-    }
-    if (!response.ok) {
-      throw new MoodleError(`Fichier ${filepath} : HTTP ${response.status}.`, { status: response.status });
-    }
-    return Buffer.from(await response.arrayBuffer());
   }
 
   /**

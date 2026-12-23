@@ -5,10 +5,11 @@ dans le détail, réglages de nos plugins compris, et y **crée des brouillons**
 L'agent y accède par le serveur MCP local [`tools/moodle-mcp`](../../tools/moodle-mcp/README.md).
 
 L'écriture est désactivée par défaut. Une fois activée, elle reste limitée aux catégories bac à
-sable, tout y est créé **masqué**, et le pont ne supprime que ses propres brouillons encore masqués.
+sable, tout y est créé **masqué**, et le pont ne modifie ou ne supprime que ses propres brouillons,
+encore masqués et où aucun élève n'a travaillé.
 
 Le pont ne renvoie **aucune donnée nominative d'élève** et **aucun secret** : les clés d'API et les
-mots de passe sont masqués. Chaque appel est inscrit au journal.
+mots de passe sont masqués. Chaque appel est inscrit au journal, refus compris.
 
 ---
 
@@ -37,9 +38,30 @@ Les menus cités sont ceux de Moodle 5.2 en français.
 - Authentification : comptes manuels, avec un mot de passe fort. Ce mot de passe ne sert jamais à
   l'agent : il utilise le jeton.
 
-Inscrire ce compte comme **enseignant non éditeur** dans chaque cours à lire (par exemple les
-parcours Kali et IA). La capacité `local/aibridge:read` est donnée par défaut aux rôles
-enseignant, enseignant éditeur et gestionnaire.
+Lui donner ensuite, dans chaque cours à lire (par exemple les parcours Kali et IA), un **rôle réduit à
+la lecture**. Le rôle « enseignant non éditeur » fonctionne aussi, mais il donne accès aux copies et aux
+notes, dont le pont n'a pas besoin.
+
+1. *Administration du site → Utilisateurs → Permissions → Définition des rôles* → **Ajouter un rôle**,
+   archétype **Aucun**, puis **Continuer**.
+2. Nom abrégé `pontlecture`, nom complet « Pont IA (lecture) », types de contexte : **Catégorie** et
+   **Cours**.
+3. Autoriser ces cinq capacités, et rien d'autre :
+
+   | Capacité | Pourquoi |
+   |---|---|
+   | `local/aibridge:read` | lire un cours par le pont |
+   | `moodle/course:view` | entrer dans le cours sans y être inscrit |
+   | `moodle/course:viewhiddencourses` | lire un cours encore masqué |
+   | `moodle/course:viewhiddensections` | lire les sections masquées |
+   | `moodle/course:viewhiddenactivities` | lire les activités masquées |
+
+4. Attribuer ce rôle au compte dans chaque cours à lire : page *Participants*, menu déroulant du haut →
+   **Autres utilisateurs** → **Attribuer des rôles** (sans l'inscrire au cours). Ou dans une catégorie
+   entière : *Permissions → Attribuer les rôles*.
+
+La capacité `local/aibridge:read` est aussi donnée par défaut aux rôles enseignant, enseignant éditeur
+et gestionnaire.
 
 ### 4. Donner la capacité `webservice/rest:use` (rôle système)
 
@@ -79,6 +101,9 @@ Ce rôle ne donne accès à aucun cours : il autorise seulement le protocole RES
 
 Copier le jeton **immédiatement** : Moodle ne l'affiche plus en entier ensuite. Ne jamais l'écrire
 dans un fichier du dépôt.
+
+Le service ne donne accès qu'aux fonctions du pont : ni fonction du cœur de Moodle, ni téléchargement
+direct de fichiers. En cas de doute sur un jeton, le supprimer sur cette même page.
 
 ### 7. Vérifier
 
@@ -124,7 +149,7 @@ catégorie.
 | Conservation du journal | 90 jours par défaut ; 0 = illimitée. |
 
 Le **journal** est dans *Plugins locaux → Journal du pont IA* : compte, fonction, cours, durée,
-résultat et message d'erreur de chaque appel.
+résultat et message d'erreur de chaque appel, y compris ceux que les droits ou le bac à sable refusent.
 
 ## Fonctions
 
@@ -134,21 +159,36 @@ résultat et message d'erreur de chaque appel.
 | `local_aibridge_list_courses` | Cours lisibles par le compte. |
 | `local_aibridge_get_course` | Réglages, heures de cours, groupes (effectifs), blocs, plan avec extensions. |
 | `local_aibridge_get_module` | Détail complet d'une activité et de ses extensions (Correction IA et sa vérification VM, tuteur, EFE, surveillée…). |
+| `local_aibridge_get_lesson_file` | Une image d'une page de leçon (0.6.2), parmi celles que `get_module` liste, 10 Mo au plus. Sert à l'export PDF. |
 | `local_aibridge_get_questions` | Banques, catégories, questions, export Moodle XML. |
 | `local_aibridge_get_efe_competences` | Référentiel EFE (N1, N2, N3). |
 | `local_aibridge_create_course` | Écriture : cours masqué dans une catégorie bac à sable (format Thématique, achèvement activé). |
-| `local_aibridge_upsert_section` | Écriture : section créée si elle manque (masquée), nom et résumé. |
-| `local_aibridge_create_module` | Écriture : activité masquée (page, étiquette, URL, leçon, test, devoir, vidéo + QCM `videoqcm`) par `create_module()` du cœur, avec les champs de son formulaire ; Tuteur IA et EFE par leurs propres champs, Correction IA écrite après coup. |
+| `local_aibridge_upsert_section` | Écriture : section créée si elle manque (masquée), nom et résumé. Une section vierge (ni nom, ni résumé, ni activité) est prise en charge de la même façon. Une section que les élèves voient, ou créée à la main, n'est jamais modifiée : seules les valeurs qu'elle a déjà sont acceptées (0.6.2). |
+| `local_aibridge_create_module` | Écriture : activité masquée (page, étiquette, URL, leçon, test, devoir, vidéo + QCM `videoqcm`) par `create_module()` du cœur, avec les champs de son formulaire ; Tuteur IA et EFE par leurs propres champs, Correction IA écrite après coup. Une section qui manque est créée masquée. Les mots de passe, les clés et l'adresse d'un autre serveur d'IA (`apiurl`) sont ignorés, avec un avertissement : ils se règlent dans Moodle. |
 | `local_aibridge_set_lesson_pages` | Écriture : remplace les pages d'une leçon du pont (boutons Suivant / Précédent / Terminer), avec les images qu'elles citent en relatif (`files`, voir ci-dessous). |
-| `local_aibridge_import_questions` | Écriture : Moodle XML dans une catégorie de la banque du cours (banque « système » créée masquée si besoin ; catégorie refusée si elle contient déjà des questions). |
-| `local_aibridge_set_quiz_layout` | Écriture : remplit un test vide du pont (questions fixes par idnumber, tirages aléatoires par catégorie, mélange). |
+| `local_aibridge_import_questions` | Écriture : Moodle XML dans une catégorie de la banque du cours (banque « système » créée masquée si besoin ; catégorie refusée si elle contient déjà des questions, simulation comprise ; question qui désigne son propre serveur d'IA refusée). |
+| `local_aibridge_set_quiz_layout` | Écriture : remplit un test vide du pont (questions fixes par `idnumber` et `categoryid`, tirages aléatoires par catégorie, mélange). `categoryid` est obligatoire quand plusieurs catégories du cours ont une question de même `idnumber` (0.6.2). |
 | `local_aibridge_set_module_extras` | Écriture : activité surveillée (code de séance, mode examen, date prévue), activités à achever d'abord (`requires` : conditions d'accès « achèvement », ajoutées aux conditions existantes), durée minimale, Avancement (date de rendu ; jamais recopiée dans la fermeture d'un test), vérification VM d'un devoir (`vm`, 0.5.0 : champs absents gardés), grille d'évaluation (`rubric`) et agent de correction (`agent`) d'un devoir (0.6.0). |
-| `local_aibridge_delete_draft` | Écriture : supprime une activité, une section vide ou un cours créés par le pont et encore masqués ; ou (0.3.4) une catégorie de questions créée par le pont (`questioncategory`), avec ses sous-catégories et leurs questions, si toutes viennent du compte du pont et ne servent plus (supprimer d’abord le test), pour réimporter au même nom. |
+| `local_aibridge_delete_draft` | Écriture : supprime une activité, une section vide ou un cours créés par le pont et encore masqués ; ou (0.3.4) une catégorie de questions créée par le pont (`questioncategory`), avec ses sous-catégories et leurs questions, si toutes viennent du compte du pont et ne servent plus, tirages aléatoires compris (supprimer d’abord le test), pour réimporter au même nom ; la dernière catégorie d'une banque est vidée, pas supprimée. |
 
 Chaque fonction d'écriture accepte `dryrun` : Moodle vérifie les droits, le bac à sable et les
 réglages, puis renvoie ce qu'il aurait fait, sans rien écrire. Garde-fous, vérifiés côté serveur :
 écriture activée, catégorie bac à sable, capacité `local/aibridge:write` sur la catégorie,
 `visible = 0` imposé à la création et vérifié après, EFE refusé sans compétence ou en code N1.
+
+### Ce qui n'est plus un brouillon (0.6.2)
+
+Masquer une activité après une séance n'en refait pas un brouillon. Le pont refuse de modifier ou de
+supprimer, simulation comprise :
+
+- une activité où quelqu'un d'autre que le compte du pont a une **remise**, une **tentative** ou une
+  **note**, ou une leçon qu'un élève a parcourue. La prévisualisation d'un test et la relecture d'une
+  leçon par l'enseignant ne comptent pas. Pour `videoqcm`, seules les notes du carnet sont vérifiées ;
+- une **banque de questions** ou un **test** où sont rangées des questions créées ou modifiées par un
+  autre compte, ou dont les questions servent ailleurs ;
+- un **cours** qui contient l'un ou l'autre.
+
+La suppression se fait alors dans Moodle, par l'enseignant.
 
 ### Vérification VM de la Correction IA (0.5.0)
 
@@ -244,4 +284,7 @@ Le journal ne garde que le nombre d'images, jamais leur contenu.
 | `local/aibridge:write` manquant | Rôle Gestionnaire non attribué au compte dans la catégorie bac à sable. |
 | `Unexpected keys (files)` sur les pages d'une leçon | Pont antérieur à 0.3.3 sur le site : le mettre à jour pour envoyer les images. |
 | `Image … trop lourde` / `illisible` | Réduire ou compresser l'image (une capture passe souvent mieux en JPG) ; vérifier que l'extension correspond au format. |
+| `Des élèves ont déjà travaillé dans cette activité` | Elle a été publiée, puis remasquée : ce n'est plus un brouillon. La modifier ou la supprimer dans Moodle. |
+| `La section … est visible par les élèves, ou n'a pas été créée par le pont` | Reprendre son nom actuel dans le manifeste, sans résumé, ou la modifier dans Moodle. |
+| `Plusieurs catégories du cours ont une question d'idnumber …` | Un ancien import est resté dans le cours : préciser `categoryid`, ou supprimer l'ancienne catégorie. |
 | Outils d'écriture absents dans l'agent | `MOODLE_MCP_READONLY` n'est pas à `0` sur le poste, ou la session n'a pas été rouverte. |

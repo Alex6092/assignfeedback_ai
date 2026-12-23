@@ -32,12 +32,11 @@ class upsert_section extends base {
             'courseid' => $courseid, 'section' => $section, 'name' => $name, 'summary' => $summary, 'dryrun' => $dryrun,
         ));
         $courseid = (int)$params['courseid'];
-        $context = \context_course::instance($courseid);
-        self::validate_context($context);
-        $course = guard::require_course($courseid);
-        require_capability('moodle/course:update', $context);
-
-        return audit::run('upsert_section', $params, $courseid, 0, function() use ($course, $params) {
+        return audit::run('upsert_section', $params, $courseid, 0, function() use ($courseid, $params) {
+            $context = \context_course::instance($courseid);
+            self::validate_context($context);
+            $course = guard::require_course($courseid);
+            require_capability('moodle/course:update', $context);
             return array('json' => util::encode(course_writer::upsert_section($course, (int)$params['section'],
                 $params['name'], $params['summary'], (bool)$params['dryrun'])));
         });

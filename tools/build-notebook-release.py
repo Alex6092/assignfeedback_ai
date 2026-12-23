@@ -6,7 +6,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / 'dist' / 'notebooks-0.1.0'
+OUT = ROOT / 'dist' / 'notebooks-0.1.1'
 EXCLUDE = {'.git', '.env', '.venv', '.pytest_cache', '__pycache__', 'node_modules',
            '.build-config', '.build-data', 'exemples-ia', 'exemples-cpp', 'exemples-video'}
 GENERATED = ROOT / 'services/notebook/labextension/labextension'
@@ -54,7 +54,7 @@ def main():
         component = re.search(r"\$plugin->component\s*=\s*'([^']+)'", version)[1]
         release = re.search(r"\$plugin->release\s*=\s*'([^']+)'", version)[1]
         manifest['archives'].append(archive(f'{component}-{release}.zip', [(directory, source.name)]))
-    manifest['archives'].append(archive('notebooks-platform-0.1.0.zip', [
+    manifest['archives'].append(archive('notebooks-platform-0.1.1.zip', [
         ('services/notebook', 'notebooks-local/services/notebook'),
         ('tools/moodle-mcp', 'notebooks-local/tools/moodle-mcp'),
         ('skills/moodle-ciel', 'notebooks-local/skills/moodle-ciel'),
