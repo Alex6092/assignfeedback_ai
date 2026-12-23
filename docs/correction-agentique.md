@@ -49,7 +49,7 @@ Le principal risque technique est la réutilisation du cache par Strata avec Qwe
 |---|---|---|
 | Une réponse qui ne contient que des appels d'outils est rejetée (« bad response ») | [`api.php:141`](../local/aifeedback/classes/api.php) | Remonter `tool_calls` hors streaming |
 | Un ZIP est lu à hauteur de 300 Ko au total, dans l'ordre de l'archive ; le reste est perdu | [`content_extractor.php:375`](../local/aifeedback/classes/content_extractor.php) | L'agent lit l'archive à la demande, sans passer par ce plafond |
-| Les remises de groupe ne sont pas prises en charge | [`locallib.php`](../mod/assign/feedback/ai/locallib.php) (`get_user_submission`) | Phase 3 |
+| Les remises de groupe n'étaient pas prises en charge | [`locallib.php`](../mod/assign/feedback/ai/locallib.php) (`get_user_submission`) | Fait : une correction et une note par groupe (`assignfeedback_ai` 2.8.0). Restent les fiches individuelles, phase 3 |
 | Le load balancer n'a aucune notion de session | `claim()` dans `src/scheduler.js` (dépôt du load balancer) | Partie 8 |
 | Le load balancer compte par défaut 1 token par caractère : un contexte de 250 000 tokens n'accepte qu'environ 250 000 caractères, soit 70 000 tokens réels | Réglage `input_tokens_per_char` du modèle | Le régler vers 0,35 |
 
@@ -225,17 +225,18 @@ Les trois avis viennent du même modèle, qui refait souvent la même erreur de 
 
 Cette phase ne trouve pas les **oublis** : elle ne vérifie que ce qui est écrit. Contre eux, il faut une grille précise (partie 11).
 
-Sur les neuf rendus de la dernière série (336 affirmations), elle n'a trouvé aucune vraie erreur, pour un tiers du temps de calcul. Elle reste une assurance contre les fautes de lecture, comme celles des premières séries, pas un moyen d'améliorer une bonne grille.
+Sur les neuf rendus de la dernière série (336 affirmations), elle n'a trouvé aucune vraie erreur, pour un tiers du temps de calcul. Elle reste une assurance contre les fautes de lecture, comme celles des premières séries, pas un moyen d'améliorer une bonne grille. Depuis la 0.5.3, elle n'a donc lieu par défaut qu'en cas de doute : avis différents, ou certitude qui n'est pas forte. Le code de l'élève est dans un message utilisateur, entre balises, jamais dans le message système.
 
 ### Ce que l'enseignant doit voir
 
-Trois sortes de points ne relèvent d'aucun critère, et l'agent les passait sous silence (0.5.0). Ils ouvrent le dossier, sans changer la note et sans être lus par l'élève.
+Quatre sortes de points ne relèvent d'aucun critère, et l'agent les passait sous silence (0.5.0). Ils ouvrent le dossier, sans changer la note et sans être lus par l'élève.
 
 - **Trouvés par un programme** : mots de passe et clés lisibles dans le code, propos injurieux dans le code et les commits. Le mot de passe n'est jamais recopié.
 - **Trouvés par l'agent**, au moment du commentaire général : danger pour les personnes ou le matériel, données exposées.
 - **Issus de la vérification** : un fait resté contesté alors que le niveau est gardé.
+- **Sur l'origine du travail** (0.5.3) : dépôt privé, plusieurs dépôts cités, même travail qu'un autre élève, auteur au nom inhabituel. Les deux premiers retiennent la note.
 
-Le « signalement » reste réservé aux tentatives d'influencer la correction : lui seul retient la note.
+Le « signalement » reste réservé aux tentatives d'influencer la correction : il retient la note, comme un dépôt privé ou plusieurs dépôts cités.
 
 ### Demander à l'enseignant
 
@@ -245,7 +246,7 @@ L'agent est un harnais autour d'un modèle : il lui manquait la possibilité de 
 - **Où** : seulement sur un critère où les deux avis ont divergé (0.5.0). Les questions nées d'une simple vérification des faits étaient théoriques.
 - **Quoi** : une règle générale, avec deux à quatre réponses prêtes à être ajoutées au barème. Jamais une décision sur un élève.
 - **Recommandation** : le modèle dit quel niveau chaque règle donnerait au travail en cause, et le programme place en tête celle qui confirme l'arbitrage. Sans réponse, la note ne change donc pas. Une question dont aucune règle ne le confirme est réécrite une fois, puis abandonnée.
-- **Ensuite** : la réponse entre dans le dossier de toutes les enquêtes, avec priorité sur la grille. Seuls les critères concernés sont refaits, sur les copies déjà corrigées.
+- **Ensuite** : la réponse entre dans le dossier de toutes les enquêtes, avec priorité sur la grille. Seuls les critères concernés sont refaits, sur les copies corrigées ou en cours ; faute de réponse, seulement sur celles où l'agent avait hésité et décidé autrement.
 - **Sans blocage** : passé un délai, la règle recommandée s'applique, et l'enseignant peut encore la changer. Une panne à l'écriture des questions laisse la correction continuer.
 - **Discussion** : appel direct, hors de la file des corrections. L'agent n'y voit que les avis des correcteurs, pas les travaux, et le dit.
 
@@ -319,7 +320,7 @@ Mesuré le 22 décembre 2026 sur un de vos serveurs : moteur 0.1.79, RTX 5060 Ti
 
 **Pourquoi un seul élève ?** Strata prévoit 4 emplacements de conversation en mémoire, mais il a refusé 14 fois de s'en servir (`ram_floor`) : il veut garder 7 Go de RAM libres, et il n'en restait qu'environ 1,2 Go sur 32.
 
-`"strata_prefix": {"messages": 1}`, ajouté à la demande, garde en cache le premier message, donc le dossier. Un seul préfixe est conservé : il est perdu dès qu'un autre élève passe. Le load balancer transmet déjà ce champ au moteur.
+`"strata_prefix": {"messages": 1}`, ajouté à la demande, garde en cache le premier message, donc le dossier. Une vérification des faits garde les deux premiers (`{"messages": 2}`) : les consignes, puis le code. Un seul préfixe est conservé : il est perdu dès qu'un autre élève passe. Le load balancer transmet déjà ce champ au moteur.
 
 Deux pistes, non essayées : passer un serveur à 64 Go de RAM, ou une version de Strata qui range les conversations sur le SSD (`--conversation-spill-persist`, décrit dans [sa documentation](https://raw.githubusercontent.com/Niko1221/Strata/master/docs/DETAILS.md), pour une version plus récente que la vôtre).
 

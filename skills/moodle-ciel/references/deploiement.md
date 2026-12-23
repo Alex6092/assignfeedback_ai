@@ -107,7 +107,12 @@ Par le serveur MCP « moodle », quand ses outils d'écriture sont disponibles (
    (leçon) ou ses questions (fixes par idnumber, ou tirées au hasard), enfin la surveillance, les activités à
    achever d'abord (`requires`) et l'Avancement. Une
    activité du même nom déjà présente dans la section fait refuser le déploiement : supprime d'abord
-   les brouillons (`moodle_delete_draft`). Les vidéos (`mod_videoqcm`) se créent par `moodle_create_module` avec `modname=videoqcm` (champs : `youtubeurl`, `questions`, `livequestions`, `allowtablet`, `grade`, `completionfinish`).
+   les brouillons (`moodle_delete_draft`). Si le déploiement s'arrête en route, l'erreur liste ce qui a
+   déjà été créé : supprime ces activités, puis ces catégories de questions, avant de relancer. Une
+   section déjà publiée garde son nom et son résumé : reprends son nom actuel dans le manifeste, sans
+   `summary_file`. Les vidéos (`mod_videoqcm`) se créent par `moodle_create_module` avec
+   `modname=videoqcm` (champs : `youtubeurl`, `questions`, `livequestions`, `allowtablet`, `grade`,
+   `completionfinish`).
 4. Le rapport d'écart que renvoie l'outil (manifeste comparé à ce que Moodle a enregistré) doit être
    vide ; sinon, explique chaque écart.
 
@@ -125,15 +130,17 @@ Ce qu'il faut savoir du pont :
   d'un TP avec `vm` ou `vm_files`, agent avec `agent`, dans les deux cas avec `avancement: false`) et sa
   grille d'évaluation (`moodle_set_rubric`, tant qu'elle n'a pas servi à noter). Changer un autre
   réglage (EFE, consigne, questions) = `moodle_delete_draft` puis redéploiement, tant que l'activité
-  est un brouillon masqué du pont. Pour recréer :
+  est un brouillon masqué du pont, où aucun élève n'a travaillé : une activité publiée, utilisée puis
+  remasquée ne se modifie et ne se supprime que dans Moodle, par l'enseignant. Pour recréer :
   1. relève d'abord l'activité dans Moodle (`moodle_get_module`). L'enseignant a pu la renommer ou
      changer un réglage à la main : reporte-le dans le manifeste partiel (`<clé>.deploy.json`, une
      seule activité, `before` = l'activité qui la suit) ;
   2. supprime l'activité ;
   3. pour un test, supprime aussi sa catégorie de questions : `moodle_delete_draft` avec
      `questioncategory` et l'id lu par `moodle_get_questions`, sous-catégorie « — IA » comprise. Il faut
-     le pont 0.3.4 au moins ; refusé si une question vient d'un autre compte ou sert encore. Sans ce
-     pont, la catégorie pleine refuse le réimport ;
+     le pont 0.3.4 au moins ; refusé si une question vient d'un autre compte ou sert encore, tirage
+     aléatoire compris. Ne change pas le nom de la catégorie pour contourner un refus : l'ancien jeu de
+     questions resterait dans le cours ;
   4. redéploie (simulation d'abord), puis compare au relevé.
 - Il ne déplace pas une activité après coup : donne la bonne place à la création (`before`), sinon
   l'enseignant la glisse dans Moodle.
@@ -154,9 +161,9 @@ Ce qu'il faut savoir du pont :
   activité placée plus bas arrêtent le déploiement. Une leçon qui vise une activité créée après elle
   reçoit ses pages en fin de déploiement ; le résumé de la section, renvoyé à la fin, aussi. En
   simulation, rien n'est remplacé : le rapport liste les liens de chaque activité (`links`). Un lien
-  vers une vidéo ou un fichier (non créés par le pont) reste tel quel et figure dans les
-  avertissements. Les outils à l'unité (`moodle_create_module`, `moodle_set_lesson_pages`) ne
-  remplacent pas ces liens.
+  vers une vidéo ou un fichier (que `moodle_deploy_module` ne crée pas) reste tel quel et figure dans
+  les avertissements ; il se remplace à la main. Les outils à l'unité (`moodle_create_module`,
+  `moodle_set_lesson_pages`) ne remplacent pas ces liens.
 - `avancement: null` dans le retour d'une création est transitoire : l'entrée du bloc Avancement
   apparaît quelques minutes plus tard (vérifie avec `moodle_get_course`).
 - Ajouter un TD ou des TP à un module déjà déployé : un manifeste à part dans le dossier du module
@@ -175,19 +182,22 @@ le test sommatif à sa date de rendu.
 
 - `moodle_get_course` : section, ordre des activités (leçon, TD, TP d'entraînement, QCM, TP
   évalués, bonus, sommatif), toutes masquées, extensions attendues (« Correction IA », « Tuteur IA
-  (brief ready) » sur un TP d'entraînement, « EFE … », « Surveillée (code) » et « Heures de cours
+  (brief review) » sur un TP d'entraînement, « EFE … », « Surveillée (code) » et « Heures de cours
   (auto EFE) » sur un TP évalué ou bonus, « Surveillée (code, examen) » sur un sommatif) ; le bonus a
   une condition d'achèvement par TP évalué ; « Correction IA + vérification VM » sur un TP avec `vm`,
   sans « (… !) » à la suite ; « Correction IA par l'agent + grille » et « EFE … (par critère) » sur un
   projet.
 - `moodle_get_module` sur chaque activité notée : réglages du rôle, codes EFE, dates, questions du
   test dans l'ordre, nombre de points.
-- Le brief du Tuteur IA est généré en tâche de fond : `briefstatus` passe à `ready` après le cron.
+- Le brief du Tuteur IA est généré en tâche de fond : `briefstatus` passe à `review` après le cron
+  (texte à relire dans `briefdraft`), puis à `ready` quand l'enseignant l'a validé. Le tuteur ne
+  l'utilise pas avant.
 
 ## 5. Ce qui reste à faire à la main
 
 À lister à l'enseignant après chaque déploiement :
-- relire le **brief du Tuteur IA** de chaque TP d'entraînement (il ne doit rien divulguer) ;
+- relire **et valider** le **brief du Tuteur IA** de chaque TP d'entraînement (il ne doit rien
+  divulguer ; le tuteur s'en passe jusque-là) ;
 - vérifier les solutions des questions **CodeRunner** (bouton « Check ») ;
 - faire le **TD** une fois avec un compte élève : rendu des textes et des questions sur la page,
   bouton « Vérifier », indices ;

@@ -177,7 +177,7 @@ avant le module suivant.
 
 Suis `references/deploiement.md` : simulation, création masquée dans le cours bac à sable,
 relecture de ce qui a été créé (`moodle_get_module`) et comparaison avec le manifeste, puis liste
-de ce qui reste à faire à la main (relire le brief du tuteur, vérifier le cron, CodeRunner…). Si
+de ce qui reste à faire à la main (relire et valider le brief du tuteur, vérifier le cron, CodeRunner…). Si
 les outils d'écriture du serveur MCP ne sont pas disponibles, produis la liste de création
 pas à pas tirée des manifestes.
 
@@ -221,7 +221,9 @@ Les TP évalués et le TP bonus ont leur propre manifeste : contrôle-le avec
 `--manifest tp-evalues.deploy.json`. Pour un TP de code, lance
 aussi `scripts/verifier-tpe.mjs <dossier du module>` : il **compile et exécute** les corrigés avec les
 jeux d'essai, vérifie que le programme « à réparer » compile et échoue, et que les squelettes à trous se
-comportent comme prévu (modules Qt : contrôle de syntaxe seulement, avec `QT_INCLUDE`). Avec
+comportent comme prévu (modules Qt : contrôle de syntaxe seulement, avec `QT_INCLUDE`). Un corrigé qui
+plante, boucle ou ne rend pas 0 est refusé, même si sa sortie est bonne ; `retour: 1` dans un test
+annonce un autre code de retour voulu. Avec
 `--questions td.questions.mjs` (ou un autre fichier de questions), il compile et exécute aussi les
 solutions des questions CodeRunner sur leurs tests.
 

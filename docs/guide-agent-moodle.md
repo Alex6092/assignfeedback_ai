@@ -127,7 +127,7 @@ Dans une nouvelle session, demandez :
 > Donne-moi les informations du site Moodle.
 
 La réponse doit contenir :
-- `local_aibridge` dans sa version attendue (0.3.1 ou plus) ;
+- `local_aibridge` dans sa version attendue (0.6.2 ou plus) ;
 - `bridge.enablewrites: 1` ;
 - `canwrite: true` sur la catégorie bac à sable.
 
@@ -204,12 +204,13 @@ Pour recommencer un module :
 
 > Supprime les brouillons du module M2 dans le cours 74, puis redéploie-le.
 
-Le pont ne supprime que ses propres brouillons, et seulement tant qu'ils sont masqués.
+Le pont ne supprime que ses propres brouillons, tant qu'ils sont masqués et qu'aucun élève n'y a travaillé.
 
 ### 4.4 Ce qui reste à faire à la main après un déploiement
 
 L'agent vous donne cette liste à la fin. En résumé :
-- **relire** dans Moodle la leçon, les consignes, les tests et le **brief du Tuteur IA** de chaque TP ;
+- **relire** dans Moodle la leçon, les consignes, les tests et le **brief du Tuteur IA** de chaque TP,
+  et **valider** ce brief sur la page du Tuteur IA (le tuteur s'en passe jusque-là) ;
 - vérifier les solutions des questions **CodeRunner** (bouton « Check ») ;
 - s'assurer que le **cron** tourne : corrections IA, briefs, reports EFE ;
 - rendre une **copie de test** sur un TP pour voir arriver la Correction IA ;
@@ -250,9 +251,9 @@ Ces règles sont vérifiées par Moodle : l'agent ne peut pas les contourner.
 | L'écriture est **désactivée** par défaut | Il faut la cocher dans *Plugins locaux → Pont IA*. Décochée, l'agent ne peut que lire. |
 | Écriture seulement dans les **catégories bac à sable** | Un vrai cours ne peut pas être modifié, même par erreur. |
 | Tout est créé **masqué** | Les élèves ne voient rien tant que vous n'avez pas publié. |
-| Suppression limitée aux **brouillons du pont encore masqués** | Rien de ce que vous avez créé ou publié ne peut être supprimé. |
+| Suppression limitée aux **brouillons du pont encore masqués et jamais utilisés** | Rien de ce que vous avez créé ou publié ne peut être supprimé. Une activité avec une remise, une tentative ou une note est gardée, même remasquée. |
 | **Aucune donnée d'élève** lue, **aucun secret** transmis | L'agent ne voit ni noms, ni copies, ni notes, ni clés d'API. |
-| **Journal** de chaque appel | *Plugins locaux → Journal du pont IA* : qui, quoi, quand, avec quel résultat. |
+| **Journal** de chaque appel, refus compris | *Plugins locaux → Journal du pont IA* : qui, quoi, quand, avec quel résultat. |
 
 Pour couper l'écriture d'un coup : décochez **Autoriser l'écriture**, ou passez
 `MOODLE_MCP_READONLY` à `1` sur le PC.
@@ -285,8 +286,10 @@ Pour couper l'écriture d'un coup : décochez **Autoriser l'écriture**, ou pass
 | « L'écriture par le pont est désactivée » | Cocher **Autoriser l'écriture** (§ 2.1, étape 3). |
 | « … n'est pas un bac à sable du pont » | Le cours visé n'est pas dans la catégorie bac à sable : c'est voulu. Créez un cours bac à sable. |
 | « Déjà présent dans la section » au déploiement | Des activités du même nom existent déjà : demandez à l'agent de supprimer les brouillons d'abord. |
-| « La catégorie … contient déjà des questions » | Un import a déjà eu lieu : changez le nom de catégorie dans le manifeste, ou videz la catégorie dans Moodle. |
+| « La catégorie … contient déjà des questions » | Un import a déjà eu lieu : demandez à l'agent de supprimer le test, puis sa catégorie de questions. Ne changez pas le nom de la catégorie : l'ancien jeu de questions resterait dans le cours. |
 | « Cet objet n'a pas été créé par le pont » | Normal : le pont ne supprime que ses propres brouillons. Supprimez à la main dans Moodle. |
+| « Des élèves ont déjà travaillé dans cette activité » | Elle a été publiée puis remasquée : modifiez-la ou supprimez-la dans Moodle. |
+| « La section … est visible par les élèves, ou n'a pas été créée par le pont » | Donnez à l'agent le nom actuel de la section, ou modifiez-la dans Moodle. |
 | Brief du Tuteur IA resté en `pending` | Le cron ne tourne pas, ou le LLM est injoignable. |
 | PDF sans couleurs (impression par l'élève) | Cocher « Graphiques d'arrière-plan » dans la fenêtre d'impression. |
 | Export en lot : « Ni Edge ni Chrome trouvé » | Définir `MOODLE_PDF_BROWSER` avec le chemin du navigateur. |

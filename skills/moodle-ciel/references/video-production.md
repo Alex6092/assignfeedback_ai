@@ -182,8 +182,9 @@ gérer.
   - `transcription.md` ;
   - `out/miniature.png`, le carton-titre en 1920 × 1080 ;
   - `README.md`, pour refaire ou modifier.
-- **Côté enseignant** : mise en ligne YouTube non répertoriée, sous-titres importés, puis activité
-  `videoqcm` créée à la main (le pont ne la crée pas). Rôle `video` de `reglages-moodle.md`.
+- **Côté enseignant** : mise en ligne YouTube non répertoriée, sous-titres importés. L'adresse connue,
+  l'activité `videoqcm` se crée par `moodle_create_module` (champs : `deploiement.md` § 3), ou à la main.
+  Rôle `video` de `reglages-moodle.md`.
 
 ## 9. Pièges déjà rencontrés
 

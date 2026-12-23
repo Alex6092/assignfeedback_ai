@@ -8,10 +8,13 @@
 // fournis) ; la sortie doit être exactement `expected` (espaces de fin de ligne ignorés). Sans tp-evalues.mjs dans le
 // dossier, seules les questions sont contrôlées.
 //
+// Un corrigé doit aussi se terminer normalement : ni plantage, ni boucle sans fin (5 s), et un code de retour 0. Si le
+// programme rend volontairement un autre code, le test le donne : `retour: 1`.
+//
 // Principe : un corrigé qui n'a jamais été compilé est un corrigé qui contient des erreurs ; la Correction IA s'appuie
 // dessus pour noter. Pour chaque TP de <dossier>/tp-evalues.mjs, le script :
 //   - compile le corrigé (g++ -std=c++17 -Wall -Wextra : aucun avertissement toléré) et le fait passer par les `tests`
-//     { stdin, attendu: [sous-chaînes à retrouver dans la sortie] } ;
+//     { stdin, attendu: [sous-chaînes à retrouver dans la sortie], retour? } ;
 //   - compile le programme fourni aux élèves (`buggy`, `buggyFichiers`) : il doit compiler ET échouer à au moins un test ;
 //   - vérifie les `verifs` annexes : { nom, code | fichiers, compile: true|false, tests?, avertissementsOk? }
 //     (squelette à trous qui doit compiler ou non, programme qui ne compile pas fourni aux élèves et sa version réparée…).
@@ -79,11 +82,20 @@ function compiler(code, nom, qt) {
   const r = spawnSync('g++', ['-std=c++17', '-Wall', '-Wextra', '-Wno-sign-compare', '-I', dossier, '-o', exe, ...sources], { encoding: 'utf8' });
   return { ok: r.status === 0, log: (r.stderr || '') + (r.stdout || ''), exe };
 }
-function lancer(exe, stdin) {
-  const r = spawnSync(exe, [], { input: stdin, encoding: 'utf8', timeout: 5000 });
-  return (r.stdout || '').replace(/\r/g, '');
+// { sortie, panne } ; panne : null si le programme s'est terminé normalement, avec le code de retour voulu
+function lancer(exe, t) {
+  const r = spawnSync(exe, [], { input: t.stdin ?? '', encoding: 'utf8', timeout: 5000 });
+  const retour = t.retour ?? 0;
+  let panne = null;
+  if (r.error?.code === 'ETIMEDOUT') panne = 'pas terminé en 5 s (boucle sans fin, ou lecture qui attend une saisie ?)';
+  // Un programme qui n'a rien à lire peut se terminer avant d'avoir reçu son entrée (EPIPE, EOF) : ce n'est pas une panne.
+  else if (r.error && r.status === null) panne = r.error.message;
+  else if (r.signal) panne = `arrêté par le signal ${r.signal} (plantage)`;
+  else if (r.status !== retour) panne = `code de retour ${r.status} au lieu de ${retour} (plantage ? sinon, \`retour\` dans le test)`;
+  return { sortie: (r.stdout || '').replace(/\r/g, ''), panne };
 }
-const reussit = (sortie, t) => t.attendu.every((a) => sortie.includes(a));
+const reussit = (r, t) => !r.panne && t.attendu.every((a) => r.sortie.includes(a));
+const detail = (r) => `${r.panne ?? 'sortie inattendue'}\n${r.sortie}`;
 
 for (const tp of tps) {
   console.log(`M${meta.n}.${tp.bonus ? 'bonus' : tp.num} ${tp.titre}`);
@@ -105,14 +117,14 @@ for (const tp of tps) {
   const tests = tp.tests ?? [];
   if (!tests.length) ko('aucun test : ajoute `tests` ou `sansCompilation: true`');
   tests.forEach((t, i) => {
-    const out = lancer(c.exe, t.stdin);
+    const out = lancer(c.exe, t);
     if (reussit(out, t)) console.log(`  ✓ test ${i + 1} du corrigé`);
-    else ko(`test ${i + 1} du corrigé : sortie inattendue\n${out}`);
+    else ko(`test ${i + 1} du corrigé : ${detail(out)}`);
   });
   if (tp.buggy || tp.buggyFichiers) {
     const b = compiler(tp.buggyFichiers ?? tp.buggy, `m${meta.n}_${tp.num}_bug`, false);
     if (!b.ok) { ko('le programme à réparer ne compile pas :\n' + b.log); continue; }
-    const echecs = tests.filter((t) => !reussit(lancer(b.exe, t.stdin), t)).length;
+    const echecs = tests.filter((t) => !reussit(lancer(b.exe, t), t)).length;
     if (echecs === 0) ko('le programme à réparer passe tous les tests : aucun défaut visible');
     else console.log(`  ✓ le programme à réparer échoue à ${echecs}/${tests.length} test(s)`);
   }
@@ -125,9 +137,9 @@ for (const tp of tps) {
     console.log(`  ✓ ${v.nom} : ${v.compile ? 'compile' : 'ne compile pas (voulu)'}`);
     if (v.compile && r.log.trim() && !v.avertissementsOk) ko(`${v.nom} : avertissements\n${r.log}`);
     (v.tests ?? []).forEach((t, j) => {
-      const out = lancer(r.exe, t.stdin ?? '');
+      const out = lancer(r.exe, t);
       if (reussit(out, t)) console.log(`  ✓ ${v.nom} : test ${j + 1}`);
-      else ko(`${v.nom} : test ${j + 1}, sortie inattendue\n${out}`);
+      else ko(`${v.nom} : test ${j + 1}, ${detail(out)}`);
     });
   });
 }
@@ -162,8 +174,9 @@ if (questionsFile) {
         if (c.log.trim()) ko(`test ${j + 1} : avertissements\n` + c.log);
         bin = c.exe;
       }
-      const sortie = lancer(bin, t.stdin ?? '');
-      if (propre(sortie) === propre(t.expected)) console.log(`  ✓ test ${j + 1}`);
+      const { sortie, panne } = lancer(bin, t);
+      if (panne) ko(`test ${j + 1} : ${panne}\n${sortie}`);
+      else if (propre(sortie) === propre(t.expected)) console.log(`  ✓ test ${j + 1}`);
       else ko(`test ${j + 1} : sortie obtenue\n${sortie}\n  attendue\n${t.expected}`);
     });
   });

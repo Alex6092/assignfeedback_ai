@@ -3,12 +3,16 @@
 **Recherche dans les cours pour le Tuteur IA (alpha)** : plugin optionnel `local_courserag`,
 service RAG local avec recherche hybride E5/BM25, synchronisation et contrôle des droits Moodle.
 Voir le [guide d'installation et de réception](services/courserag/README.md) et le
-[bilan des vérifications](services/courserag/VALIDATION.md). Désactivée par défaut.
+[bilan des vérifications](services/courserag/VALIDATION.md). Désactivée par défaut. Le tuteur suit
+les dérogations de date des leçons ; un document illisible est signalé en échec au lieu d'être
+renvoyé sans fin.
 
 **Notebooks Python locaux (alpha)** : nouveaux plugins `local_notebook` et
 `assignsubmission_notebook`, services JupyterHub/correction sur deux VM, remise immuable,
 note tests + IA, génération enseignante et outils MCP. Voir le
-[guide de déploiement et de réception](services/notebook/README.md).
+[guide de déploiement et de réception](services/notebook/README.md). Un test ne compte que si
+Python confirme son exécution. Un notebook soumis aux heures de cours se ferme à la fin de la
+séance. L'espace d'une copie remise est libéré après 7 jours (réglable).
 
 Écosystème de plugins Moodle pour la **correction automatique par IA** (serveurs IA
 du lycée derrière un **load balancer d'inférence**, ou API compatible OpenAI). Les devoirs et les questions de composition
@@ -35,6 +39,7 @@ compétences).
 - [Tuteur IA — recherche Web](#tuteur-ia--recherche-web)
   (dont [mode « Recherche de matériel »](#mode--recherche-de-matériel-))
 - [MoodleSearch — moteur de recherche Web sans IA](#moodlesearch--moteur-de-recherche-web-sans-ia)
+- [Missions IA — un client joué par l'IA](#missions-ia--un-client-joué-par-lia)
 - [Heures de cours — activités accessibles seulement en classe](#heures-de-cours--activités-accessibles-seulement-en-classe)
 - [Activités surveillées — ouvertes par l'enseignant, en classe](#activités-surveillées--ouvertes-par-lenseignant-en-classe)
 - [Contrôle des tentatives — hors créneau et tentatives suspectes](#contrôle-des-tentatives--hors-créneau-et-tentatives-suspectes)
@@ -180,9 +185,9 @@ Dans l'**administration du load balancer** :
    de callback** (affiché une seule fois).
 3. Créer une **clé d'API** pour cette application, autorisée en modes `async`, `stream`
    et `sync`. Garder « identifiant utilisateur requis » : Moodle envoie toujours
-   `X-End-User-ID` (`moodle-<id>` : l'élève pour les corrections, le tuteur et la
+   `X-End-User-ID` (`moodle-<id>` : l'élève pour les corrections ordinaires, le tuteur et la
    modération ; l'enseignant pour les tests et missions ; `moodle-system` pour le
-   brief). Les quotas par utilisateur du load balancer s'appliquent donc aussi aux
+   brief et l'agent de correction). Les quotas par utilisateur du load balancer s'appliquent donc aussi aux
    corrections d'un élève.
 
 Dans Moodle (**Correction IA**) :
@@ -242,8 +247,9 @@ de correction y apparaît dès que son `job_handler` implémente `stuck_source`.
 
 ### Quiz / questions
 - **`max_attempts_to_grade`** — nombre maximal de tentatives notées par l'IA pour une
-  même question/utilisateur (défaut 3), afin de ne pas solliciter le LLM à l'infini sur
-  les quiz à tentatives illimitées.
+  même question/utilisateur (défaut 0 : pas de limite). À régler si vos tests
+  d'entraînement ont des tentatives illimitées ; au-delà, la question reste à noter à la
+  main.
 
 ---
 
@@ -258,6 +264,9 @@ de correction y apparaît dès que son `job_handler` implémente `stuck_source`.
    au plus 20 pages par soumission. Vision prend le relais pour les pages insuffisamment
    reconnues, dans le budget d’images configuré. Si une page reste illisible, le devoir
    signale le fichier et suspend la correction automatique.
+   Formats lus : PDF, Word (.docx, texte seulement), texte et code, ZIP de ces formats,
+   images si la vision est activée. Un autre fichier est nommé à l'IA et à l'enseignant.
+   Si rien n'est lisible, la copie est en échec et n'est pas notée.
    La grille enseignant affiche les générateurs reconnus dans les métadonnées, dont
    ReportLab. Une copie signalée reçoit au maximum « Maîtrise fragile » (49/100) dans
    la correction IA. Les résultats déjà dans la bande « Maîtrise fragile » ou
@@ -268,7 +277,22 @@ de correction y apparaît dès que son `job_handler` implémente `stuck_source`.
    callback.
 4. Le feedback structuré est enregistré et **publié automatiquement** à l'étudiant ;
    la note est appliquée selon le barème/échelle du devoir. Une copie remise à nouveau
-   remplace la correction encore en file.
+   remplace la correction encore en file ; un résultat qui porte sur une version
+   antérieure est ignoré.
+
+**Remise encore modifiable** : elle attend 3 minutes avant d'être corrigée (réglage du site,
+0 pour ne pas attendre), et chaque enregistrement fait repartir l'attente. Une remise envoyée
+définitivement, verrouillée ou dont la date limite est passée est corrigée tout de suite,
+comme une relance par l'enseignant.
+
+**Commentaire de l'IA visible seulement après la date de remise** (par devoir, décoché par
+défaut) : la note est affichée tout de suite, le commentaire à partir de la date de remise,
+dérogation ou prolongation comprise. Les niveaux et remarques de la grille et le report EFE
+ont leurs propres réglages.
+
+**Remise de groupe** : une seule correction pour le groupe ; chaque membre reçoit le même
+commentaire et la même note. La note d'un élève que vous modifiez est conservée. La VM
+inspectée est celle de l'élève qui a remis.
 
 #### Note appliquée automatiquement, ou saisie par l'enseignant
 
@@ -287,6 +311,11 @@ pas reportée** : c'est l'enseignant qui la saisit.
   score, ni les niveaux par compétence** proposés par l'IA. C'est la note de
   l'enseignant qui fait foi, et un niveau affiché par l'IA pourrait la contredire.
 
+Dans les deux cas, **une note saisie par un enseignant n'est jamais remplacée**, ni par un
+premier résultat ni par « Tout regénérer » : l'IA propose la sienne à côté. Pour qu'elle
+note de nouveau, effacez la note, puis relancez la correction. Une copie qui cherche à
+influencer la correction n'est pas notée, et l'élève ne voit rien avant votre validation.
+
 Le **report EFE** ne dépend pas de cette case : il suit l'attribution de la note,
 qu'elle vienne de l'IA ou de l'enseignant.
 
@@ -301,6 +330,7 @@ note à partir de la grille ; l'IA ne donne plus de score global.
 | Case cochée | La grille est remplie et la note attribuée |
 | Case décochée | La grille est pré-remplie dans le formulaire de notation ; l'élève ne voit ni la grille ni la note avant l'enregistrement par l'enseignant |
 | PDF signalé comme produit par un générateur | Grille pré-remplie seulement, même si la case est cochée |
+| Copie signalée, ou déjà notée sans la grille | Grille pré-remplie seulement |
 | Grille déjà enregistrée par un enseignant | Elle est conservée ; la proposition de l'IA s'affiche à côté |
 | Critère manquant ou niveau inconnu dans la réponse de l'IA | Réponse refusée, correction relancée |
 
@@ -323,7 +353,11 @@ existants, et ceux créés par les Missions IA, restent en mode automatique.
    `manual_grade()` sur la tentative → recalcul de la note du quiz et **propagation au
    carnet de notes** (via `\mod_quiz\grade_calculator`).
 4. À la relecture de la tentative, l'étudiant voit une **carte de feedback** complète
-   (score, niveau, points forts/faibles, tableau par compétences).
+   (niveau, points forts/faibles, tableau par compétences). Le score n'y figure que si les
+   options de relecture du test montrent les points.
+
+L'IA ne lit que le texte saisi : la question ne propose ni pièce jointe ni limite de mots. Une
+réponse laissée vide n'est pas envoyée.
 
 > Tant que le job n'est pas traité, l'étudiant voit un message « feedback en cours de
 > génération ». En cas d'échec après plusieurs tentatives, la copie reste en
@@ -332,8 +366,8 @@ existants, et ceux créés par les Missions IA, restent en mode automatique.
 Pour refaire la correction d'un test déjà rendu (correctif, corrigé ou prompt modifié,
 serveur IA en panne), le menu du test propose **« Relancer la correction IA »**
 (`local/aifeedback/regrade.php`, droit `mod/quiz:grade`) : on choisit les questions,
-puis toutes les copies ou seulement les corrections en échec. Une note posée à la main
-sur ces questions est remplacée.
+puis toutes les copies ou seulement les corrections en échec. Les notes posées à la main
+sont conservées, sauf si vous cochez « remplacer aussi ».
 
 ---
 
@@ -368,8 +402,10 @@ cases à cocher dédiées :
 La clé API propre à une **question** ne la suit pas : la duplication d'un test, la
 sauvegarde/restauration, l'import ou la copie de cours et l'export XML reprennent tous
 ses autres réglages (prompt, corrigé, compétences, URL, modèle…), mais pas la clé,
-chiffrée avec la clé du site. La question recréée utilise la clé du site ; ressaisissez
-sa clé propre si besoin.
+chiffrée avec la clé du site. Si la question utilise une API externe, ressaisissez sa clé
+dans la copie : la clé du site n'est jamais envoyée à une adresse externe, et la correction
+échouerait. Celle d'un **devoir** suit ses sauvegardes, toujours chiffrée : elle ne se lit que
+sur le site d'origine, où un enseignant qui restaure le cours peut la voir.
 
 ---
 
@@ -399,9 +435,9 @@ La section « Tuteur IA » d'un devoir suit l'activité :
 - **Duplication**, **importation** (« Réutilisation de cours »), **copie de cours**,
   **sauvegarde et restauration** : tous les réglages de la section sont recopiés
   (`backup/moodle2/*_local_aichat_plugin.class.php`). Cela inclut l'activation, l'énoncé,
-  le brief, les consignes, le mode de recherche et les sites de référence. Le brief est
-  repris s'il est prêt et correspond toujours au corrigé restauré ; sinon, il est
-  régénéré en file.
+  le brief, les consignes, le mode de recherche et les sites de référence. Le brief validé
+  est repris, ainsi que la version à relire s'il y en a une. Si le corrigé restauré est
+  différent, une nouvelle version est générée et attend votre validation.
 - **Réinitialisation du cours** : la configuration et le brief sont conservés. Seules les
   conversations sont effacées, et seulement si l'enseignant efface les remises des
   devoirs.
@@ -410,7 +446,9 @@ La section « Tuteur IA » d'un devoir suit l'activité :
 
 À la **création** d'un devoir, le brief part automatiquement, une fois le corrigé de la
 correction IA enregistré (observateur `course_module_created`, qui passe après celui de
-`assignfeedback_ai`).
+`assignfeedback_ai`). Le tuteur ne l'utilise qu'**une fois validé** sur la page du Tuteur IA ;
+d'ici là, il s'en passe, ou garde le brief validé précédent. Les enseignants du cours
+reçoivent une seule notification pour les devoirs créés ensemble.
 
 ---
 
@@ -432,6 +470,9 @@ correction IA enregistré (observateur `course_module_created`, qui passe après
     ligne, précédée d'une ligne vide. Il faut au moins deux puces, entourées d'espaces et
     précédées d'autre chose qu'un chiffre : `2 * 3 * 4` et `**gras**` restent intacts.
 
+  Les chemins Windows (`C:\Users\…`, `\\serveur\partage`) restent intacts, et les images ou
+  vidéos distantes sont retirées des réponses.
+
   Le texte brut enregistré n'est pas modifié, et le prompt demande en plus au modèle de ne
   pas produire ces deux formes (`tutor::format_rules()`, ajouté même quand l'administrateur a
   remplacé le prompt de base).
@@ -449,8 +490,11 @@ Le quota protège le serveur du lycée : chaque élève a un budget de **tokens*
   token (`quota::record()`). Le prompt système, le contexte de l'activité, l'historique
   renvoyé au modèle à chaque message et les résultats de recherche ne sont **pas** comptés :
   avant la 0.6.0, ils l'étaient, et chaque question coûtait 2 000 à 4 000 tokens dès que
-  la conversation s'allongeait. Une réponse en échec ne compte pas. Les fichiers joints
-  comptent une fois : leur texte, et environ 500 tokens par image.
+  la conversation s'allongeait. La question et ses fichiers comptent dès l'envoi, la réponse
+  à la fin ; une réponse en échec rend le tout. Les fichiers joints comptent une fois : leur
+  texte, et environ 500 tokens par image.
+- **Une seule réponse en cours par élève**, toutes activités et tous navigateurs confondus :
+  un second envoi est refusé et nomme l'activité où le tuteur répond déjà.
 - **Fenêtre fixe** : elle s'ouvre au premier message de l'élève et dure 4 h (réglable). À son
   terme, les compteurs repartent de zéro et la fenêtre suivante s'ouvre au message suivant.
   L'élève voit l'heure de réinitialisation sous la zone de saisie (« Quota : 12/40 · 6,3k/20k
@@ -500,7 +544,8 @@ et DOCX. Un message peut n'être fait que de fichiers.
   bornés par la limite d'envoi du site et par PHP. Le widget refuse aussi un envoi dont le
   total dépasse `post_max_size` : pour 3 × 4 Mo, régler `post_max_size` à 16M au moins.
 - **Stockage** : originaux dans la File API (contexte du module, zone `attachment`), texte
-  extrait dans `local_aichat_attachment`. Servis à l'élève qui les a envoyés et à qui lit les
+  extrait dans `local_aichat_attachment`. Une copie réduite de chaque image est gardée pour
+  le modèle (zone `reduced`, jamais servie). Servis à l'élève qui les a envoyés et à qui lit les
   conversations ; seules les images s'affichent dans le navigateur, le reste est téléchargé
   (un `.html` ne s'exécute jamais sur le domaine de Moodle). Supprimés avec la conversation
   (purge, suppression de l'activité, demande RGPD), exportés avec elle.
@@ -884,11 +929,15 @@ de la liste (Tavily est toujours appelé avec `include_answer=false`).
   du pont (OPNsense) ferme aussi MoodleSearch à la classe concernée : recherche, et clic sur
   un résultat resté à l'écran (rien n'est demandé au pare-feu). Il compte s'il est actif
   dans **n'importe quelle** cohorte de l'élève ou dans la classe d'un de ses postes déclarés.
+  Les cohortes invisibles comptent aussi.
+- **Adresse partageable** : ouvrir l'adresse d'une recherche remplit le formulaire ; la
+  recherche part au clic sur « Rechercher ». Rien n'est donc cherché au nom de quelqu'un sans
+  son action.
 - **Recherches et clics enregistrés**, consultables par les enseignants des cours de l'élève
   (lien « Recherches MoodleSearch » dans la navigation du cours) et, pour tout le site, par
   les gestionnaires. La page le rappelle en permanence.
-- **Clic sur un résultat** : demande au bloc OPNsense l'ouverture du site **pour toute la
-  classe**, par le mécanisme existant (ouverture automatique pour la durée réglée, ou
+- **Clic sur un résultat** : demande au bloc OPNsense l'ouverture du site **pour le poste de
+  l'élève**, par le mécanisme existant (ouverture automatique pour la durée réglée, ou
   demande en attente de l'enseignant), **sauf s'il est en liste noire**. Les résultats vers
   un site en liste noire sont affichés avec un badge « Bloqué par l'établissement ».
 
@@ -911,7 +960,8 @@ go.php?search=&rank=&sesskey=      (jamais d'URL en paramètre)
        ├─ pas de bloc OPNsense, ou personne sans classe → redirection vers le site
        └─ page d'attente → ajax_open.php → site_request::request_for_user()
             opened / already → redirection ; pending → lien ; blocked / exam → rien
-            nomac → lien « Déclarer mon poste » (bloc OPNsense)
+            nomac / taken / toomanydevices → lien « Déclarer mon poste » (bloc OPNsense)
+            toomany → lien vers le site
 ```
 
 - **Cache** : celui du Tuteur IA (`searchcache`, durée *websearch_cachedays*). La clé de
@@ -939,7 +989,7 @@ go.php?search=&rank=&sesskey=      (jamais d'URL en paramètre)
 | Recherches par personne et par heure | 30 | celles servies par le cache ne comptent pas |
 | Pays privilégié | `france` | nom anglais en minuscules ; vide : aucun |
 | Domaines exclus des résultats | — | un par ligne, 150 au plus |
-| Conservation des traces (jours) | 365 | purge chaque nuit ; 0 : sans limite |
+| Conservation des traces (jours) | 365 | purge chaque nuit ; 0 : sans limite. La liste des résultats n'est gardée que 7 jours |
 
 4. *MoodleSearch : accès par cohorte* : Activer / Désactiver / Par défaut pour chaque
    cohorte, effet immédiat (pour couper une classe pendant une évaluation).
@@ -963,12 +1013,34 @@ go.php?search=&rank=&sesskey=      (jamais d'URL en paramètre)
 
 ### Limites connues
 
-- L'ouverture vaut pour toute la classe, pour la durée réglée dans OPNsense : c'est le
-  comportement des demandes de site existantes.
+- L'ouverture vaut pour le poste de l'élève (pour toute la classe si l'enseignant l'étend),
+  pendant la durée réglée dans le bloc d'accès réseau : c'est le comportement des demandes de
+  site existantes.
 - Un élève qui n'a pas déclaré son poste (MAC) dans le bloc OPNsense ne peut pas faire
   ouvrir de site : un lien l'y invite.
 - 20 résultats au plus par recherche (pas de pagination Tavily).
 - La clé est partagée avec le Tuteur IA : 1 000 recherches par mois sur un compte gratuit.
+
+---
+
+## Missions IA — un client joué par l'IA
+
+`local_aimissions` génère, pour chaque groupe, une entreprise cliente et des sprints (devoirs
+masqués à relire puis à publier). L'équipe écrit à son client dans un fil ; il répond après un
+délai réaliste, et ses précisions s'ajoutent au corrigé de la correction IA.
+
+- **Le client ne parle que des sprints que l'équipe voit.** Le fil s'ouvre à la première
+  publication.
+- **Réponse à toute l'équipe, recadrage individuel** : un recadrage ne compte que pour l'auteur
+  du message en cause. Si le client ne désigne personne, le reproche reste au compte de
+  l'équipe et ne pénalise aucun étudiant.
+- **Limites** : 5 messages en attente et 20 par 24 h, par étudiant (réglables, 0 = sans limite).
+- **Évaluation de la communication** : l'enseignant relit, corrige, écarte ou refait chaque
+  évaluation avant l'envoi vers EFE. Une ligne signale les évaluations faites avant les
+  derniers messages.
+- **Brief du Tuteur IA** : il n'est pas refait à chaque réponse du client, car chaque version
+  attend votre validation. La page du tuteur signale que le corrigé a changé.
+- **Cours restauré ou dupliqué** : il garde les devoirs, sans projet ni mission.
 
 ---
 
@@ -1007,7 +1079,9 @@ Trois plugins, imposés par les points d'accroche de Moodle :
 - **Tests** : une tentative se termine à la fin du créneau dans lequel elle a commencé. Le
   compte à rebours s'affiche et le test est envoyé automatiquement (réglage conseillé du
   test : *Quand le temps est écoulé → envoi automatique*). Aucune tentative ne commence
-  pendant la tolérance. Une tentative laissée ouverte est close par une tâche planifiée.
+  pendant la tolérance. Une tentative laissée ouverte est close par une tâche planifiée, une
+  minute au moins après la fin du créneau. Un accès ponctuel accordé pendant le test le
+  prolonge ; un accès retiré le termine.
 - **Enseignants** : ils passent outre la restriction (capacité standard
   `moodle/course:ignoreavailabilityrestrictions`).
 - **Cours sans créneau** : une activité restreinte à la main reste fermée (en cas de doute,
@@ -1185,8 +1259,9 @@ Lien dans la navigation du cours.
 - **Choisir les activités surveillées** : une case par devoir ou test (ou toute activité qui
   porte déjà la condition). Cocher pose la condition, fermée ; décocher la retire et
   l'activité redevient libre. La condition s'ajoute aussi depuis la restriction d'accès d'une
-  activité. Une colonne **Pas de rattrapage** règle cette option pour toutes les activités
-  surveillées du cours en une fois (elle reste aussi dans les réglages de chaque activité).
+  activité ; l'y retirer ferme l'ouverture en cours. Une colonne **Pas de rattrapage** règle
+  cette option pour toutes les activités surveillées du cours en une fois (elle reste aussi
+  dans les réglages de chaque activité).
 - **Historique** : les 20 dernières ouvertures.
 
 ### Code de séance, tiers-temps, mode examen
@@ -1194,25 +1269,34 @@ Lien dans la navigation du cours.
 - **Code de séance** (option de l'activité) : chaque ouverture tire un code de 4 caractères,
   affiché sur la carte et en grand. L'élève le saisit pour commencer : un absent ne peut pas
   composer de chez lui quand l'activité est ouverte pour tout le cours. Le code saisi vaut
-  présence (compteur « présents »). Cinq essais faux imposent une minute d'attente.
+  présence (compteur « présents »). Cinq essais faux imposent une minute d'attente, puis 2, 4,
+  8 et 10 minutes aux séries suivantes, même après une nouvelle connexion.
 - **Tiers-temps** : la durée est majorée pour l'élève. Ouverte pour 30 min, l'activité reste
   ouverte 40 min pour lui (33 %). Fermée à la main, il garde la même proportion du temps
   réellement écoulé ; **Fermer aussi pour le tiers-temps** ferme tout de suite pour tous.
   Le compte à rebours du test suit sa fin propre, et son travail est ramassé à sa fin.
 - **Mode examen** (option de l'activité) : pendant la séance, toute autre page du cours
   (activités, page du cours, fichiers) renvoie l'élève qui compose vers l'activité, et le
-  **Tuteur IA** est coupé dans tout le cours.
+  **Tuteur IA** est coupé dans tout le cours. Un élève qui n'a pas saisi le code est mené à la
+  saisie ; celui qui ne peut pas ouvrir l'examen (autre groupe, activité cachée) garde l'accès
+  au cours.
 
 Capacités : `local/classhours:supervise` pour ouvrir et fermer (enseignants, enseignants non
 éditeurs, gestionnaires) ; `local/classhours:manage` pour choisir les activités.
 
 ### À la fermeture : le travail est ramassé
 
-Comme un ramassage de copies, dans la minute qui suit (tâche `collect_supervised`, ou
-`close_supervised` pour une fermeture à l'heure prévue) :
+Comme un ramassage de copies, dans la minute qui suit une fermeture à la main (tâche
+`collect_supervised`), ou une à deux minutes après une fermeture à l'heure prévue
+(`close_supervised`) :
 - **test** : les tentatives en cours sont envoyées, datées de la fermeture ;
 - **devoir** avec brouillons exigés : les brouillons sont remis par l'API du devoir
   (notifications, achèvement, ponctualité EFE). Un brouillon vide est laissé tel quel.
+
+À l'heure prévue, un test en cours peut encore être envoyé par le navigateur pendant le délai
+de Moodle (`quiz/graceperiodmin`, 60 s par défaut), sans rien commencer d'autre. Une copie qui
+ne peut pas être envoyée n'arrête pas les autres : elle est reprise ensuite, et l'erreur est
+dans le journal de la tâche.
 
 Seuls les élèves qui **perdent** l'accès sont concernés : fermer un groupe ne ramasse rien
 chez un élève encore ouvert individuellement. L'activité, elle, est fermée aux élèves
@@ -1256,7 +1340,7 @@ utilisateurs ».
 
 ### Limites connues
 
-- À la fermeture, les réponses saisies depuis le dernier enregistrement automatique du test
+- Lors d'une fermeture à la main, les réponses saisies depuis le dernier enregistrement automatique du test
   (réglage du site, 60 s par défaut) ou depuis le dernier changement de page sont perdues,
   comme lorsqu'un temps limite expire.
 - Seuls les devoirs et les tests sont ramassés et relisibles après fermeture ; les autres
@@ -1288,7 +1372,7 @@ Heures de cours).
 
 | Indicateur | Test | Devoir | Référence |
 |---|---|---|---|
-| **Hors créneau** | commencé ou terminé hors des créneaux de l'élève | remis hors créneau | emploi du temps actuel, appliqué aussi aux tentatives d'avant sa mise en place |
+| **Hors créneau** | commencé ou terminé hors des créneaux de l'élève | remis hors créneau | emploi du temps actuel, appliqué aussi aux tentatives d'avant sa mise en place ; un travail fait pendant un accès accordé n'est pas signalé |
 | **Rapide** | durée < 40 % de la médiane | premier accès → remise < 40 % de la médiane | 1re tentative terminée des **autres** élèves, 5 au moins |
 | **Question rapide** | question rédigée traitée en < 25 % du temps médian | — | idem, par question |
 | **Écriture** | texte apparu à plus de 70 mots/min (ajout ≥ 40 mots) | idem (texte en ligne) | **aucune** : un collage se voit sans la classe |
@@ -1310,7 +1394,9 @@ Heures de cours).
 - Filtres : activité, indicateur (ou toutes les tentatives), hors créneau sur les activités
   restreintes seulement ou toutes, tentatives jugées légitimes.
 - Par tentative : **Voir** (relecture du test, correcteur du devoir), **Légitime** (la ligne est
-  masquée ; « À revoir » annule), **Supprimer**. Actions groupées sur la sélection.
+  masquée ; « À revoir » annule), **Supprimer**. Actions groupées sur la sélection. Pour un
+  devoir, la décision et la suppression portent sur la version affichée : si l'élève a
+  redéposé, la remise est de nouveau à revoir et rien n'est effacé.
 - **Durée minimale attendue** : se règle dans la vue d'une activité.
 
 ### Suppression
@@ -1328,8 +1414,8 @@ Page de confirmation obligatoire. Droits : `local/attemptcheck:delete` (enseigna
 
 ### Notification
 
-À chaque remise, une tâche ad hoc analyse la tentative ; si un indicateur se déclenche, les
-enseignants du cours (`local/attemptcheck:notify`) reçoivent une notification Moodle avec le
+Quelques minutes après les remises, une tâche ad hoc analyse l'activité ; si un nouvel
+indicateur se déclenche, les enseignants du cours (`local/attemptcheck:notify`) reçoivent une notification Moodle avec le
 lien vers le rapport. Réglage *Notifier les enseignants* pour la couper.
 
 ### Limites connues
@@ -1548,8 +1634,8 @@ Conception, mesures et suite prévue : [`docs/correction-agentique.md`](docs/cor
 Pour faire créer la grille et régler l'agent par Claude Code ou Codex, voir le
 [skill « moodle-ciel »](#skill--moodle-ciel-) (pont 0.6.0).
 
-1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.0 et `assignfeedback_ai`
-   2.7.0 ou plus.
+1. Installez `local/projectreview/` avec `local_aifeedback` 2.4.1 et `assignfeedback_ai`
+   2.8.0 ou plus.
 2. Dans **Administration → Plugins locaux → Agent de correction des projets**, collez un
    jeton GitHub en lecture seule. Sans jeton, GitHub limite le serveur à 60 requêtes par
    heure, soit deux ou trois projets.
@@ -1577,8 +1663,8 @@ remise ─► collecte (GitHub, ZIP ou fichiers) ─► faits calculés sans IA
 | Enquête | 8 tours de lecture au plus par critère, puis l'IA doit conclure. Elle compare par écrit le travail à chaque niveau ; si plusieurs descriptions sont vraies, elle prend la plus haute |
 | Preuves | Chaque fichier, ligne, commit ou ticket cité est contrôlé. Une fiche sans preuve valable est refusée une fois, puis le critère est rendu « À vérifier par vous » |
 | Deux avis | Chaque critère est jugé deux fois, sans que la seconde enquête voie la première. Même niveau : c'est fini. Sinon, une troisième lit les deux avis, vérifie ce qui les sépare et décide |
-| Faits vérifiés | Chaque affirmation dont dépend un niveau est posée seule au modèle, avec le code, sans dire d'où elle vient. Jugée fausse deux fois, elle fait refaire l'enquête sur le critère ; si la nouvelle fiche se trompe encore, le critère est « À vérifier par vous ». Si tous les avis donnaient déjà ce niveau, il est gardé et le fait contesté vous est signalé |
-| À voir par vous | Mots de passe et clés lisibles dans le code, propos injurieux, danger pour les personnes ou le matériel, fait resté contesté. L'élève ne les lit pas et la note n'en dépend pas |
+| Faits vérifiés | Par défaut, seulement là où il y a un doute : avis différents, ou certitude qui n'est pas forte. Chaque affirmation dont dépend un niveau est posée seule au modèle, avec le code, sans dire d'où elle vient. Jugée fausse deux fois, elle fait refaire l'enquête sur le critère ; si la nouvelle fiche se trompe encore, le critère est « À vérifier par vous ». Si tous les avis donnaient déjà ce niveau, il est gardé et le fait contesté vous est signalé |
+| À voir par vous | Mots de passe et clés lisibles dans le code, propos injurieux, danger pour les personnes ou le matériel, fait resté contesté, dépôt privé, plusieurs dépôts cités, même dépôt ou même version que la copie d'un autre élève, auteur Git au nom inhabituel. L'élève ne les lit pas. La note n'en dépend pas, mais un dépôt privé ou plusieurs dépôts cités la retiennent |
 | Note | Appliquée d'elle-même si « Appliquer automatiquement la note proposée par l'IA » est coché (par défaut), sinon proposée |
 
 La note reste **retenue**, et l'élève ne voit rien avant votre validation, si :
@@ -1586,7 +1672,8 @@ La note reste **retenue**, et l'élève ne voit rien avant votre validation, si 
 - un critère n'a pas pu être jugé, ou son niveau reste en doute après la vérification des faits ;
 - le travail contient un texte qui cherche à influencer la correction, même vu par un seul
   des deux avis ;
-- un PDF remis vient d'un générateur reconnu.
+- un PDF remis vient d'un générateur reconnu ;
+- le dépôt lu est privé, ou la remise cite plusieurs dépôts : rien ne prouve que c'est le bon.
 
 Une note ou une grille que vous avez saisie n'est jamais remplacée.
 
@@ -1602,11 +1689,12 @@ avis ont divergé.
    deux à quatre règles ; vous en choisissez une, vous l'adaptez, ou vous **en discutez avec
    l'agent**.
 3. Votre réponse devient une **précision du barème**, valable pour toute la classe. Seuls les
-   critères concernés sont corrigés à nouveau, puis les autres copies suivent.
+   critères concernés sont corrigés à nouveau, puis les autres copies suivent. Une copie en
+   cours de correction suit aussi la nouvelle règle.
 
 Les notes attendent vos réponses, et l'élève ne voit rien. Sans réponse après 24 heures (réglable),
-l'agent applique la règle qu'il recommande : toujours celle qui confirme son arbitrage, la note ne
-change donc pas. Vous pouvez changer une réponse plus tard : le
+l'agent applique la règle qu'il recommande : celle qui confirme son arbitrage. Dans ce cas, seules
+les copies où il avait hésité et décidé autrement sont corrigées à nouveau. Vous pouvez changer une réponse plus tard : le
 critère est corrigé à nouveau, sauf sur les copies que vous avez notées vous-même. Cinq
 questions au plus par passage, jamais sur un élève.
 
@@ -1655,8 +1743,9 @@ l'ouvre depuis le formulaire de notation ou la page « Gestion des feedbacks IA 
 | Poser des questions sur le barème | oui | Après les premières copies, si les avis de l'agent ont divergé |
 | Copies corrigées avant les questions | 3 | Moins si le devoir en compte moins |
 | Délai de réponse | 24 h | Ensuite, la règle recommandée s'applique ; 0 : sans limite |
-| Vérifier les faits | oui | Une demande courte par affirmation ; quelques minutes de plus par copie, moins d'erreurs de lecture |
+| Vérifier les faits | en cas de doute | Toujours, seulement en cas de doute, ou jamais. Une demande courte par affirmation |
 | Réflexion du modèle | non | Plus lent, jugement parfois plus fin |
+| Durée de conservation des enquêtes (jours) | 0 | Efface ensuite la copie figée et le détail des lectures ; fiches, preuves et notes restent. 0 : tout est gardé |
 
 Le modèle doit savoir **appeler des outils**. C'est le modèle des corrections, ou celui du
 devoir s'il a sa propre API.
@@ -1669,16 +1758,20 @@ devoir s'il a sa propre API.
 - Les outils lisent la copie figée, jamais Internet. Seul GitHub est contacté, pendant la
   collecte.
 - Les noms, adresses et comptes des auteurs Git sont remplacés par « Auteur A »,
-  « Auteur B » avant l'envoi au modèle. Un nom écrit autrement dans le code peut rester.
-- Archives bornées : 100 Mo téléchargés, 5 000 fichiers, 1 Mo par fichier, 30 Mo lus.
+  « Auteur B » avant l'envoi au modèle. Un nom écrit autrement dans le code peut rester,
+  comme un nom d'auteur qui ne ressemble pas à un nom : il vous est signalé.
+- Archives bornées : 100 Mo téléchargés, 5 000 fichiers, 1 Mo par fichier (pour un
+  notebook, 1 Mo de code : ses images ne comptent pas), 30 Mo lus.
 - Export et effacement des données par l'API de confidentialité de Moodle.
 
 ### Limites connues
 
-- Dépôts `github.com` seulement ; un dépôt privé doit être ouvert au jeton.
+- Dépôts `github.com` seulement ; un dépôt privé doit être ouvert au jeton, et sa note
+  attend votre validation.
 - 500 commits lus au plus ; les modifications de 100 d'entre eux (10 sans jeton).
 - Les images, schémas et vidéos ne sont pas regardés.
-- Un travail de groupe est lu une fois par élève : pas encore de fiche individuelle.
+- Un travail de groupe est lu une seule fois ; tous les membres reçoivent la même note : pas
+  encore de fiche individuelle.
 - Le dossier n'est pas sauvegardé avec le cours ; les réglages et le commentaire le sont.
 - La vérification VM est inactive sur un devoir confié à l'agent.
 - **Relisez en priorité les critères « avis départagés » et « harmonisé »** : malgré les deux
@@ -1708,6 +1801,7 @@ Claude Code / Codex ──stdio──> tools/moodle-mcp (Node ≥ 20) ──HTTP
 | `local_aibridge_list_courses` | Cours lisibles par le compte du jeton. |
 | `local_aibridge_get_course` | Réglages du cours, heures de cours, groupes (effectifs seulement), blocs, carnet de notes, plan avec un résumé des extensions de chaque activité. |
 | `local_aibridge_get_module` | Instance complète, note, achèvement, accès décodé (activité surveillée, verrous, heures de cours), contenu propre au type (pages de leçon et sauts, structure du test et options des questions IA, relecture décodée, plugins et grille du devoir…), extensions : Correction IA, Tuteur IA et son brief, EFE, options surveillées et dates prévues, durée minimale, accès Internet, avancement. |
+| `local_aibridge_get_lesson_file` | Une image d'une page de leçon, pour l'export PDF (10 Mo au plus). |
 | `local_aibridge_get_questions` | Banques (`mod_qbank`, banques des tests), catégories, questions et export Moodle XML. |
 | `local_aibridge_get_efe_competences` | Référentiel EFE proposé par `local_efenotes`. |
 
@@ -1718,15 +1812,19 @@ Les plugins lus sont détectés à l'exécution : aucun n'est requis. Chaque ré
 
 - **Aucune donnée nominative d'élève** : ni noms, ni copies, ni notes, ni conversations avec le
   tuteur. Les tiers-temps et les dérogations individuelles sont seulement comptés.
-- **Aucun secret** : toute clé nommée `apikey`, `password`, `secret`, `token`, `…key` est
-  masquée (`[masqué]`). Les drapeaux associés restent lisibles (`apikey_override`).
+- **Aucun secret** : toute clé dont le nom contient `password` ou `secret`, ou finit par `pass`,
+  `salt`, `token` ou `key`, est masquée (`[masqué]`). Les drapeaux associés restent lisibles
+  (`apikey_override`).
 - Capacité `local/aibridge:read` dans le cours : par défaut enseignant, enseignant éditeur et
-  gestionnaire.
-- Service `local_aibridge` désactivé à l'installation, avec utilisateurs autorisés seulement.
+  gestionnaire. Un rôle réduit à la lecture suffit : voir
+  [`local/aibridge/README.md`](local/aibridge/README.md), étape 3.
+- Service `local_aibridge` désactivé à l'installation, avec utilisateurs autorisés seulement, sans
+  fonction du cœur ni téléchargement direct de fichiers.
 - **Journal** de chaque appel (compte, fonction, cible, durée, résultat) : *Administration du site
   → Plugins → Plugins locaux → Journal du pont IA*. Conservation réglable (90 jours par défaut).
 - Écriture : désactivée par défaut, limitée aux catégories bac à sable, tout y est créé masqué, et
-  le pont ne supprime que ses propres brouillons. `moodle_deploy_module` déploie tout un module du
+  le pont ne supprime que ses propres brouillons, encore masqués et où aucun élève n'a travaillé.
+  `moodle_deploy_module` déploie tout un module du
   skill « moodle-ciel » depuis son manifeste (leçon, questions, tests, TP, surveillance, Avancement).
 
 **Guide d'utilisation (installation, phrases à dire à l'agent, dépannage) :
@@ -1889,7 +1987,7 @@ local/attemptcheck/                Contrôle des tentatives : hors créneau, ten
 │   ├── offslot.php                Hors créneau via local_classhours (facultatif)
 │   ├── remover.php                Suppression d'une tentative / effacement d'une remise
 │   ├── review.php                 Décisions « légitime », durée minimale par activité
-│   ├── notifier.php / task/analyse_item.php   Analyse après remise et notification
+│   ├── notifier.php / task/analyse_activity.php   Analyse après remise et notification
 │   └── logs.php                   Lecture du journal standard
 └── report.php                     Rapport du cours, confirmation de suppression
 

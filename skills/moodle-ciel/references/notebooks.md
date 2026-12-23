@@ -37,6 +37,8 @@ identifiée ; une cellule libre ajoutée par l’élève n’est pas une nouvell
 5. Lire `moodle_get_notebook_validation(versionid)` jusqu’à `valid`, `invalid` ou `failed`.
 6. Si invalide : corriger le dossier, envoyer une nouvelle version, valider à nouveau.
    Après deux corrections infructueuses, présenter les erreurs à l’enseignant.
+   `failed` signale une panne du service, pas une erreur du dossier : relancer
+   `moodle_validate_notebook_assignment` sur la même version.
 7. Relire `moodle_get_module`. L’enseignant sélectionne la version validée et publie
    l’activité depuis Moodle. Le MCP ne publie ni le devoir ni une version automatiquement.
 
