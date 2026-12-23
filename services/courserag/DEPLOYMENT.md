@@ -21,8 +21,13 @@ l'image de `api` et `worker` à `moodle-courserag:0.1.1` dans `compose.deploy.ym
 
 ```bash
 sudo docker-compose -p moodle-courserag -f compose.deploy.yml build api
-sudo docker-compose -p moodle-courserag -f compose.deploy.yml up -d api worker
+sudo docker-compose -p moodle-courserag -f compose.deploy.yml up -d --no-deps api worker
+sudo docker-compose -p moodle-courserag -f compose.deploy.yml restart gateway
 ```
+
+Le frontal cherche l'adresse de l'API à son démarrage : sans ce dernier redémarrage, il peut répondre
+502. Avant la mise à jour, copier le dossier du service, la base des travaux et le volume `vectors`
+(conteneur `qdrant` arrêté). Pour revenir en arrière : remettre ces copies et l'image précédente.
 
 L'image des embeddings (`moodle-courserag-embeddings:0.1.0`) ne change pas : ne pas la reconstruire,
 sa construction télécharge les modèles. La base des travaux se met à niveau seule au démarrage.
