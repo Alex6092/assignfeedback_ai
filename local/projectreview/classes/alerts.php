@@ -50,14 +50,14 @@ class alerts {
             if (preg_match(self::RUDE_WORDS, $text)) {
                 foreach (explode("\n", $text) as $i => $line) {
                     if (strlen($line) < 2000 && preg_match(self::RUDE_WORDS, $line)) {
-                        $out[self::RUDE][] = array('kind' => self::RUDE, 'ref' => $path, 'line' => $i + 1, 'text' => self::cut($line));
+                        $out[self::RUDE][] = array('kind' => self::RUDE, 'ref' => $path, 'line' => $i + 1, 'text' => self::cut(facts::mask($line)));
                     }
                 }
             }
         }
         foreach ($archive->git()['commits'] ?? array() as $commit) {
             if (preg_match(self::RUDE_WORDS, (string)$commit['message'])) {
-                $out[self::RUDE][] = array('kind' => self::RUDE, 'ref' => $commit['sha'], 'line' => 0, 'text' => self::cut($commit['message']));
+                $out[self::RUDE][] = array('kind' => self::RUDE, 'ref' => $commit['sha'], 'line' => 0, 'text' => self::cut(facts::mask($commit['message'])));
             }
         }
         return array_merge(array_slice($out[self::SECRET], 0, self::MAX), array_slice($out[self::RUDE], 0, self::MAX));
@@ -75,7 +75,7 @@ class alerts {
             return $alert['kind'] !== self::DOUBT && ($alert['kind'] !== self::AGENT || $list === null);
         });
         foreach (array_slice(array_filter((array)$list, 'is_string'), 0, self::MAX) as $text) {
-            $text = self::cut(preg_replace(questions::FOREIGN, '', $text) ?? $text);
+            $text = self::cut(facts::mask(preg_replace(questions::FOREIGN, '', $text) ?? $text));
             // « Rien à signaler » n'est pas un point ; « Rien ne coupe la chauffe » en est un.
             if ($text !== '' && (!preg_match('/^(?:aucune?|rien|pas de|néant|non|ras|n\/a)(?!\p{L})/iu', $text) || preg_match('/\bn(?:e\b|[\'’])/iu', $text))) {
                 $alerts[] = array('kind' => self::AGENT, 'ref' => '', 'line' => 0, 'text' => $text);
