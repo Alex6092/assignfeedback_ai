@@ -404,6 +404,16 @@ class facts {
         return array_slice($out, 0, 5);
     }
 
+    /** Texte dont les mots de passe et les clés sont remplacés par « … » : « PWD=… », « mot de passe "…" ». */
+    public static function mask(string $text): string {
+        $word = '(?:password|passwd|pwd|mot_?de_?passe|mot de passe|mdp|secret|api_?key|token)';
+        return preg_replace(array(
+            '/(' . $word . '\w*["\']?\s*(?:=>|=)\s*)["\'«“]?\s*[^\s;,"\'»”()]+/iu',
+            '/(' . $word . '[^"\'«“.;\n]{0,40}["\'«“]\s*)[^"\'»”\n]+?(\s*["\'»”])/iu',
+            '~(\b[a-z][a-z0-9+]{2,15}://[^\s:/@"\']+:)[^\s:/@"\']+@~i',
+        ), array('$1…', '$1…$2', '$1…@'), $text) ?? $text;
+    }
+
     private static function some(array $items, int $max = 6): string {
         $more = count($items) - $max;
         return count($items) . ' : ' . implode(', ', array_slice($items, 0, $max)) . (($more > 0) ? ', …' : '');
