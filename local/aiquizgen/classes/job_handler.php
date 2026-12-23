@@ -22,8 +22,12 @@ defined('MOODLE_INTERNAL') || die();
  *   4. étape « build » : module quiz (caché), catégorie dans sa banque,
  *      questions, accrochage, status 'done'.
  *
- * Un échec ne fait recommencer QUE l'étape en cours (MAX_ATTEMPTS fois) ; une
- * étape qui échoue définitivement est sautée, et le test est construit avec
+ * Une étape qui demande beaucoup de questions est faite en plusieurs lots
+ * (BATCH) : une réponse trop longue serait coupée par le serveur, donc
+ * inexploitable.
+ *
+ * Un échec ne fait recommencer QUE le lot en cours (MAX_ATTEMPTS fois) ; une
+ * étape qui échoue définitivement est abandonnée, et le test est construit avec
  * les questions obtenues. Le job n'échoue que s'il n'a produit aucune question.
  *
  * @package local_aiquizgen
@@ -47,9 +51,15 @@ class job_handler implements \local_aifeedback\async_handler {
     const STEPS = array('mcq', 'shortanswer', 'essay', 'answersselect', 'coderunner');
     const STEP_BUILD = 'build';
 
+    /** Questions demandées au plus en une fois, selon la longueur d'une question de ce type. */
+    const BATCH = array('mcq' => 10, 'shortanswer' => 15, 'essay' => 5, 'answersselect' => 8, 'coderunner' => 6);
+
+    /** Clé de « generated » : lots déjà obtenus, par étape. */
+    const BATCHES_DONE = 'lots';
+
     /** Questions déjà générées rappelées au modèle : longueur par question et plafond global. */
     const PREVIOUS_ITEM_CHARS  = 200;
-    const PREVIOUS_TOTAL_CHARS = 8000;
+    const PREVIOUS_TOTAL_CHARS = 16000;
 
     // =====================================================================
     //  PLOMBERIE (file d'attente partagée)
@@ -66,12 +76,30 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $step = ((string)$job->step !== '') ? (string)$job->step
             : self::next_step(self::step_counts($job), '');
-        \local_aifeedback\jobs::enqueue('local_aiquizgen', self::payload((int)$jobid, $step));
+        \local_aifeedback\jobs::enqueue('local_aiquizgen', self::payload($job, $step));
     }
 
-    /** Payload d'une étape : le job et l'étape visée (un résultat tardif d'une autre étape est ignoré). */
-    private static function payload(int $jobid, string $step): \stdClass {
-        return (object)array('rowid' => $jobid, 'step' => $step);
+    /**
+     * Payload d'une étape : le job, l'étape et le lot visés (un résultat tardif
+     * d'une autre étape ou d'un autre lot est ignoré). Le premier lot n'est pas
+     * numéroté : les demandes en file avant l'ajout des lots restent valables.
+     */
+    private static function payload(\stdClass $job, string $step): \stdClass {
+        $batch = self::batches_done($job, $step);
+        return (object)(array('rowid' => (int)$job->id, 'step' => $step) + ($batch > 0 ? array('batch' => $batch) : array()));
+    }
+
+    /** Lots déjà obtenus pour cette étape. */
+    private static function batches_done(\stdClass $job, string $step): int {
+        $generated = json_decode((string)$job->generated, true) ?: array();
+        return (int)($generated[self::BATCHES_DONE][$step] ?? 0);
+    }
+
+    /** Questions à demander dans le lot en cours de cette étape. */
+    private static function batch_count(\stdClass $job, string $step): int {
+        $counts = self::step_counts($job);
+        $size   = self::BATCH[$step] ?? 0;
+        return max(0, min($size, ($counts[$step] ?? 0) - self::batches_done($job, $step) * $size));
     }
 
     public function build_request(\stdClass $payload): ?\local_aifeedback\request {
@@ -103,8 +131,7 @@ class job_handler implements \local_aifeedback\async_handler {
         }
 
         $params = json_decode((string)$job->params, true) ?: array();
-        $counts = self::step_counts($job);
-        $count  = isset($counts[$step]) ? $counts[$step] : 0;
+        $count  = self::batch_count($job, $step);
         if ($count <= 0) {
             // Étape devenue sans objet (plugin désinstallé entre-temps).
             $this->advance($job, $step);
@@ -143,15 +170,15 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $step   = (string)$payload->step;
         $params = json_decode((string)$job->params, true) ?: array();
-        $counts = self::step_counts($job);
-        $count  = isset($counts[$step]) ? $counts[$step] : 0;
+        $count  = self::batch_count($job, $step);
 
         $spec   = $this->step_spec($step, $params, array('text' => '', 'images' => array()), $count, '');
         $valids = $this->filter_questions($result, $count, $spec['validator']);
 
         $generated = json_decode((string)$job->generated, true) ?: array();
-        $generated[$step] = $valids;
-        $job->generated   = json_encode($generated, JSON_UNESCAPED_UNICODE);
+        $generated[$step] = array_merge(isset($generated[$step]) ? (array)$generated[$step] : array(), $valids);
+        $generated[self::BATCHES_DONE][$step] = self::batches_done($job, $step) + 1;
+        $job->generated   = json_encode($generated, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
         $DB->update_record(self::TABLE, (object)array(
             'id'        => (int)$job->id,
             'generated' => $job->generated,
@@ -161,6 +188,10 @@ class job_handler implements \local_aifeedback\async_handler {
             'count' => count($valids),
         )));
 
+        if (self::batch_count($job, $step) > 0) {
+            $DB->update_record(self::TABLE, (object)array('id' => (int)$job->id, 'stepattempts' => 0, 'timemodified' => time()));
+            return self::payload($job, $step); // Lot suivant de la même étape.
+        }
         return $this->advance($job, $step, false);
     }
 
@@ -183,6 +214,7 @@ class job_handler implements \local_aifeedback\async_handler {
             return self::RETRY_DELAY;
         }
         if ($step === self::STEP_BUILD) {
+            $this->discard_quiz($job);
             $this->mark_failed($job, $error);
             return null;
         }
@@ -196,12 +228,12 @@ class job_handler implements \local_aifeedback\async_handler {
     public function pending_payloads(int $before): array {
         global $DB;
         $rows = $DB->get_records_select(self::TABLE, 'status IN (?, ?) AND timemodified < ?',
-            array('pending', 'running', $before), 'id ASC', 'id, step, params', 0, 20);
+            array('pending', 'running', $before), 'id ASC', 'id, step, params, generated', 0, 20);
         $out = array();
         foreach ($rows as $row) {
             $step = ((string)$row->step !== '') ? (string)$row->step
                 : self::next_step(self::step_counts($row), '');
-            $out[] = self::payload((int)$row->id, $step);
+            $out[] = self::payload($row, $step);
         }
         return $out;
     }
@@ -211,8 +243,8 @@ class job_handler implements \local_aifeedback\async_handler {
     // =====================================================================
 
     /**
-     * Job encore en cours ET à l'étape du payload, ou null (job supprimé,
-     * terminé, ou résultat tardif d'une étape déjà dépassée).
+     * Job encore en cours ET à l'étape et au lot du payload, ou null (job
+     * supprimé, terminé, ou résultat tardif d'une étape déjà dépassée).
      */
     private function current_job(\stdClass $payload) {
         global $DB;
@@ -226,6 +258,9 @@ class job_handler implements \local_aifeedback\async_handler {
             return null;
         }
         if ($job->status === 'running' && (string)$job->step !== $step) {
+            return null;
+        }
+        if ((int)($payload->batch ?? 0) !== self::batches_done($job, $step)) {
             return null;
         }
         return $job;
@@ -295,7 +330,7 @@ class job_handler implements \local_aifeedback\async_handler {
             'stepattempts' => 0,
             'timemodified' => time(),
         ));
-        $payload = self::payload((int)$job->id, $next);
+        $payload = self::payload($job, $next);
         if (!$enqueue) {
             return $payload;
         }
@@ -440,6 +475,10 @@ class job_handler implements \local_aifeedback\async_handler {
             $quizname = 'Test IA';
         }
 
+        // Construction précédente interrompue : ce qu'elle a laissé est retiré,
+        // sinon chaque nouvel essai ajouterait un test au cours.
+        $this->discard_quiz($job);
+
         // --- 3. Création du module quiz EN PREMIER ---
         // Depuis Moodle 5.0 les banques de questions sont des modules : une
         // question correctement éditable DOIT vivre dans un contexte de niveau
@@ -534,6 +573,41 @@ class job_handler implements \local_aifeedback\async_handler {
         $DB->set_field(self::TABLE, 'lasterror', null, array('id' => $job->id));
         $DB->set_field(self::TABLE, 'timemodified', $now, array('id' => $job->id));
         $this->log($job, 'Terminé.');
+    }
+
+    /**
+     * Supprime le test laissé par une construction inachevée. Il est caché, et
+     * personne n'en a reçu le lien : la page d'état ne le donne qu'à la fin.
+     */
+    private function discard_quiz(\stdClass $job): void {
+        global $CFG, $DB;
+        $cmid = (int)$DB->get_field(self::TABLE, 'resultquizid', array('id' => (int)$job->id));
+        if ($cmid <= 0) {
+            return;
+        }
+        $cm = $DB->get_record('course_modules', array('id' => $cmid, 'course' => (int)$job->courseid,
+            'module' => (int)$DB->get_field('modules', 'id', array('name' => 'quiz'))));
+        if ($cm) {
+            require_once($CFG->dirroot . '/course/lib.php');
+            try {
+                if ((int)$cm->instance > 0 && $DB->record_exists('quiz', array('id' => $cm->instance))) {
+                    if (method_exists('\\core_courseformat\\local\\cmactions', 'delete')) {
+                        \core_courseformat\formatactions::cm((int)$job->courseid)->delete($cmid); // Moodle 5.2.
+                    } else {
+                        course_delete_module($cmid);
+                    }
+                } else {
+                    // Arrêt avant l'enregistrement du test : seule la ligne du module existe.
+                    \context_helper::delete_instance(CONTEXT_MODULE, $cmid);
+                    $DB->delete_records('course_modules', array('id' => $cmid));
+                }
+                $this->log($job, 'Test inachevé (cm.id = ' . $cmid . ') supprimé.');
+            } catch (\Throwable $e) {
+                // Il reste caché : l'enseignant peut le supprimer.
+                $this->log($job, 'Test inachevé (cm.id = ' . $cmid . ') non supprimé : ' . $e->getMessage());
+            }
+        }
+        $DB->set_field(self::TABLE, 'resultquizid', null, array('id' => (int)$job->id));
     }
 
     // =====================================================================
@@ -655,7 +729,7 @@ class job_handler implements \local_aifeedback\async_handler {
      */
     private function truncate_source_text(string $text): string {
         if (strlen($text) > self::SOURCE_TEXT_CAP) {
-            return substr($text, 0, self::SOURCE_TEXT_CAP)
+            return mb_strcut($text, 0, self::SOURCE_TEXT_CAP, 'UTF-8') // sans couper un caractère accentué
                 . "\n\n[... source tronquée à " . self::SOURCE_TEXT_CAP
                 . " caractères pour rentrer dans le contexte du LLM ...]";
         }
@@ -669,8 +743,8 @@ class job_handler implements \local_aifeedback\async_handler {
     private function html_to_text(string $html): string {
         // Insère un retour ligne après les blocs courants pour préserver la
         // structure (sinon strip_tags colle tout en une ligne).
-        $html = preg_replace('#</(p|h[1-6]|li|tr|div|br|blockquote|pre)>#i',
-            "</$1>\n", $html);
+        $html = preg_replace('#<br\s*/?>|</(?:p|h[1-6]|li|tr|div|blockquote|pre)>#i',
+            "$0\n", $html);
         $text = strip_tags($html);
         $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $text = preg_replace('/[ \t]+/u', ' ', $text);
@@ -1133,12 +1207,13 @@ class job_handler implements \local_aifeedback\async_handler {
             $version->id = $DB->insert_record('question_versions', $version);
 
             // --- 4. {question_answers} : une ligne par option ----------
-            foreach ((array)$mcq['answers'] as $a) {
+            // Texte des réponses sans mise en forme : neutralise la triche du
+            // LLM qui met la bonne en gras.
+            $texts = $this->plain_answers(array_column($mcq['answers'], 'text'));
+            foreach (array_values((array)$mcq['answers']) as $i => $a) {
                 $answer = new \stdClass();
                 $answer->question       = $qdata->id;
-                // STRIP HTML du texte des réponses : neutralise la triche
-                // du LLM qui met la bonne en gras.
-                $answer->answer         = $this->plain_text_to_html((string)($a['text'] ?? ''));
+                $answer->answer         = '<p>' . s($texts[$i]) . '</p>';
                 $answer->answerformat   = FORMAT_HTML;
                 $answer->feedback       = $this->ensure_html((string)($a['feedback'] ?? ''));
                 $answer->feedbackformat = FORMAT_HTML;
@@ -1397,10 +1472,9 @@ class job_handler implements \local_aifeedback\async_handler {
         global $DB;
 
         // Re-filtrage des pools (sécurité : déjà passé is_valid_answersselect).
-        $correct   = array_values(array_unique(array_filter(
-            array_map('trim', (array)$qa['correct_pool']))));
-        $incorrect = array_values(array_unique(array_filter(
-            array_map('trim', (array)$qa['incorrect_pool']))));
+        // Comme pour multichoice, on neutralise toute mise en forme du texte
+        // pour empêcher le LLM de trahir les bonnes réponses.
+        list($correct, $incorrect) = $this->answer_pools($qa);
         $showcorr   = (int)$qa['show_correct_n'];
         $showincorr = (int)$qa['show_incorrect_n'];
         // Cap au cas où le LLM ait demandé plus que le pool ne permet.
@@ -1450,12 +1524,10 @@ class job_handler implements \local_aifeedback\async_handler {
             $version->id = $DB->insert_record('question_versions', $version);
 
             // --- 4. {question_answers} : pool complet -------------------
-            // Comme pour multichoice, on neutralise toute mise en forme du
-            // texte pour empêcher le LLM de trahir les bonnes réponses.
             foreach ($correct as $text) {
                 $a = new \stdClass();
                 $a->question       = $qdata->id;
-                $a->answer         = $this->plain_text_to_html($text);
+                $a->answer         = '<p>' . s($text) . '</p>';
                 $a->answerformat   = FORMAT_HTML;
                 $a->fraction       = 1.0;
                 $a->feedback       = '';
@@ -1465,7 +1537,7 @@ class job_handler implements \local_aifeedback\async_handler {
             foreach ($incorrect as $text) {
                 $a = new \stdClass();
                 $a->question       = $qdata->id;
-                $a->answer         = $this->plain_text_to_html($text);
+                $a->answer         = '<p>' . s($text) . '</p>';
                 $a->answerformat   = FORMAT_HTML;
                 $a->fraction       = 0.0;
                 $a->feedback       = '';
@@ -1752,6 +1824,7 @@ class job_handler implements \local_aifeedback\async_handler {
         $newcm->module                    = $moduleid;
         $newcm->instance                  = 0; // sera mis à jour étape 3
         $newcm->visible                   = 0; // caché : l'enseignant relit avant
+        $newcm->visibleold                = 0; // … et caché encore une fois rangé dans une autre section
         $newcm->visibleoncoursepage       = 1;
         $newcm->groupmode                 = 0;
         $newcm->groupingid                = 0;
@@ -1773,6 +1846,8 @@ class job_handler implements \local_aifeedback\async_handler {
             throw new \moodle_exception('quiz_creation_failed', 'local_aiquizgen');
         }
         $this->log($job, '  · cm.id = ' . $cmid);
+        // Noté dès maintenant : si la suite échoue, le nouvel essai saura quoi retirer.
+        $DB->set_field(self::TABLE, 'resultquizid', $cmid, array('id' => (int)$job->id));
 
         // add_course_module() insère la ligne {course_modules} mais NE crée
         // PAS le contexte CONTEXT_MODULE associé. Dans le flux normal c'est
@@ -2518,7 +2593,8 @@ class job_handler implements \local_aifeedback\async_handler {
     /**
      * Valide qu'un QCM produit par le LLM est exploitable :
      *   - name, questiontext non vides
-     *   - au moins 2 réponses
+     *   - au moins 2 réponses, toutes différentes une fois débarrassées de leur
+     *     mise en forme
      *   - exactement une marquée correcte (mode single)
      */
     private function is_valid_mcq(array $mcq): bool {
@@ -2534,14 +2610,14 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $correctcount = 0;
         foreach ($answers as $a) {
-            if (!is_array($a) || empty($a['text'])) {
+            if (!is_array($a) || !isset($a['text']) || !is_scalar($a['text'])) {
                 return false;
             }
             if (!empty($a['correct'])) {
                 $correctcount++;
             }
         }
-        return $correctcount === 1;
+        return $correctcount === 1 && $this->plain_answers(array_column($answers, 'text')) !== null;
     }
 
     /**
@@ -2627,11 +2703,8 @@ class job_handler implements \local_aifeedback\async_handler {
                 || !isset($qa['incorrect_pool']) || !is_array($qa['incorrect_pool'])) {
             return false;
         }
-        // Filtre les doublons et items vides côté pools.
-        $correct   = array_values(array_unique(array_filter(
-            array_map('trim', $qa['correct_pool']))));
-        $incorrect = array_values(array_unique(array_filter(
-            array_map('trim', $qa['incorrect_pool']))));
+        // Doublons et items vides écartés côté pools.
+        list($correct, $incorrect) = $this->answer_pools($qa);
         if (count($correct) < 2 || count($incorrect) < 2) {
             return false;
         }
@@ -2646,41 +2719,86 @@ class job_handler implements \local_aifeedback\async_handler {
         return ($showcorr + $showincorr) >= 2;
     }
 
+    /** Balises gardées dans un énoncé ou un retour rédigé par le modèle. */
+    const HTML_TAGS = 'p|br|b|strong|i|em|u|s|sub|sup|small|code|pre|kbd|samp|var|span|div|h[1-6]|ul|ol|li|dl|dt|dd'
+        . '|table|caption|thead|tbody|tfoot|tr|th|td|blockquote|hr|a';
+
     /**
-     * Garantit que le texte est en HTML. Si pas de balise détectée,
-     * on emballe dans <p> avec échappement HTML.
+     * Garantit que le texte est en HTML, sans rien d'actif : aucun humain ne l'a
+     * écrit, et le document source peut avoir influencé le modèle.
+     *
+     * Une balise inconnue est du code cité dans l'énoncé (« #include <iostream> »,
+     * « la balise <title> ») : elle est affichée telle quelle. Sans aucune balise
+     * de mise en forme, le texte est emballé dans <p>.
      */
     private function ensure_html(string $text): string {
         $text = trim($text);
         if ($text === '') {
             return '';
         }
-        // Si ça ressemble à du HTML (balise ouvrante), on fait confiance.
-        if (preg_match('/<\w+[\s>\/]/', $text)) {
-            return $text;
+        if (!preg_match('#</?(?:' . self::HTML_TAGS . ')(?:\s[^<>]*)?/?>#i', $text)) {
+            return '<p>' . s($text) . '</p>';
         }
-        return '<p>' . s($text) . '</p>';
+        $text = preg_replace('#<(?!/?(?:' . self::HTML_TAGS . ')(?:\s[^<>]*)?/?>)#i', '&lt;', $text);
+        return clean_text($text, FORMAT_HTML);
     }
 
     /**
-     * Force un texte en HTML *neutre* (aucune mise en forme).
+     * Réponses proposées à l'élève, en texte brut, sans la mise en forme qui
+     * trahirait la bonne (gras, italique…).
      *
-     * Utilisé sur le texte des réponses QCM pour empêcher le LLM de
-     * révéler la bonne réponse via du gras / italique / etc. Strip ALL
-     * tags (y compris <code>), normalise les espaces, puis emballe dans
-     * un simple <p> avec échappement.
+     * Quand les balises sont justement le sujet (« Quelle balise met en gras ? »),
+     * les retirer viderait des réponses ou les rendrait identiques : elles sont
+     * alors toutes gardées telles quelles.
+     *
+     * @param array $answers textes rendus par le modèle
+     * @return string[]|null dans le même ordre ; null si la question est inutilisable
+     *                       (réponse vide, ou deux réponses identiques)
      */
-    private function plain_text_to_html(string $text): string {
-        $text = strip_tags((string)$text);
-        // Décode les entités HTML (au cas où le LLM ait double-encodé).
-        $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-        // Normalise les espaces (saute des lignes, tabs, multiples espaces).
-        $text = preg_replace('/\s+/u', ' ', $text);
-        $text = trim($text);
-        if ($text === '') {
-            return '';
+    private function plain_answers(array $answers): ?array {
+        foreach (array(true, false) as $strip) {
+            $texts = array_map(function($text) use ($strip) {
+                $text = (string)$text;
+                do {
+                    $before = $text;
+                    $text   = $strip ? preg_replace(
+                        '#<(b|strong|i|em|u|mark|small|big|span|font|p|div|code)(?:\s[^<>]*)?>(.*?)</\1>#is', '$2', $text) : $text;
+                } while ($text !== $before);
+                // Décode les entités HTML (au cas où le LLM ait double-encodé).
+                $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                return trim(preg_replace('/\s+/u', ' ', $text));
+            }, array_values($answers));
+            if (!in_array('', $texts, true) && count(array_unique($texts)) === count($texts)) {
+                return $texts;
+            }
         }
-        return '<p>' . s($text) . '</p>';
+        return null;
+    }
+
+    /**
+     * Réponses d'une question à pool aléatoire. Une réponse présente deux fois
+     * n'est gardée qu'une fois ; à la fois juste et fausse, elle est écartée.
+     *
+     * @return array[] [bonnes réponses, mauvaises réponses]
+     */
+    private function answer_pools(array $qa): array {
+        $pools = array();
+        foreach (array('correct_pool', 'incorrect_pool') as $key) {
+            $pools[$key] = array_values(array_unique(array_filter(array_map('trim',
+                array_filter((array)$qa[$key], 'is_scalar')), 'strlen')));
+        }
+        $all = array_values(array_unique(array_merge($pools['correct_pool'], $pools['incorrect_pool'])));
+        $texts = $this->plain_answers($all);
+        if ($texts === null) {
+            return array(array(), array());
+        }
+        $plain = array_combine($all, $texts);
+        $sides = array_map(function($pool) use ($plain) {
+            return array_map(function($text) use ($plain) {
+                return $plain[$text];
+            }, $pool);
+        }, array_values($pools));
+        return array(array_values(array_diff($sides[0], $sides[1])), array_values(array_diff($sides[1], $sides[0])));
     }
 
     /**

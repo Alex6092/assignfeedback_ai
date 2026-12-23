@@ -8,7 +8,19 @@ $string['generate_menu']      = 'Generate an AI test';
 $string['aiquizgen:generate'] = 'Generate an AI test from a lesson or a PDF';
 
 // Privacy
-$string['privacy:metadata']   = 'The local_aiquizgen plugin does not store personal data directly. Sources provided by the teacher (Moodle lesson, PDF) are forwarded to the LLM through local_aifeedback.';
+$string['privacy:metadata:jobs']              = 'Test generations requested by teachers. The source and the raw questions are deleted one year after the end of the generation.';
+$string['privacy:metadata:jobs:userid']       = 'Teacher who requested the generation.';
+$string['privacy:metadata:jobs:courseid']     = 'Course concerned.';
+$string['privacy:metadata:jobs:params']       = 'Choices made in the form: test title, source, number of questions.';
+$string['privacy:metadata:jobs:sourcetext']   = 'Text taken from the source (PDF document or lesson).';
+$string['privacy:metadata:jobs:generated']    = 'Questions written by the AI.';
+$string['privacy:metadata:jobs:log']          = 'Generation log.';
+$string['privacy:metadata:jobs:timecreated']  = 'Date of the request.';
+$string['privacy:metadata:files']             = 'PDF document uploaded as the source.';
+$string['privacy:metadata:ai']                = 'The source is sent to the AI server to write the questions.';
+$string['privacy:metadata:ai:source']         = 'Text and pictures of the source.';
+$string['privacy:path']                       = 'AI-generated tests';
+$string['task_purge']                         = 'Delete the sources of old test generations';
 
 // -----------------------------------------------------------
 //  Generation form

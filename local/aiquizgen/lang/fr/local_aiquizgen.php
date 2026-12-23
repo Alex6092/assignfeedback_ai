@@ -8,7 +8,19 @@ $string['generate_menu']      = 'Générer un test IA';
 $string['aiquizgen:generate'] = 'Générer un test IA depuis une leçon ou un PDF';
 
 // Privacy
-$string['privacy:metadata']   = 'Le plugin local_aiquizgen ne stocke pas de données personnelles directement. Les sources fournies par l\'enseignant (leçon Moodle, PDF) sont transmises au LLM via local_aifeedback.';
+$string['privacy:metadata:jobs']              = 'Demandes de génération de tests faites par les enseignants. La source et les questions brutes sont effacées un an après la fin de la génération.';
+$string['privacy:metadata:jobs:userid']       = 'Enseignant qui a demandé la génération.';
+$string['privacy:metadata:jobs:courseid']     = 'Cours concerné.';
+$string['privacy:metadata:jobs:params']       = 'Choix faits dans le formulaire : titre du test, source, nombre de questions.';
+$string['privacy:metadata:jobs:sourcetext']   = 'Texte tiré de la source (document PDF ou leçon).';
+$string['privacy:metadata:jobs:generated']    = 'Questions rédigées par l\'IA.';
+$string['privacy:metadata:jobs:log']          = 'Journal de la génération.';
+$string['privacy:metadata:jobs:timecreated']  = 'Date de la demande.';
+$string['privacy:metadata:files']             = 'Document PDF déposé comme source.';
+$string['privacy:metadata:ai']                = 'La source est envoyée au serveur IA pour rédiger les questions.';
+$string['privacy:metadata:ai:source']         = 'Texte et images de la source.';
+$string['privacy:path']                       = 'Tests générés par IA';
+$string['task_purge']                         = 'Effacer les sources des anciennes générations de tests';
 
 // -----------------------------------------------------------
 //  Formulaire de génération

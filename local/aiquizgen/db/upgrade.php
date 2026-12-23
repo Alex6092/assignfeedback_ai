@@ -34,5 +34,18 @@ function xmldb_local_aiquizgen_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026103000, 'local', 'aiquizgen');
     }
 
+    // 2026122700 : tests générés encore cachés, et générations de cours supprimés.
+    if ($oldversion < 2026122700) {
+        // « visibleold » vaut 1 : rangé dans une autre section, le test serait
+        // devenu visible. Masqué par l'enseignant, il vaut déjà 0. Une section
+        // masquée est laissée de côté : 1 y est l'état normal d'un test publié.
+        $DB->execute('UPDATE {course_modules} SET visibleold = 0
+                       WHERE visible = 0 AND visibleold = 1
+                         AND id IN (SELECT resultquizid FROM {local_aiquizgen_jobs} WHERE resultquizid IS NOT NULL)
+                         AND section IN (SELECT id FROM {course_sections} WHERE visible = 1)');
+        $DB->delete_records_select('local_aiquizgen_jobs', 'courseid NOT IN (SELECT id FROM {course})');
+        upgrade_plugin_savepoint(true, 2026122700, 'local', 'aiquizgen');
+    }
+
     return true;
 }
