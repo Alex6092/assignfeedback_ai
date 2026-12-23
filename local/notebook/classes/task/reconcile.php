@@ -36,6 +36,10 @@ class reconcile extends \core\task\scheduled_task {
                 }
             } catch (\Throwable $e) {
                 mtrace('Notebook validation ' . $v->id . ': ' . $e->getMessage());
+                if ($this->lost($e)) {
+                    $DB->update_record('local_notebook_version', (object)['id' => $v->id, 'status' => 'failed',
+                        'report' => get_string('lostjob', 'local_notebook')]);
+                }
             }
         }
         foreach ($DB->get_records_select('local_notebook_run', 'status IN (?, ?)', ['queued', 'testing']) as $run) {
@@ -48,6 +52,9 @@ class reconcile extends \core\task\scheduled_task {
                 $run = $DB->get_record('local_notebook_run', ['id' => $run->id], '*', MUST_EXIST);
                 if (!in_array($run->status, ['queued', 'testing'], true)) { continue; }
                 if ($run->status === 'queued') {
+                    if ($DB->record_exists('local_notebook_erase', ['cmid' => $run->cmid, 'server' => 'grader'])) {
+                        continue; // L'effacement en attente emporterait aussi cette correction.
+                    }
                     $v = $DB->get_record('local_notebook_version', ['id' => $run->versionid], '*', MUST_EXIST);
                     $job = \local_notebook\client::call('grader', '/v1/jobs', ['kind' => 'grade', 'payload' => [
                         'bundle' => json_decode($v->bundle), 'files' => \local_notebook\manager::run_files($run),
@@ -66,15 +73,17 @@ class reconcile extends \core\task\scheduled_task {
                     \local_aifeedback\jobs::enqueue('local_notebook', (object)['runid' => (int)$run->id,
                         'generation' => $run->generation]);
                 } else if ($job['status'] === 'failed') {
-                    $run->status = 'failed';
-                    $run->error = $job['error'];
-                    $DB->update_record('local_notebook_run', $run);
-                    $DB->update_record('assignfeedback_ai_grade', (object)['id' => $run->feedbackid,
-                        'status' => 'failed', 'error_message' => $job['error'], 'timemodified' => time()]);
+                    $this->give_up($run, (string)$job['error']);
                 }
             } catch (\Throwable $e) {
-                // Transient transport failures stay retryable; no grade is written.
-                $DB->set_field('local_notebook_run', 'error', $e->getMessage(), ['id' => $run->id]);
+                if ($run->status === 'testing' && $this->lost($e)) {
+                    $this->give_up($run, get_string('lostjob', 'local_notebook'));
+                } else if (($e->errorcode ?? '') === 'servicerefused') {
+                    $this->give_up($run, $e->getMessage());
+                } else {
+                    // Transient transport failures stay retryable; no grade is written.
+                    $DB->set_field('local_notebook_run', 'error', $e->getMessage(), ['id' => $run->id]);
+                }
             } finally {
                 $lock->release();
             }
@@ -91,5 +100,18 @@ class reconcile extends \core\task\scheduled_task {
                 $lock->release();
             }
         }
+    }
+
+    /** Le service ne connaît plus ce travail : l'attendre ne servirait à rien. */
+    private function lost(\Throwable $e): bool {
+        return ($e->errorcode ?? '') === 'serviceerror' && (int)$e->a === 404;
+    }
+
+    /** Correction abandonnée, à relancer par l'enseignant ; aucune note n'est écrite. */
+    private function give_up(\stdClass $run, string $error): void {
+        global $DB;
+        $DB->update_record('local_notebook_run', (object)['id' => $run->id, 'status' => 'failed', 'error' => $error]);
+        $DB->update_record('assignfeedback_ai_grade', (object)['id' => $run->feedbackid,
+            'status' => 'failed', 'error_message' => $error, 'timemodified' => time()]);
     }
 }

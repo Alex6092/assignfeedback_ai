@@ -1,6 +1,6 @@
 name: moodle-courserag
 x-service: &service
-  image: moodle-courserag:0.1.0
+  image: moodle-courserag:0.1.1
   build:
     context: .
     target: base

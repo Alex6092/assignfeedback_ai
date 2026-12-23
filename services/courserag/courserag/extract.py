@@ -31,6 +31,20 @@ def html_blocks(html):
     return soup.get_text()
 
 
+def decode(raw):
+    """UTF-8, sinon les encodages du Bloc-notes et des anciens fichiers Windows."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        text = raw.decode("utf-16")
+    else:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1252", "replace")
+    if "\x00" in text:
+        raise ValueError("unreadable_file")  # Fichier binaire renommé en .txt.
+    return text
+
+
 def extract(data):
     raw = base64.b64decode(data["content"], validate=True)
     if len(raw) > 20_000_000:
@@ -58,7 +72,7 @@ def extract(data):
                     text.extend(" | ".join(rows[0]) + "\n" + " | ".join(row) for row in rows[1:] or rows)
         blocks = [("", "\n\n".join(text))]
     else:
-        text = raw.decode("utf-8-sig")
+        text = decode(raw)
         blocks = [("", html_blocks(text) if kind == "html" else text)]
     if sum(len(text) for _, text in blocks) > 2_000_000:
         raise ValueError("extracted_text_too_large")

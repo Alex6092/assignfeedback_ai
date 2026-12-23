@@ -64,7 +64,8 @@ Les archives individuelles peuvent être produites depuis la racine du dépôt a
   et restrictions Moodle sont vérifiées à la recherche. Aucun état de tentative n'est modifié.
 - Les modules/sections cachés et chapitres cachés (y compris les enfants d'un chapitre caché)
   sont exclus même lors de l'inventaire administrateur. Les conditions de groupe, date,
-  achèvement et disponibilité restent évaluées par Moodle pour l'utilisateur réel.
+  achèvement et disponibilité restent évaluées par Moodle pour l'utilisateur réel, ainsi que les
+  dérogations de date, de durée et de mot de passe des leçons.
 - Une sélection restrictive vide n'autorise rien. Les exclusions du cours sont prioritaires ;
   une sélection par devoir ne peut jamais ouvrir une source inaccessible à l'étudiant.
 - Un document visible qui contient un corrigé dans son propre texte doit être exclu par
@@ -73,13 +74,14 @@ Les archives individuelles peuvent être produites depuis la racine du dépôt a
 Limites d'extraction : fichiers de 20 Mo maximum, PDF de 500 pages maximum, DOCX décompressé de
 50 Mo maximum, texte extrait de deux millions de caractères maximum. Un PDF sans texte suffisant
 est signalé `pdf_needs_ocr` ; les PDF partiellement scannés ne fournissent que leur couche textuelle.
+Les fichiers TXT et Markdown sont lus en UTF-8, en UTF-16 ou, à défaut, en Windows-1252.
 Le tableau de suivi regroupe les ressources non prises en charge, masquées ou exclues.
 
 ## Fonctionnement et contrats
 
 La session Moodle fournit cours, activité et identité. Le modèle ne choisit aucun de ces identifiants.
-Avant la recherche puis après le retour du service, Moodle recalcule les droits et les empreintes
-du contenu actuel. Les empreintes utilisent HTML brut, titres, section, URL ou `contenthash` File API.
+Avant la recherche, Moodle calcule les droits et les empreintes du contenu actuel ; après le retour
+du service, il les recalcule pour les activités citées. Les empreintes utilisent HTML brut, titres, section, URL ou `contenthash` File API.
 Même un changement sans événement empêche ainsi la réutilisation d'un ancien extrait.
 
 Les événements Moodle mettent une synchronisation en file. L'inventaire complet toutes les 15 minutes
@@ -179,8 +181,13 @@ Voir `VALIDATION.md` pour distinguer les vérifications exécutées de la recett
 ## Exploitation, sauvegarde et retour arrière
 
 - Suivi enseignant : sources prêtes, en attente, en erreur, dernier inventaire ; erreurs techniques
-  réduites à des codes. `processing_failed` se réessaie via Moodle, un PDF sans texte reste en échec
-  jusqu'à correction ou relance manuelle. « Réindexer » incrémente les révisions et relance tout.
+  réduites à des codes. `processing_failed` se réessaie via Moodle après 5 min, 30 min, 3 h puis 18 h ;
+  au cinquième échec, le document reste en échec. Un fichier abîmé (`unreadable_file`) ou un PDF sans
+  texte l'est dès le premier. Il est repris quand l'enseignant le modifie ou relance l'indexation.
+  « Réindexer » incrémente les révisions et relance tout.
+- Une panne (`service_unavailable`) se réessaie sans limite, un document à la fois.
+  `address_blocked` : l'adresse du service est refusée par la sécurité HTTP de Moodle (réglage
+  « Hôtes cURL bloqués »). `not_configured` : adresse ou secret manquant.
 - Les logs du service indiquent cours, nombre de passages et temps de recherche, sans question,
   extrait, identité ou secret. Les questions ne sont pas persistées dans SQLite. Les corps d'ingestion
   sont supprimés après traitement ; l'index conserve uniquement le contenu pédagogique.

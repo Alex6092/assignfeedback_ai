@@ -18,7 +18,8 @@ COPY --from=builder /build/labextension /usr/local/share/jupyter/labextensions/@
 COPY images/execute.py /opt/notebook/execute.py
 COPY images/jupyter_server_config.py /etc/jupyter/jupyter_server_config.py
 COPY images/kernel.json /usr/local/share/jupyter/kernels/grading/kernel.json
-ENV HOME=/home/jovyan JUPYTER_CONFIG_DIR=/etc/jupyter
+# Pas de __pycache__ dans l'espace de l'élève quand il importe un module fourni.
+ENV HOME=/home/jovyan JUPYTER_CONFIG_DIR=/etc/jupyter PYTHONDONTWRITEBYTECODE=1
 USER 1000:1000
 WORKDIR /home/jovyan/work
 CMD ["jupyterhub-singleuser"]

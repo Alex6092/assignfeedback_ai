@@ -61,6 +61,10 @@ def notebook(value, master=False):
         if not isinstance(cell.get('metadata', {}), dict):
             raise ValueError('Cell metadata must be an object')
         meta = cell.get("metadata", {}).get("nbgrader", {})
+        if not isinstance(meta, dict):
+            # Un objet vide revient de PHP sous la forme [] : cellule ordinaire, sans consigne nbgrader.
+            del cell["metadata"]["nbgrader"]
+            meta = {}
         if master and (meta.get("grade") or meta.get("solution")):
             key = meta.get("grade_id", "")
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", key) or key in identifiers:

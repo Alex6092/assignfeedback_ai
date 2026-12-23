@@ -16,6 +16,17 @@ avec Compose v1. Embeddings : 6 CPU, 8 Go maximum, 6 threads. Qdrant : 3 Go maxi
 Le frontal publie uniquement `172.29.254.23:443` et autorise uniquement l'adresse
 source `172.29.254.1`. Les autres services restent sur le réseau Docker interne.
 
+Mise à jour du service : remplacer seulement le dossier `courserag/` et `pyproject.toml`, porter
+l'image de `api` et `worker` à `moodle-courserag:0.1.1` dans `compose.deploy.yml`, puis :
+
+```bash
+sudo docker-compose -p moodle-courserag -f compose.deploy.yml build api
+sudo docker-compose -p moodle-courserag -f compose.deploy.yml up -d api worker
+```
+
+L'image des embeddings (`moodle-courserag-embeddings:0.1.0`) ne change pas : ne pas la reconstruire,
+sa construction télécharge les modèles. La base des travaux se met à niveau seule au démarrage.
+
 Les secrets sont générés sur la VM et conservés dans `.env` (root, mode 600).
 Les certificats se trouvent dans `/etc/ssl/courserag`. La clé de l'autorité reste
 sur la VM. Seul le certificat public est disponible dans `/home/debian/courserag-ca.crt`.

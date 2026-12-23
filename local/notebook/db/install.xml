@@ -1,5 +1,5 @@
 <?xml version='1.0' encoding='utf-8'?>
-<XMLDB PATH="local/notebook/db" VERSION="20261111" COMMENT="Notebook activity versions, launch tickets and immutable submissions">
+<XMLDB PATH="local/notebook/db" VERSION="20261227" COMMENT="Notebook activity versions, launch tickets and immutable submissions">
   <TABLES>
     <TABLE NAME="local_notebook_version" COMMENT="local_notebook_version">
       <FIELDS>
@@ -12,6 +12,7 @@
         <FIELD NAME="status" TYPE="char" NOTNULL="true" SEQUENCE="false" LENGTH="20" DEFAULT="draft" />
         <FIELD NAME="remoteid" TYPE="char" NOTNULL="false" SEQUENCE="false" LENGTH="64" />
         <FIELD NAME="report" TYPE="text" NOTNULL="false" SEQUENCE="false" />
+        <FIELD NAME="testsweight" TYPE="int" NOTNULL="true" SEQUENCE="false" LENGTH="3" DEFAULT="70" COMMENT="Copie du poids des tests, pour ne pas relire tout le dossier" />
         <FIELD NAME="timecreated" TYPE="int" NOTNULL="true" SEQUENCE="false" LENGTH="10" DEFAULT="0" />
       </FIELDS>
       <KEYS>
@@ -87,6 +88,20 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="cm-user" UNIQUE="false" FIELDS="cmid, userid" />
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_notebook_erase" COMMENT="Effacements distants à faire (aucune donnée d'élève)">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true" />
+        <FIELD NAME="cmid" TYPE="int" NOTNULL="true" SEQUENCE="false" LENGTH="10" />
+        <FIELD NAME="server" TYPE="char" NOTNULL="true" SEQUENCE="false" LENGTH="10" />
+        <FIELD NAME="timecreated" TYPE="int" NOTNULL="true" SEQUENCE="false" LENGTH="10" DEFAULT="0" />
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id" />
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="cm-server" UNIQUE="true" FIELDS="cmid, server" />
       </INDEXES>
     </TABLE>
   </TABLES>

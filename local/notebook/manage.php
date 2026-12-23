@@ -36,7 +36,8 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('manage', 'local_notebook'));
 $table = new html_table();
 $table->head = ['Version', get_string('status', 'local_notebook'), 'Actions'];
-foreach ($DB->get_records('local_notebook_version', ['cmid' => $cmid], 'id DESC') as $v) {
+// Sans le contenu des dossiers, qui peuvent peser 20 Mo chacun.
+foreach ($DB->get_records('local_notebook_version', ['cmid' => $cmid], 'id DESC', 'id, status, report, testsweight') as $v) {
     $actions = html_writer::link(new moodle_url('/local/notebook/launch.php', ['cmid' => $cmid,
         'teacher' => 1, 'version' => $v->id]), get_string('open', 'local_notebook'), ['target' => '_blank', 'rel' => 'noopener']);
     foreach (['validate', 'publish'] as $action) {
@@ -46,14 +47,13 @@ foreach ($DB->get_records('local_notebook_version', ['cmid' => $cmid], 'id DESC'
         $actions .= $OUTPUT->single_button(new moodle_url($PAGE->url, ['action' => $action, 'version' => $v->id]),
             get_string($action, 'local_notebook'), 'post');
     }
-    $weight = json_decode($v->bundle, true)['tests_weight'];
     $actions .= html_writer::start_tag('form', ['method' => 'post', 'action' => $PAGE->url]);
     foreach (['sesskey' => sesskey(), 'action' => 'weight', 'version' => $v->id] as $name => $value) {
         $actions .= html_writer::empty_tag('input', ['type' => 'hidden', 'name' => $name, 'value' => $value]);
     }
     $actions .= html_writer::tag('label', get_string('testsweight', 'local_notebook'), ['for' => 'weight-' . $v->id]);
     $actions .= html_writer::empty_tag('input', ['id' => 'weight-' . $v->id, 'name' => 'weight',
-        'type' => 'number', 'min' => 0, 'max' => 100, 'value' => $weight]);
+        'type' => 'number', 'min' => 0, 'max' => 100, 'value' => $v->testsweight]);
     $actions .= html_writer::tag('button', get_string('newversion', 'local_notebook'), ['type' => 'submit']);
     $actions .= html_writer::end_tag('form');
     $table->data[] = [$v->id, s($v->status) . ($v->report ? html_writer::tag('pre', s($v->report)) : ''), $actions];
@@ -71,12 +71,14 @@ foreach (['import' => 'bundle', 'generate' => 'prompt'] as $action => $field) {
     echo html_writer::end_tag('form');
 }
 $jobs = new html_table();
-$jobs->head = ['Copie', 'Élève', 'État', 'Tests / IA / Total', 'Erreur'];
-foreach ($DB->get_records('local_notebook_run', ['cmid' => $cmid], 'id DESC', '*', 0, 100) as $run) {
+$jobs->head = ['Copie', 'Élève', 'État', 'Tests / IA / Total', get_string('alerts', 'local_notebook'), 'Erreur'];
+foreach ($DB->get_records('local_notebook_run', ['cmid' => $cmid], 'id DESC',
+        'id, userid, status, tests, result, error', 0, 100) as $run) {
     $result = $run->result ? json_decode($run->result, true) : [];
     $detail = isset($result['notebook']) ? format_float($result['notebook']['tests_score'], 2)
         . ' / ' . format_float($result['notebook']['ai_score'], 2) . ' / ' . format_float($result['score'], 2) : '—';
-    $jobs->data[] = [$run->id, $run->userid, s($run->status), s($detail), s($run->error ?? '')];
+    $jobs->data[] = [$run->id, $run->userid, s($run->status), s($detail),
+        implode('<br>', array_map('s', \local_notebook\grading::alerts($run))), s($run->error ?? '')];
 }
 echo html_writer::table($jobs);
 $generations = new html_table();

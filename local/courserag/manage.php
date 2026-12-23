@@ -43,7 +43,7 @@ if ($data = $form->get_data()) {
         }
         try {
             $DB->execute("UPDATE {local_courserag_source} SET revision=revision+1, status='pending', jobid=0,
-                error='' WHERE courseid=?", [$courseid]);
+                error='', attempts=0, nextretry=0 WHERE courseid=?", [$courseid]);
         } finally {
             $lock->release();
         }

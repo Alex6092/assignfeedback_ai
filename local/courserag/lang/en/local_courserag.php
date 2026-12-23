@@ -7,6 +7,7 @@ $string['serviceurl'] = 'RAG service HTTPS URL';
 $string['credentials'] = 'Set $CFG->local_courserag_instance and $CFG->local_courserag_token in config.php. No teacher API token is required.';
 $string['notconfigured'] = 'The course retrieval service is not configured.';
 $string['serviceerror'] = 'The course retrieval service is unavailable (HTTP {$a}).';
+$string['blocked'] = 'The course retrieval service address is blocked by Moodle HTTP security. The administrator can allow it in Site administration → General → HTTP security.';
 $string['reconcile'] = 'Reconcile course retrieval sources';
 $string['poll'] = 'Check course indexing jobs';
 $string['exclude'] = 'Exclude this resource from course retrieval';

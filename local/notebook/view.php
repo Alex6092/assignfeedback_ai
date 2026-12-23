@@ -18,6 +18,11 @@ echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('viewcopy', 'local_notebook'));
 echo html_writer::div(s(userdate($run->timecreated) . ' — SHA256 ' . $run->fingerprint));
 echo $OUTPUT->notification(get_string('storedoutputs', 'local_notebook'), 'info');
+if (has_capability('mod/assign:grade', $assign->get_context())) {
+    foreach (\local_notebook\grading::alerts($run) as $alert) {
+        echo $OUTPUT->notification(s($alert), 'warning');
+    }
+}
 foreach (array_slice($notebook['cells'] ?? [], 0, 300) as $cell) {
     $source = $cell['source'] ?? '';
     $source = is_array($source) ? implode('', $source) : (string)$source;

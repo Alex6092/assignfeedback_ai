@@ -2,8 +2,8 @@ import asyncio
 import base64
 import hmac
 import json
+import logging
 import os
-import re
 import time
 import shutil
 import stat
@@ -19,6 +19,15 @@ ROOT.mkdir(parents=True, exist_ok=True)
 store = Store(ROOT / "platform.sqlite3")
 ROLE = os.getenv("ROLE", "workspace")
 user_locks = {}
+logger = logging.getLogger("uvicorn.error")
+# Dernier passage réussi et dernière erreur des tâches de fond, montrés par /v1/health.
+background = {"tasks": [], "last_ok": None, "last_error": None}
+
+
+def note_error(where, error):
+    # Le type seul : un message d'exception peut contenir du code ou une adresse.
+    background["last_error"] = {"where": where, "type": type(error).__name__, "time": round(time.time())}
+    logger.error("%s: %s", where, type(error).__name__)
 
 
 def user_lock(username):
@@ -75,26 +84,49 @@ async def leases():
                 try:
                     await stop(session["username"])
                     store.remove_session(session["id"])
-                except Exception:
-                    pass
+                except Exception as error:
+                    note_error("stop", error)
     while True:
         started = time.monotonic()
-        await asyncio.gather(*(check(s) for s in store.sessions()))
+        try:
+            # return_exceptions : une session en erreur n'empêche pas de contrôler les autres.
+            for result in await asyncio.gather(*(check(s) for s in store.sessions()), return_exceptions=True):
+                if isinstance(result, Exception):
+                    note_error("leases", result)
+            background["last_ok"] = round(time.time())
+        except Exception as error:
+            note_error("leases", error)
         await asyncio.sleep(max(1, 30 - (time.monotonic() - started)))
 
 
 async def worker():
     from .runner import run_job
     while True:
-        job = store.claim()
-        if not job:
-            await asyncio.sleep(2)
-            continue
+        # Une base momentanément indisponible (disque plein) ne doit pas arrêter le correcteur.
         try:
-            result = await asyncio.to_thread(run_job, job)
-            store.finish(job["id"], result=result, lease=job['updated'])
+            job = store.claim()
+            background["last_ok"] = round(time.time())
+            if not job:
+                await asyncio.sleep(2)
+                continue
+            try:
+                outcome = {"result": await asyncio.to_thread(run_job, job)}
+            except Exception as error:
+                outcome = {"error": str(error)[:500] or type(error).__name__}
+            await save(job, outcome)
         except Exception as error:
-            store.finish(job["id"], error=str(error)[:500], lease=job['updated'])
+            note_error("worker", error)
+            await asyncio.sleep(10)
+
+
+async def save(job, outcome, attempts=30):
+    for attempt in range(attempts):
+        try:
+            return store.finish(job["id"], lease=job["updated"], **outcome)
+        except Exception as error:
+            # Travail déjà fait : réessayer de l'écrire plutôt que de tout exécuter à nouveau.
+            note_error("save", error)
+            await asyncio.sleep(10)
 
 
 @asynccontextmanager
@@ -108,6 +140,7 @@ async def lifespan(app):
             store.recover()
         await asyncio.to_thread(recover)
     tasks = [asyncio.create_task(worker()) for _ in range(4)] if ROLE == "grader" else [asyncio.create_task(leases())]
+    background["tasks"] = tasks
     yield
     for task in tasks:
         task.cancel()
@@ -142,8 +175,12 @@ def health():
         counts = {r['status']: r['n'] for r in db.execute('SELECT status,COUNT(*) AS n FROM jobs GROUP BY status')}
         used = db.execute('SELECT COUNT(*) FROM slots').fetchone()[0]
     disk = shutil.disk_usage(ROOT)
-    return {"status": "ok", "role": ROLE, "sessions": len(store.sessions()), 'jobs': counts,
-            'workspaces': used, 'state_disk_free_bytes': disk.free}
+    alive = sum(not task.done() for task in background["tasks"])
+    error = background["last_error"]
+    healthy = alive == len(background["tasks"]) and (error is None or (background["last_ok"] or 0) >= error["time"])
+    return {"status": "ok" if healthy else "degraded", "role": ROLE, "sessions": len(store.sessions()), 'jobs': counts,
+            'workspaces': used, 'state_disk_free_bytes': disk.free, "tasks_running": alive,
+            "tasks_expected": len(background["tasks"]), "last_ok": background["last_ok"], "last_error": error}
 
 
 @app.post("/v1/jobs")
@@ -237,21 +274,28 @@ async def capture(data: dict):
 async def capture_session(session):
     await stop(session["username"])
     path = Path(os.getenv("WORKSPACE_ROOT", "/workspaces")) / session["payload"]["slot"]
-    result, size = {}, 0
+    result, size, ignored = {}, 0, []
     from .contracts import filename
     for target in path.rglob("*"):
         if target.is_symlink():
             raise HTTPException(422, "Symbolic links are not accepted")
-        if not target.is_file() or any(p.startswith(".") for p in target.relative_to(path).parts):
+        parts = target.relative_to(path).parts
+        if not target.is_file() or any(p.startswith(".") or p == "__pycache__" for p in parts):
             continue
         name = target.relative_to(path).as_posix()
-        filename(name)
+        try:
+            filename(name)
+        except ValueError:
+            # Un fichier hors format n'empêche pas de rendre le reste : Moodle prévient l'élève.
+            ignored.append(name.encode("utf-8", "replace").decode()[:200])
+            continue
         size += target.stat().st_size
         if size > MAX_BYTES or len(result) >= 100:
             raise HTTPException(422, "Submission exceeds capture limits")
         result[name] = base64.b64encode(target.read_bytes()).decode()
-    files(result)
-    return {"files": result, "sha256": digest(result)}
+    if result:
+        files(result)
+    return {"files": result, "ignored": sorted(ignored)[:50], "sha256": digest(result)}
 
 
 @app.post("/v1/revoke")

@@ -1,4 +1,4 @@
-# Notebooks Moodle — version 0.1.0 alpha
+# Notebooks Moodle — version 0.1.1 alpha
 
 Cette implémentation ajoute un environnement Python individuel aux devoirs Moodle 5.2.
 Elle comprend les sources des deux plugins, le service de travail, le correcteur,
@@ -20,7 +20,7 @@ Moodle et son cron toutes les minutes. Les plugins n’exécutent jamais le code
 dans PHP. Les autres types de remise gardent leur circuit de correction existant.
 
 Pour produire les archives, lancer `python tools/build-notebook-release.py` à la racine
-du dépôt. Le dossier `dist/notebooks-0.1.0` contient les quatre ZIP Moodle, les sources
+du dépôt. Le dossier `dist/notebooks-0.1.1` contient les quatre ZIP Moodle, les sources
 de la plateforme et leurs empreintes SHA256. Les deux archives nommées `notebook` à
 l’intérieur s’installent à des emplacements différents : `local/notebook` et
 `mod/assign/submission/notebook`.
@@ -58,15 +58,18 @@ sudo sh provision-slots.sh /srv/notebooks 128
 
 Chaque emplacement a un quota disque dur de 2 Go. Le service refuse de créer un espace
 sans emplacement préparé. Les 128 emplacements concernent les espaces persistants
-(élève × devoir × version), pas seulement les sessions simultanées. Étendre le stockage
-et le nombre d’emplacements lorsque les cours s’accumulent. Ne pas déplacer ces dossiers
+(élève × devoir × version), pas seulement les sessions simultanées. Chaque nuit, Moodle libère
+l’espace des élèves dont la copie est remise depuis plus de 7 jours (réglage « Libérer l’espace
+d’une copie remise après », 0 pour ne jamais libérer) : la copie reste dans Moodle, et l’élève
+repart d’elle si l’enseignant rouvre sa remise. Les espaces jamais remis et ceux des enseignants
+sont gardés : étendre le stockage et le nombre d’emplacements s’ils s’accumulent. Ne pas déplacer ces dossiers
 sur un système sans quotas : le marqueur `.quota` atteste une préparation, il ne remplace
 pas la vérification régulière par `xfs_quota -x -c 'report -p -h' /srv/notebooks`.
 
 Depuis ce dossier sur la VM :
 
 ```sh
-docker build -f images/Dockerfile -t moodle-notebook-python:0.1.0 .
+docker build -f images/Dockerfile -t moodle-notebook-python:0.1.1 .
 docker build -f images/Dockerfile.proxy -t moodle-notebook-proxy:0.1.0 .
 cp .env.example .env
 # Compléter les valeurs, dont cinq secrets indépendants.
@@ -83,6 +86,9 @@ docker compose -f compose.grader.yml up -d --build
 Le correcteur lance au maximum quatre conteneurs simultanés. Ses entrées sont privées,
 le noyau de l’élève utilise l’UID 1000 et les résultats sont écrits par un contrôleur
 distinct. Aucun réseau, secret d’API ou socket Docker n’est fourni au noyau.
+Le service correcteur et l’image Python vont ensemble : le contrôleur contenu dans l’image rend
+l’état de chaque cellule, et le service refuse le résultat d’une image plus ancienne. Après une
+mise à jour du service, reconstruire l’image, puis vérifier de nouveau les sujets.
 Le socket Docker monté dans les services de contrôle leur donne un pouvoir important :
 les deux VM sont dédiées et leurs API ne doivent pas être exposées publiquement.
 
@@ -108,6 +114,8 @@ ce code côté serveur et ouvre uniquement le volume autorisé. Les sessions son
 toutes les 30 secondes ; en cas de refus ou d’indisponibilité Moodle, le service arrête
 le conteneur, y compris directement via Docker si le Hub ne répond plus. Les fichiers
 restent persistants. Vérifier la coupure en moins d’une minute pendant le pilote.
+Avec `local_classhours`, un notebook soumis aux heures de cours ou surveillé se ferme aussi à la
+fin de la séance, et ceux du même cours se ferment pendant un examen, même déjà ouverts.
 
 Chaque utilisateur possède un réseau Docker interne distinct. Aucun accès Internet
 n’est disponible par défaut ; le DNS externe est aussi fermé (résolveur de secours sur
@@ -137,7 +145,9 @@ les cellules identifiées : la correction rétablit l’ordre du maître et ses 
 cellules libres supplémentaires ne remplacent pas les cellules de réponse.
 
 L’élève sauvegarde, clique sur « Remettre dans Moodle », confirme la capture puis la remise
-native du devoir. La capture arrête le noyau pour figer les fichiers. Une capture n’est
+native du devoir. La capture arrête le noyau pour figer les fichiers. Les fichiers au nom
+ou au format non accepté (espace, accent, extension inconnue) sont laissés de côté et Moodle les
+nomme à l’élève. Une capture n’est
 pas une remise ; seule la remise native déclenche la correction. La déclaration de
 soumission Moodle n’est jamais acceptée automatiquement par le plugin.
 
@@ -149,7 +159,12 @@ existant décide du report automatique ; les réglages EFE existants restent app
 La proposition détaillée garde les deux scores dans son champ `notebook` et dans le
 suivi du notebook. Une correction ancienne est écartée si la tentative ou la note a changé.
 
-Une panne technique laisse la note en attente. Une erreur de code est notée par les tests.
+Une panne technique laisse la note en attente. Une erreur de code est notée par les tests : un test
+n’est réussi que si le noyau Python répond lui-même que la cellule s’est bien exécutée. Une boucle
+sans fin, un programme qui arrête Python ou le temps de la copie dépassé donnent des tests échoués.
+L’enseignant voit un signalement « À relire » quand une réponse touche à l’affichage des erreurs
+de Python, et la liste des fichiers fournis que l’élève a modifiés.
+Une vérification de sujet échouée se relance avec le même bouton une fois la cause corrigée.
 Limites : 60 secondes par cellule, cinq minutes par copie, 2 Go RAM, 1 vCPU, 128 processus.
 L’administrateur règle `CELL_TIMEOUT` (1–600 secondes) et `COPY_TIMEOUT` (1–3600 secondes)
 dans l’environnement du correcteur. Une validation exécute deux copies successives.
@@ -163,7 +178,8 @@ copies d’un cours silencieusement.
 
 La page de préparation liste les états et erreurs. `GET /v1/health` (authentifié) fournit
 les sessions enregistrées, les espaces persistants, les travaux par état et l’espace
-libre du volume d’état. Utiliser aussi `docker stats`, les journaux Compose et le rapport
+libre du volume d’état. `status` passe à `degraded` si une tâche de fond est arrêtée ou si sa
+dernière exécution a échoué (`last_error`). Utiliser aussi `docker stats`, les journaux Compose et le rapport
 de quotas ; alerter sur manque de disque, travaux bloqués et échec des sauvegardes.
 
 ## Sauvegardes et données personnelles
@@ -173,7 +189,9 @@ réactive ni tickets ni traitements distants. Elle ne restaure pas les espaces d
 non remis : sauvegarder également `/srv/notebooks`, les volumes `workspace-state`,
 `hub-state`, `grader-state`, les secrets et les digests des images.
 Une réinitialisation de cours conserve les sujets et efface les travaux ; après suppression
-de l’activité, le cron nettoie les versions orphelines et réessaie l’effacement distant si nécessaire.
+de l’activité, le cron nettoie les versions orphelines. Le cron fait aussi l’effacement distant, à
+la minute suivante, et le réessaie tant que le service ne répond pas : un service arrêté n’empêche
+plus de supprimer un cours. Un notebook réinitialisé ne se rouvre qu’une fois l’ancien travail effacé.
 
 Arrêter les services pour une sauvegarde cohérente des bases SQLite et des volumes, ou
 employer une procédure de snapshot cohérente documentée par l’exploitant. Tester une
@@ -200,7 +218,13 @@ php tests/grade_contract.php
 cd ../../tools/moodle-mcp && npm ci && npm test
 ```
 
+`tests/test_execute.py` lance un vrai noyau Python local (environ une minute).
 Sur la VM de test avec l’image construite : `NOTEBOOK_DOCKER_TESTS=1 PYTHON_IMAGE=... pytest -q`.
+**À faire en premier** : ces tests sont les seuls à passer par un vrai conteneur (dépôt des fichiers
+dans ses volumes temporaires, droits du contrôleur sur le noyau, dépassement de mémoire).
+Depuis un notebook ouvert, essayer aussi l’adresse de passerelle du réseau Docker (la première du
+réseau de l’élève) sur les ports 22 et 443 : si elle répond, la bloquer au pare-feu de la VM pour
+les réseaux des élèves.
 Dans un Moodle de test, lancer PHPUnit pour `local/notebook/tests/grading_test.php`, puis
 vérifier : remise et nouvelle tentative ; report automatique activé/désactivé ; note manuelle
 préservée ; EFE désactivé/immédiat/différé ; coupure d’une séance ouverte ; perte du Hub ;
@@ -214,3 +238,4 @@ déclencher leurs remises simultanément. Ne pas extrapoler la capacité depuis 
 Les tests ne démontrent pas une protection absolue contre un code conçu pour tromper
 le noyau Python lui-même : les tests fonctionnels sont une composante de l’évaluation,
 complétée par les explications, la relecture et les conditions de surveillance habituelles.
+Le signalement « À relire » aide cette relecture ; son absence ne prouve rien.

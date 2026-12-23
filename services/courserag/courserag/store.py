@@ -26,6 +26,10 @@ class Store:
                   hash TEXT, payload TEXT, status TEXT, error TEXT DEFAULT '', updated REAL,
                   UNIQUE(instance, source_id, revision));
             """)
+            # L'API et le worker ouvrent la base en même temps au démarrage.
+            db.execute("BEGIN IMMEDIATE")
+            if "crashes" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN crashes INTEGER DEFAULT 0")
 
     @contextmanager
     def connect(self):
@@ -55,7 +59,7 @@ class Store:
             if job:
                 # A retry after a transient failure is idempotent and reuses the same job.
                 if job["status"] == "failed":
-                    db.execute("UPDATE jobs SET status='queued', error='', payload=?, updated=? WHERE id=?",
+                    db.execute("UPDATE jobs SET status='queued', error='', crashes=0, payload=?, updated=? WHERE id=?",
                                (json.dumps(payload), time.time(), job["id"]))
                 return job["id"]
             db.execute("""INSERT INTO sources VALUES (?,?,?,?,?,0,?)
@@ -85,7 +89,10 @@ class Store:
     def recover(self):
         # Called once by the singleton worker at startup, never by the API.
         with self.connect() as db:
-            db.execute("UPDATE jobs SET status='queued' WHERE status='running'")
+            db.execute("UPDATE jobs SET crashes=crashes+1, status='queued' WHERE status='running'")
+            # Un document qui fait tomber le worker à chaque essai bloquerait toute la file.
+            db.execute("UPDATE jobs SET status='failed', error='unreadable_file', payload='', updated=? "
+                       "WHERE status='queued' AND crashes>=3", (time.time(),))
 
     def current(self, job):
         with self.connect() as db:

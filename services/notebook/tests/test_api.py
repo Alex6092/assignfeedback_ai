@@ -62,3 +62,95 @@ def test_workspaces_keep_identity_and_never_reuse_untracked_files(api, tmp_path,
     assert module.workspace({**identity, 'userid': 2}) == (root / '2', True)
     with pytest.raises(Exception, match='No quota-limited'):
         module.workspace({**identity, 'version': 4})
+
+
+def test_capture_leaves_out_unexpected_files_and_names_them(api, tmp_path, monkeypatch):
+    client, module = api
+    root = tmp_path / 'slots' / '0'
+    for name in ('assignment.ipynb', 'outils.py', 'données.csv', 'Sans titre.ipynb', 'notes.md', 'sous/x.csv',
+                 '__pycache__/outils.cpython-312.pyc', '.ipynb_checkpoints/assignment-checkpoint.ipynb'):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text('contenu', encoding='utf-8')
+    monkeypatch.setenv('WORKSPACE_ROOT', str(tmp_path / 'slots'))
+
+    async def stopped(username):
+        pass
+    monkeypatch.setattr(module, 'stop', stopped)
+    module.store.session('lease', 'm-1', {'slot': '0'})
+    headers = {'Authorization': 'Bearer ' + 's' * 48}
+    response = client.post('/v1/capture', headers=headers, json={'lease': 'lease'})
+    assert response.status_code == 200, response.text
+    assert sorted(response.json()['files']) == ['assignment.ipynb', 'outils.py', 'sous/x.csv']
+    assert response.json()['ignored'] == ['Sans titre.ipynb', 'données.csv', 'notes.md']
+    # Rien à rendre : Moodle explique qu'il manque le notebook, au lieu d'une panne.
+    for name in ('assignment.ipynb', 'outils.py', 'sous/x.csv'):
+        (root / name).unlink()
+    assert client.post('/v1/capture', headers=headers, json={'lease': 'lease'}).json()['files'] == {}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """Attentes supprimées ; la boucle testée s'arrête au bout de quelques tours."""
+    import asyncio
+    turns = []
+
+    async def sleep(seconds):
+        turns.append(seconds)
+        if len(turns) > 6:
+            raise asyncio.CancelledError
+    monkeypatch.setattr(asyncio, 'sleep', sleep)
+    return turns
+
+
+def test_grader_survives_a_full_disk_and_health_tells_it(api, monkeypatch, clock):
+    import asyncio
+    import sqlite3
+    client, module = api
+    import notebook_service.runner as runner
+    monkeypatch.setattr(runner, 'run_job', lambda job: {'score': 70})
+    ident = module.store.enqueue('grade-1', 'grade', {'attempt': 1})
+    claim, finish, failures = module.store.claim, module.store.finish, []
+
+    def broken(real):
+        def call(*args, **kwargs):
+            if failures.count(real.__name__) < 2:
+                failures.append(real.__name__)
+                raise sqlite3.OperationalError('database or disk is full')
+            return real(*args, **kwargs)
+        return call
+    monkeypatch.setattr(module.store, 'claim', broken(claim))
+    monkeypatch.setattr(module.store, 'finish', broken(finish))
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(module.worker())
+    assert module.store.get(ident)['result'] == {'score': 70}
+    assert module.background['last_error']['type'] == 'OperationalError'
+    headers = {'Authorization': 'Bearer ' + 's' * 48}
+    assert client.get('/v1/health', headers=headers).json()['status'] == 'ok'
+    module.background['last_ok'] = 0
+    assert client.get('/v1/health', headers=headers).json()['status'] == 'degraded'
+
+
+def test_session_check_survives_a_database_error(api, monkeypatch, clock):
+    import asyncio
+    import sqlite3
+    _, module = api
+    module.store.session('lease', 'm-1', {'slot': '0'})
+    sessions, stops, failures = module.store.sessions, [], []
+
+    def flaky():
+        if len(failures) < 2:
+            failures.append(1)
+            raise sqlite3.OperationalError('disk I/O error')
+        return sessions()
+
+    async def refused(action, data):
+        return {'allowed': False}
+
+    async def stop(username):
+        stops.append(username)
+    monkeypatch.setattr(module.store, 'sessions', flaky)
+    monkeypatch.setattr(module, 'moodle', refused)
+    monkeypatch.setattr(module, 'stop', stop)
+    with pytest.raises(asyncio.CancelledError):
+        asyncio.run(module.leases())
+    assert stops == ['m-1'] and sessions() == []

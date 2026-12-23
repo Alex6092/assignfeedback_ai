@@ -46,6 +46,10 @@ class Store:
             if row:
                 if row["fingerprint"] != fingerprint:
                     raise ValueError("Idempotency key reused with a different payload")
+                if row["status"] == "failed":
+                    # La même demande revient après un échec : la cause a pu être corrigée.
+                    db.execute("UPDATE jobs SET status='queued', result=NULL, error=NULL, payload=?, updated=? WHERE id=?",
+                               (json.dumps(payload), time.time(), row["id"]))
                 return row["id"]
             ident = uuid.uuid4().hex
             db.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)",
@@ -53,24 +57,25 @@ class Store:
             return ident
 
     def get(self, ident):
+        """État et résultat seulement : le contenu peut peser 20 Mo et l'état est lu chaque minute."""
         with self.connect() as db:
-            row = db.execute("SELECT * FROM jobs WHERE id=?", (ident,)).fetchone()
+            row = db.execute("SELECT id,status,result,error FROM jobs WHERE id=?", (ident,)).fetchone()
         if not row:
             raise KeyError(ident)
-        return {**dict(row), "payload": json.loads(row["payload"]),
-                "result": json.loads(row["result"]) if row["result"] else None}
+        return {**dict(row), "result": json.loads(row["result"]) if row["result"] else None}
 
     def claim(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             # A lease exceeds the hard Docker timeout. Recover interrupted jobs.
-            lease = 2 * min(3600, max(1, int(os.getenv('COPY_TIMEOUT', '300')))) + 60
+            lease = 2 * min(3600, max(1, int(os.getenv('COPY_TIMEOUT', '300')))) + 180
             db.execute("UPDATE jobs SET status='queued' WHERE status='running' AND updated<?", (time.time() - lease,))
-            row = db.execute("SELECT id FROM jobs WHERE status='queued' ORDER BY updated LIMIT 1").fetchone()
+            row = db.execute("SELECT id,kind,payload FROM jobs WHERE status='queued' ORDER BY updated LIMIT 1").fetchone()
             if not row:
                 return None
-            db.execute("UPDATE jobs SET status='running', updated=? WHERE id=?", (time.time(), row["id"]))
-        return self.get(row["id"])
+            updated = time.time()
+            db.execute("UPDATE jobs SET status='running', updated=? WHERE id=?", (updated, row["id"]))
+        return {**dict(row), "payload": json.loads(row["payload"]), "updated": updated}
 
     def recover(self):
         """Call only after the dedicated grader's old containers have been stopped."""
@@ -84,7 +89,12 @@ class Store:
             if lease is not None:
                 where += ' AND updated=?'
                 params.append(lease)
-            return db.execute("UPDATE jobs SET status=?, result=?, error=?, updated=? WHERE " + where, params).rowcount == 1
+            if db.execute("UPDATE jobs SET status=?, result=?, error=?, updated=? WHERE " + where, params).rowcount != 1:
+                return False
+            # Le sujet et la copie ne servent plus ; le propriétaire reste, pour l'effacement des données.
+            payload = json.loads(db.execute("SELECT payload FROM jobs WHERE id=?", (ident,)).fetchone()[0])
+            db.execute("UPDATE jobs SET payload=? WHERE id=?", (json.dumps({"owner": payload.get("owner", {})}), ident))
+            return True
 
     def session(self, ident, username, payload):
         with self.connect() as db:

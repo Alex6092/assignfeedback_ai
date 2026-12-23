@@ -29,8 +29,17 @@ class retrieval {
             }
             $result = client::call('POST', '/v1/search', ['instance' => client::instance(),
                 'course_id' => (int)$access->course->id, 'query' => $query, 'allowed' => $refs, 'limit' => 6]);
-            // Recompute rights AND hashes after the remote request (including chapter/lesson changes).
-            $fresh = manager::allowed((int)$access->course->id, (int)$access->cm->id, (int)$USER->id, true);
+            // Recompute rights AND hashes after the remote request (including chapter/lesson changes),
+            // seulement pour les activités citées : relire tout le cours coûterait autant que la première fois.
+            $cited = [];
+            foreach (array_slice($result['hits'] ?? [], 0, 6) as $hit) {
+                $source = $allowed[(int)($hit['source_id'] ?? 0)] ?? null;
+                if ($source) {
+                    $cited[$source['cmid']] = $source['cmid'];
+                }
+            }
+            $fresh = $cited ? manager::allowed((int)$access->course->id, (int)$access->cm->id, (int)$USER->id, true,
+                array_values($cited)) : [];
             $out = $empty;
             $chars = 0;
             foreach (array_slice($result['hits'] ?? [], 0, 6) as $hit) {
@@ -135,14 +144,28 @@ class retrieval {
 
     /** Fail closed for historical source references; do not re-inject revoked assistant turns. */
     public static function filter_history(array $rows, \stdClass $access): array {
-        global $USER;
+        global $DB, $USER;
         $withrefs = array_filter($rows, function($r) { return $r->role === 'assistant' && !empty($r->ragrefs); });
         if (!$withrefs) {
             return $rows;
         }
+        // Seules les activités citées dans cette conversation sont à contrôler.
+        $ids = [];
+        foreach ($withrefs as $row) {
+            $refs = json_decode($row->ragrefs, true);
+            foreach (is_array($refs) ? $refs : [] as $ref) {
+                $ids[(int)($ref['source_id'] ?? 0)] = true;
+            }
+        }
         try {
+            $cmids = [];
+            foreach ($DB->get_records('local_courserag_source', ['courseid' => (int)$access->course->id], '', 'id, cmid') as $row) {
+                if (isset($ids[(int)$row->id])) {
+                    $cmids[] = (int)$row->cmid;
+                }
+            }
             $allowed = get_config('local_aichat', 'promptonly') ? []
-                : manager::allowed((int)$access->course->id, (int)$access->cm->id, (int)$USER->id);
+                : manager::allowed((int)$access->course->id, (int)$access->cm->id, (int)$USER->id, false, $cmids);
         } catch (\Throwable $e) {
             $allowed = [];
         }

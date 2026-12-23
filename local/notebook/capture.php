@@ -9,9 +9,12 @@ $PAGE->set_url(new moodle_url('/local/notebook/capture.php', ['cmid' => $cmid, '
 $PAGE->set_title(get_string('capture', 'local_notebook'));
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require_sesskey();
-    $id = \local_notebook\manager::capture($cmid, $teacher);
+    $ignored = [];
+    $id = \local_notebook\manager::capture($cmid, $teacher, $ignored);
     redirect(new moodle_url($teacher ? '/local/notebook/manage.php' : '/mod/assign/view.php',
-        $teacher ? ['cmid' => $cmid, 'version' => $id] : ['id' => $cmid, 'action' => 'submit']));
+        $teacher ? ['cmid' => $cmid, 'version' => $id] : ['id' => $cmid, 'action' => 'submit']),
+        $ignored ? get_string('ignoredfiles', 'local_notebook', s(implode(', ', $ignored))) : '', null,
+        \core\output\notification::NOTIFY_WARNING);
 }
 echo $OUTPUT->header();
 echo $OUTPUT->notification(get_string('capture_help', 'local_notebook'), 'info');

@@ -1,4 +1,14 @@
-# État de livraison — 12 novembre 2026
+# État de livraison
+
+## Version 0.1.1 — 23 décembre 2026
+
+Plugin `local_courserag` 0.1.1 (2026122700), service 0.1.1 (API et worker ; image des embeddings
+inchangée). Sur le poste de développement : 25 tests Python réussis ; dans un Moodle 5.2 de test,
+26 vérifications réussies avec l'API, la file et le worker réels en HTTPS local, Qdrant en mémoire
+et un modèle factice (documents illisibles, pannes, droits, dérogations de leçon, coût, cours
+supprimé, mise à niveau). Rien n'a été essayé sur la VM ni avec les vrais modèles pour cette version.
+
+## Version 0.1.0 — 12 novembre 2026
 
 Service installé sur la VM Debian `172.29.254.23`
 (8 vCPU, 16 Go de RAM, 100 Go SSD, CPU seul).

@@ -42,7 +42,20 @@ class assign_submission_notebook extends assign_submission_plugin {
     public function view_summary(stdClass $submission, &$showviewlink) {
         $run = \local_notebook\manager::run_for_submission((int)$submission->id);
         $showviewlink = (bool)$run;
-        return $run ? s(get_string('captured', 'assignsubmission_notebook', userdate($run->timecreated))) : $this->links();
+        return $run ? s(get_string('captured', 'assignsubmission_notebook', userdate($run->timecreated))) . $this->alerts($run)
+            : $this->links();
+    }
+
+    /** Signalements de la correction, pour l'enseignant seulement. */
+    private function alerts(stdClass $run) {
+        if (!has_capability('mod/assign:grade', $this->assignment->get_context())) {
+            return '';
+        }
+        $html = '';
+        foreach (\local_notebook\grading::alerts($run) as $alert) {
+            $html .= html_writer::div(s($alert), 'alert alert-warning p-2 mt-2');
+        }
+        return $html;
     }
 
     public function view(stdClass $submission) {
@@ -59,8 +72,19 @@ class assign_submission_notebook extends assign_submission_plugin {
 
     public function get_files(stdClass $submission, stdClass $user) {
         $run = \local_notebook\manager::run_for_submission((int)$submission->id);
-        return $run ? get_file_storage()->get_area_files($this->assignment->get_context()->id,
+        $files = $run ? get_file_storage()->get_area_files($this->assignment->get_context()->id,
             'assignsubmission_notebook', 'submission', $run->id, 'filepath, filename', false) : [];
+        // « Télécharger toutes les remises » nomme les fichiers de l'archive d'après ces clés et ne
+        // garde que le dernier élément du chemin : le dossier de l'élève passe dans le nom.
+        $result = [];
+        foreach ($files as $file) {
+            $name = str_replace('/', '_', ltrim($file->get_filepath(), '/')) . $file->get_filename();
+            while (isset($result[$name])) {
+                $name = '_' . $name;
+            }
+            $result[$name] = $file;
+        }
+        return $result;
     }
 
     public function delete_instance() {
@@ -68,7 +92,7 @@ class assign_submission_notebook extends assign_submission_plugin {
         $cmid = $this->assignment->get_course_module()->id;
         if ($DB->record_exists('local_notebook_launch', ['cmid' => $cmid])
                 || $DB->record_exists('local_notebook_run', ['cmid' => $cmid])) {
-            \local_notebook\manager::erase_remote((int)$cmid);
+            \local_notebook\manager::forget_remote((int)$cmid);
         }
         get_file_storage()->delete_area_files($this->assignment->get_context()->id, 'assignsubmission_notebook');
         // Also called by course reset: preserve teaching material. Cron removes orphan subjects after deletion.

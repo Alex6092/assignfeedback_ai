@@ -37,7 +37,7 @@ class grading {
             throw new \moodle_exception('notready', 'local_notebook');
         }
         $lock = \core\lock\lock_config::get_lock_factory('local_notebook')->get_lock('grade-' . $run->id, 10);
-        if (!$lock) { throw new \moodle_exception('serviceerror', 'local_notebook'); }
+        if (!$lock) { throw new \moodle_exception('busy', 'local_notebook'); }
         $tx = null;
         try {
             self::check_target($assignid, $userid, $gradeid);
@@ -134,6 +134,27 @@ class grading {
         }
     }
 
+    /**
+     * Ce que l'enseignant doit savoir avant de se fier au score des tests.
+     *
+     * @return string[] phrases en texte simple
+     */
+    public static function alerts(\stdClass $run): array {
+        $tests = json_decode((string)($run->tests ?? ''), true) ?: [];
+        $out = [];
+        foreach ($tests['alerts'] ?? [] as $alert) {
+            $out[] = get_string('alertdisplay', 'local_notebook', (object)['place' => (string)$alert['place'],
+                'words' => implode(', ', (array)$alert['words'])]);
+        }
+        if (in_array($tests['stopped'] ?? '', ['kernel', 'time'], true)) {
+            $out[] = get_string('alertstopped' . $tests['stopped'], 'local_notebook');
+        }
+        if (!empty($tests['changed_files'])) {
+            $out[] = get_string('alertfiles', 'local_notebook', implode(', ', $tests['changed_files']));
+        }
+        return $out;
+    }
+
     public static function input(\stdClass $run): array {
         $files = manager::run_files($run);
         $nb = json_decode(base64_decode($files['assignment.ipynb']), true, 512, JSON_THROW_ON_ERROR);
@@ -143,7 +164,10 @@ class grading {
             $parts[] = 'Cellule ' . ($index + 1) . ' (' . $cell['cell_type'] . ")\n"
                 . (is_array($source) ? implode('', $source) : $source);
         }
-        $parts[] = "Résultats des tests (points déjà calculés) :\n" . $run->tests;
+        // Les signalements sont pour l'enseignant : l'IA les répéterait à l'élève.
+        $tests = json_decode((string)$run->tests, true) ?: [];
+        unset($tests['alerts'], $tests['changed_files']);
+        $parts[] = "Résultats des tests (points déjà calculés) :\n" . json_encode($tests, JSON_UNESCAPED_UNICODE);
         $text = implode("\n\n", $parts);
         if (strlen($text) > 200000) {
             throw new \moodle_exception('invalidbundle', 'local_notebook');

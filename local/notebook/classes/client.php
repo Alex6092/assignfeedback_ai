@@ -34,8 +34,19 @@ class client {
         $body = $data === null ? $curl->get($url . $path, [], $options)
             : $curl->post($url . $path, json_encode($data, JSON_THROW_ON_ERROR), $options);
         $info = $curl->get_info();
-        if ($curl->get_errno() || ($info['http_code'] ?? 0) >= 300 || ($info['http_code'] ?? 0) < 200) {
-            throw new \moodle_exception('serviceerror', 'local_notebook', '', (int)($info['http_code'] ?? 0));
+        if (!$curl->get_errno() && !$info) {
+            // Aucune requête partie : l'adresse est refusée par la sécurité HTTP de Moodle.
+            throw new \moodle_exception('blocked', 'local_notebook');
+        }
+        $code = $curl->get_errno() ? 0 : (int)($info['http_code'] ?? 0);
+        if ($code === 422) {
+            // Demande comprise et refusée : la refaire à l'identique ne changerait rien.
+            $detail = json_decode((string)$body, true)['detail'] ?? '';
+            throw new \moodle_exception('servicerefused', 'local_notebook', '',
+                \core_text::substr(is_string($detail) ? $detail : json_encode($detail), 0, 200));
+        }
+        if ($code >= 300 || $code < 200) {
+            throw new \moodle_exception('serviceerror', 'local_notebook', '', $code);
         }
         $result = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         if (!is_array($result)) {

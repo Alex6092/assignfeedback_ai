@@ -33,8 +33,17 @@ class client {
             $options['CURLOPT_CUSTOMREQUEST'] = $method;
             $response = $curl->post($url . $path, $json, $options);
         }
-        $code = (int)($curl->get_info()['http_code'] ?? 0);
-        if ($curl->get_errno() || $code < 200 || $code >= 300) {
+        $info = $curl->get_info();
+        if (!$curl->get_errno() && !$info) {
+            // Aucune requête partie : l'adresse est refusée par la sécurité HTTP de Moodle.
+            throw new \moodle_exception('blocked', 'local_courserag');
+        }
+        $code = (int)($info['http_code'] ?? 0);
+        if ($curl->get_errno()) {
+            // Service joint mais trop lent (408), à distinguer d'un service injoignable (0).
+            $code = (int)$curl->get_errno() === 28 && !empty($info['connect_time']) ? 408 : 0;
+        }
+        if ($code < 200 || $code >= 300) {
             throw new \moodle_exception('serviceerror', 'local_courserag', '', $code);
         }
         $decoded = json_decode($response, true, 512, JSON_THROW_ON_ERROR);

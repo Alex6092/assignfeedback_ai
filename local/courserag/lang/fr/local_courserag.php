@@ -7,6 +7,7 @@ $string['serviceurl'] = 'URL HTTPS du service RAG';
 $string['credentials'] = 'Définir $CFG->local_courserag_instance et $CFG->local_courserag_token dans config.php. Aucun jeton enseignant Moodle n’est nécessaire.';
 $string['notconfigured'] = 'Le service de recherche dans les cours n’est pas configuré.';
 $string['serviceerror'] = 'Le service de recherche est indisponible (HTTP {$a}).';
+$string['blocked'] = 'L’adresse du service de recherche est bloquée par la sécurité HTTP de Moodle. L’administrateur peut l’autoriser dans Administration du site → Général → Sécurité HTTP.';
 $string['reconcile'] = 'Réconcilier les ressources du RAG';
 $string['poll'] = 'Suivre les indexations des cours';
 $string['exclude'] = 'Exclure cette ressource de la recherche du tuteur';

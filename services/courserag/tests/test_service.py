@@ -254,3 +254,63 @@ def test_private_question_is_not_persisted(system):
     with store.connect() as db:
         dump = '\n'.join(db.iterdump())
     assert 'PRIVATE_STUDENT_QUESTION' not in dump
+
+
+def fail_code(system, embed, **changes):
+    store, index, client = system
+    job_id = store.enqueue(source(**changes))
+    process(store, index, embed, store.claim())
+    return store.get_job(job_id, INSTANCE)["error"]
+
+
+def test_windows_text_files_are_read():
+    def read(raw):
+        return extract({"format": "txt", "content": base64.b64encode(raw).decode()})[0][1]
+    text = "Le réseau relie deux équipements : débit élevé."
+    assert read(text.encode("cp1252")) == text
+    assert read(text.encode("utf-16")) == text
+    assert read(text.encode("utf-8-sig")) == text
+
+
+def test_unreadable_documents_get_a_final_code(system):
+    store, index, client = system
+    for position, (kind, raw) in enumerate([("txt", b"\x00\x01\x02binaire"), ("pdf", b"%PDF-1.4 abime"), ("docx", b"PK abime")]):
+        data = source(source_id=position + 1, kind=kind).model_copy(update={"content": base64.b64encode(raw).decode()})
+        job_id = store.enqueue(data)
+        process(store, index, fake_embed, store.claim())
+        assert store.get_job(job_id, INSTANCE)["error"] == "unreadable_file"
+
+
+def test_stopped_model_is_not_blamed_on_the_document(system):
+    import httpx
+    def stopped(*args, **kwargs):
+        raise httpx.ConnectError("refused")
+    def slow(*args, **kwargs):
+        raise httpx.ReadTimeout("slow")
+    assert fail_code(system, stopped) == "service_unavailable"
+    assert fail_code(system, slow, source_id=2) == "processing_failed"
+
+
+def test_document_that_kills_the_worker_leaves_the_queue(system):
+    store, index, client = system
+    poison, healthy = store.enqueue(source()), store.enqueue(source(source_id=2))
+    for _ in range(3):
+        assert store.claim()["id"] == poison
+        store.recover()
+    assert store.get_job(poison, INSTANCE)["error"] == "unreadable_file"
+    assert store.claim()["id"] == healthy
+    # Une reprise demandée par Moodle repart de zéro.
+    assert store.enqueue(source()) == poison
+    assert store.get_job(poison, INSTANCE)["status"] == "queued"
+
+
+def test_existing_database_is_upgraded(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "old.sqlite")
+    db.execute("""CREATE TABLE jobs (id INTEGER PRIMARY KEY, instance TEXT, source_id INTEGER, revision INTEGER,
+        hash TEXT, payload TEXT, status TEXT, error TEXT DEFAULT '', updated REAL, UNIQUE(instance, source_id, revision))""")
+    db.execute("INSERT INTO jobs VALUES (1, 'i', 1, 1, 'h', '', 'done', '', 0)")
+    db.commit()
+    db.close()
+    for _ in range(2):
+        assert Store(tmp_path / "old.sqlite").get_job(1, "i")["status"] == "done"

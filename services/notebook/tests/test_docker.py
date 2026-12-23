@@ -48,3 +48,21 @@ def add(a, b): return a + b
     result = run_job({'kind': 'grade', 'payload': {'bundle': spec,
         'files': {'assignment.ipynb': base64.b64encode(json.dumps(student).encode()).decode()}}})
     assert result['score'] == 100
+
+
+@pytest.mark.parametrize('body', [
+    '    while True: pass',
+    '    while True:\n        try:\n            x = int(input()); break\n        except:\n            pass',
+    '    import os; os._exit(0)',
+    '    return bytearray(4 * 1024 ** 3)',  # Au-delà des 2 Go du conteneur.
+])
+def test_blocked_or_stopped_kernel_gives_a_grade_not_a_failure(body, monkeypatch):
+    monkeypatch.setenv('CELL_TIMEOUT', '5')
+    spec = sample()
+    from notebook_service.runner import environment
+    spec['environment'] = environment()
+    student = copy.deepcopy(spec['master'])
+    student['cells'][1]['source'] = 'def add(a, b):\n' + body
+    result = run_job({'kind': 'grade', 'payload': {'bundle': spec,
+        'files': {'assignment.ipynb': base64.b64encode(json.dumps(student).encode()).decode()}}})
+    assert result['score'] == 0

@@ -4,12 +4,18 @@ import copy
 import io
 import json
 import os
+import re
 import tarfile
 import tempfile
 import time
 from pathlib import Path
 
 from .contracts import bundle, files, reconstruct
+
+# Code d'une réponse qui touche à l'affichage des erreurs ou au noyau : à relire par l'enseignant.
+# C'est un signalement, pas une protection : un code écrit pour tromper peut l'éviter.
+SUSPECT = re.compile(r'\b(get_ipython|showtraceback|showsyntaxerror|set_custom_exc|excepthook|InteractiveShell'
+                     r'|ipykernel|execute_reply|do_execute)\b')
 
 
 def release(master):
@@ -23,8 +29,9 @@ def release(master):
     # Hidden tests must not be recoverable from cell metadata or attachments.
     for cell in nb.cells:
         meta = cell.metadata.get("nbgrader", {})
-        cell.metadata = {"nbgrader": {k: v for k, v in meta.items()
-                                    if k in {"grade", "grade_id", "solution", "locked", "points", "schema_version"}}}
+        kept = {k: v for k, v in meta.items()
+                if k in {"grade", "grade_id", "solution", "locked", "points", "schema_version"}}
+        cell.metadata = {"nbgrader": kept} if kept else {}
         cell.pop("attachments", None)
     nb.metadata = {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}}
     return json.loads(nbformat.writes(nb))
@@ -68,7 +75,9 @@ def execute(nb, attachments, image):
         container = client.containers.create(
             image, ["python", "/opt/notebook/execute.py"], user="0:0", network_mode="none",
             mem_limit="2g", nano_cpus=1_000_000_000, pids_limit=128, read_only=True,
-            cap_drop=["ALL"], cap_add=["SETUID", "SETGID", "SETPCAP"], security_opt=["no-new-privileges:true"],
+            # KILL : le contrôleur (root) doit pouvoir interrompre et arrêter le noyau (UID 1000),
+            # qui, lui, perd toutes les capacités au démarrage (images/kernel.json).
+            cap_drop=["ALL"], cap_add=["SETUID", "SETGID", "SETPCAP", "KILL"], security_opt=["no-new-privileges:true"],
             tmpfs={"/tmp": "rw,nosuid,nodev,size=256m", "/work": "rw,nosuid,nodev,size=128m,uid=1000,gid=1000",
                    "/input": "rw,nosuid,nodev,size=32m,mode=0700", "/results": "rw,nosuid,nodev,size=32m,mode=0700"},
             environment={"HOME": "/tmp", "CELL_TIMEOUT": str(min(600, max(1, int(os.getenv("CELL_TIMEOUT", "60"))))),
@@ -85,10 +94,13 @@ def execute(nb, attachments, image):
                 info.size = 0
                 tar.addfile(info)
             container.put_archive("/input", marker.getvalue())
-            deadline = time.monotonic() + min(3600, max(1, int(os.getenv('COPY_TIMEOUT', '300'))))
+            # execute.py respecte lui-même le temps de la copie ; la marge couvre le démarrage du noyau.
+            deadline = time.monotonic() + min(3600, max(1, int(os.getenv('COPY_TIMEOUT', '300')))) + 25
             while time.monotonic() < deadline:
                 container.reload()
                 if container.status != 'running':
+                    if container.attrs.get('State', {}).get('OOMKilled'):
+                        raise RuntimeError('The notebook exceeded the memory limit')
                     raise RuntimeError('Execution infrastructure failed')
                 if container.exec_run(['test', '-f', '/results/complete'], user='0:0').exit_code == 0:
                     break
@@ -103,6 +115,10 @@ def execute(nb, attachments, image):
                 output = json.load(tar.extractfile(tar.getmembers()[0]))
         finally:
             container.remove(force=True)
+    return score(nb, output)
+
+
+def score(nb, output):
     # Points and identifiers come from the trusted input, never from result metadata.
     earned, maximum, outcomes = 0.0, 0.0, []
     if len(output.get("cells", [])) != len(nb["cells"]):
@@ -113,13 +129,27 @@ def execute(nb, attachments, image):
             points = float(meta["points"])
             maximum += points
             actual = output["cells"][index]
-            passed = actual.get("execution_count") is not None and not any(
+            state = actual.get("metadata", {}).get("moodle_state")
+            if state not in ("ok", "error", "not_run"):
+                raise RuntimeError("The execution image is older than this service: rebuild it, then validate the assignment again")
+            # Seule la réponse du noyau compte ; l'erreur affichée reste un second contrôle.
+            passed = state == "ok" and not any(
                 o.get("output_type") == "error" for o in actual.get("outputs", []))
             earned += points if passed else 0
             # Do not return hidden test source, traceback or stdout.
             outcomes.append({"id": meta["grade_id"], "passed": passed, "points": points if passed else 0,
                              "maximum": points})
-    return {"score": round(earned / maximum * 100, 2), "tests": outcomes}
+    return {"score": round(earned / maximum * 100, 2), "tests": outcomes,
+            "stopped": output.get("metadata", {}).get("moodle_stopped")}
+
+
+def alerts(nb, submitted):
+    """Endroits d'une copie à relire : identifiant de la réponse ou nom du fichier .py, et mots trouvés."""
+    sources = [(cell["metadata"]["nbgrader"]["grade_id"], cell["source"]) for cell in nb["cells"]
+               if cell["cell_type"] == "code" and cell.get("metadata", {}).get("nbgrader", {}).get("solution")]
+    sources += [(name, raw.decode('utf-8', 'replace')) for name, raw in submitted.items() if name.endswith('.py')]
+    found = [{"place": place, "words": sorted(set(SUSPECT.findall(source)))} for place, source in sources]
+    return [item for item in found if item["words"]][:20]
 
 
 def run_job(job):
@@ -141,5 +171,9 @@ def run_job(job):
         submitted = files(payload["files"])
         nb = json.loads(submitted.pop("assignment.ipynb"))
         attachments = {**spec["files"], **{n: base64.b64encode(b).decode() for n, b in submitted.items()}}
-        return execute(reconstruct(spec["master"], nb), attachments, image)
+        copy_nb = reconstruct(spec["master"], nb)
+        # Les fichiers de l'élève remplacent ceux du sujet, utile quand il doit compléter un .py.
+        changed = [name for name, content in spec["files"].items()
+                   if name in submitted and submitted[name] != base64.b64decode(content)]
+        return {**execute(copy_nb, attachments, image), "alerts": alerts(copy_nb, submitted), "changed_files": changed}
     raise ValueError("Unknown job kind")

@@ -1,4 +1,23 @@
-# Bilan de livraison — 11 novembre 2026
+# Bilan de livraison
+
+## Version 0.1.1 — 23 décembre 2026
+
+Plugins `local_notebook` et `assignsubmission_notebook` 0.1.1 (2026122700), services 0.1.1.
+Les sections suivantes décrivent la livraison initiale du 11 novembre et restent valables.
+
+| Contrôle | Résultat |
+|---|---|
+| Tests Python, CPython 3.12 sous Windows | 39 réussis ; 6 tests Docker non exécutés |
+| Moodle 5.2 de test : duplication, sauvegarde et restauration d’un cours, import, corbeille | 19 vérifications réussies, devoirs avec et sans notebook |
+| Moodle 5.2 de test et services réels en HTTPS local, Docker remplacé par un noyau Python local | 35 vérifications réussies : vérification d’un sujet, ouverture, capture, tests, relance après échec, libération des espaces, suppression et réinitialisation avec service arrêté |
+| Heures de cours, activité surveillée, mode examen, calcul de la note, archive des remises, mise à niveau | 17 vérifications réussies |
+
+Aucun conteneur n’a encore été lancé : commencer la réception par les tests Docker. Trois points
+n’ont été contrôlés qu’à la lecture : dépôt des fichiers dans les volumes temporaires d’un conteneur
+en lecture seule, arrêt du noyau (UID 1000) par le contrôleur grâce à la capacité `KILL`, et
+dépassement de mémoire.
+
+## Version 0.1.0 — 11 novembre 2026
 
 Version alpha destinée à une installation de test. Aucun déploiement sur le Moodle
 de l’établissement ni sur Proxmox n’a été effectué pendant cette implémentation.

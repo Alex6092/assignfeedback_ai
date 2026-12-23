@@ -6,7 +6,7 @@ class poll extends \core\task\scheduled_task {
     public function execute() {
         global $DB;
         foreach ($DB->get_fieldset_sql("SELECT DISTINCT courseid FROM {local_courserag_source}
-                WHERE status IN ('pending', 'indexing', 'error')") as $id) {
+                WHERE status IN ('pending', 'indexing') OR (status = 'error' AND nextretry <= ?)", [time()]) as $id) {
             \local_courserag\manager::schedule((int)$id);
         }
     }

@@ -7,8 +7,12 @@ class catalog {
     const MODS = ['page', 'book', 'lesson', 'resource', 'folder'];
     const FORMATS = ['pdf', 'docx', 'txt', 'md'];
 
-    /** Metadata and raw HTML only; binary bytes are read by the async exporter, not student requests. */
-    public static function scan(int $courseid, ?int $userid = null, bool $fresh = false): array {
+    /**
+     * Metadata and raw HTML only; binary bytes are read by the async exporter, not student requests.
+     *
+     * @param int[]|null $cmids limite la lecture à ces activités
+     */
+    public static function scan(int $courseid, ?int $userid = null, bool $fresh = false, ?array $cmids = null): array {
         global $DB;
         $out = [];
         // Read cacherev from the database, not the request's cached $COURSE object.
@@ -27,7 +31,8 @@ class catalog {
         $modinfo = get_fast_modinfo($course, $userid ?? -1);
         $policies = $DB->get_records('local_courserag_policy', ['courseid' => $courseid], '', 'cmid,excluded');
         foreach ($modinfo->get_cms() as $cm) {
-            if (!in_array($cm->modname, self::MODS, true) || !empty($policies[$cm->id]->excluded)) {
+            if (!in_array($cm->modname, self::MODS, true) || !empty($policies[$cm->id]->excluded)
+                    || ($cmids !== null && !in_array((int)$cm->id, $cmids, true))) {
                 continue;
             }
             // Hidden sources are never indexed, including when the current user is an administrator.
@@ -39,6 +44,9 @@ class catalog {
                 continue;
             }
             $record = $DB->get_record($cm->modname, ['id' => $cm->instance]);
+            if ($record && $userid !== null && $cm->modname === 'lesson') {
+                $record = self::effective_lesson($record, $userid);
+            }
             if (!$record || ($cm->modname === 'lesson' && !self::simple_lesson($record))) {
                 continue;
             }
@@ -96,6 +104,18 @@ class catalog {
             return false;
         }
         return true;
+    }
+
+    /** Dates, mot de passe et durée tels que cet utilisateur les a, dérogations comprises. */
+    private static function effective_lesson(\stdClass $record, int $userid): \stdClass {
+        global $CFG, $DB;
+        if (!$DB->record_exists('lesson_overrides', ['lessonid' => $record->id])) {
+            return $record;
+        }
+        require_once($CFG->dirroot . '/mod/lesson/locallib.php');
+        $lesson = new \lesson(clone $record);
+        $lesson->update_effective_access($userid);
+        return $lesson->properties();
     }
 
     /** Conservative V1: no questions, passwords, timers, dependencies or non-linear jumps. */

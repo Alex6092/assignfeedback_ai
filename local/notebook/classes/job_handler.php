@@ -31,7 +31,7 @@ class job_handler implements \local_aifeedback\async_handler {
         global $DB;
         if (isset($payload->generationid)) {
             $lock = \core\lock\lock_config::get_lock_factory('local_notebook')->get_lock('generate-' . $payload->generationid, 10);
-            if (!$lock) { throw new \moodle_exception('serviceerror', 'local_notebook'); }
+            if (!$lock) { throw new \moodle_exception('busy', 'local_notebook'); }
             try {
                 $job = $DB->get_record('local_notebook_gen', ['id' => $payload->generationid, 'status' => 'pending']);
                 if (!$job) {
@@ -62,7 +62,7 @@ class job_handler implements \local_aifeedback\async_handler {
         }
         $lock = \core\lock\lock_config::get_lock_factory('local_notebook')->get_lock('grade-' . $payload->runid, 10);
         if (!$lock) {
-            throw new \moodle_exception('serviceerror', 'local_notebook');
+            throw new \moodle_exception('busy', 'local_notebook');
         }
         try {
             $run = grading::active($payload);
@@ -99,7 +99,7 @@ class job_handler implements \local_aifeedback\async_handler {
         global $DB;
         $key = isset($payload->generationid) ? 'generate-' . $payload->generationid : 'grade-' . $payload->runid;
         $lock = \core\lock\lock_config::get_lock_factory('local_notebook')->get_lock($key, 10);
-        if (!$lock) { throw new \moodle_exception('serviceerror', 'local_notebook'); }
+        if (!$lock) { throw new \moodle_exception('busy', 'local_notebook'); }
         try {
             $table = isset($payload->generationid) ? 'local_notebook_gen' : 'local_notebook_run';
             $id = $payload->generationid ?? $payload->runid;

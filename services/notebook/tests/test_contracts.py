@@ -124,3 +124,40 @@ def test_environment_uses_only_approved_immutable_images(monkeypatch):
     assert environment('sha256:previous') == 'sha256:previous'
     with pytest.raises(ValueError, match='not installed and approved'):
         environment('untrusted:latest')
+
+
+def test_failed_job_runs_again_when_the_same_request_returns(tmp_path):
+    store = Store(tmp_path / 'jobs.db')
+    ident = store.enqueue('validate-1', 'validate', {'bundle': 1})
+    store.finish(ident, error='image missing', lease=store.claim()['updated'])
+    assert store.get(ident)['status'] == 'failed'
+    assert store.enqueue('validate-1', 'validate', {'bundle': 1}) == ident
+    assert store.get(ident) == {'id': ident, 'status': 'queued', 'result': None, 'error': None}
+    assert store.claim()['payload'] == {'bundle': 1}
+    # Un travail réussi n'est jamais refait.
+    store.finish(ident, result={'valid': True})
+    assert store.enqueue('validate-1', 'validate', {'bundle': 1}) == ident
+    assert store.claim() is None and store.get(ident)['result'] == {'valid': True}
+
+
+def test_finished_job_keeps_only_its_owner(tmp_path):
+    store = Store(tmp_path / 'jobs.db')
+    owner = {'site': 's', 'userid': 4, 'cmid': 9}
+    ident = store.enqueue('grade-1', 'grade', {'files': {'assignment.ipynb': 'STUDENT_WORK'}, 'owner': owner})
+    store.finish(ident, result={'score': 80}, lease=store.claim()['updated'])
+    with store.connect() as db:
+        assert json.loads(db.execute('SELECT payload FROM jobs').fetchone()[0]) == {'owner': owner}
+        assert 'STUDENT_WORK' not in '\n'.join(db.iterdump())
+    assert store.get(ident)['result'] == {'score': 80}
+
+
+def test_plain_cells_survive_the_trip_through_moodle(sample):
+    """PHP rend un objet JSON vide sous la forme d'une liste vide."""
+    master = bundle(sample)['master']
+    student = release(master)
+    assert student['cells'][0]['metadata'] == {}
+    student['cells'][0]['metadata'] = {'nbgrader': []}
+    student['cells'][1]['source'] = 'def add(a, b): return a + b'
+    assert reconstruct(master, student)['cells'][1]['source'] == 'def add(a, b): return a + b'
+    sample['master']['cells'][0]['metadata'] = {'nbgrader': []}
+    assert release(bundle(sample)['master'])['cells'][0]['metadata'] == {}

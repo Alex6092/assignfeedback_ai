@@ -130,4 +130,18 @@ final class access_test extends \advanced_testcase {
         $this->assertStringNotContainsString('orphan.txt', $titles);
         $this->assertStringNotContainsString('student.txt', $titles);
     }
+    public function test_lesson_overrides_apply_to_the_student(): void {
+        global $DB;
+        [$g, $course, $student] = $this->setup_course();
+        $other = $g->create_user();
+        $g->enrol_user($other->id, $course->id, 'student');
+        $lesson = $g->create_module('lesson', ['course' => $course->id, 'grade' => 0]);
+        $g->get_plugin_generator('mod_lesson')->create_content($lesson);
+        $DB->insert_record('lesson_overrides', (object)['lessonid' => $lesson->id, 'userid' => $student->id,
+            'available' => time() + DAYSECS]);
+        $this->setUser($student);
+        $this->assertCount(0, catalog::scan($course->id, $student->id));
+        $this->setUser($other);
+        $this->assertCount(1, catalog::scan($course->id, $other->id));
+    }
 }
