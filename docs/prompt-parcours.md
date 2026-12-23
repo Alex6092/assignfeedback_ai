@@ -210,7 +210,8 @@ RGPD, réduction de budget.
 Section **EFE** du formulaire de devoir : activation, **une ou plusieurs compétences**,
 libellé de devoir de remplacement, enseignant responsable, seuils de couleur. À la notation,
 la note est reportée sur la compétence. Utile pour garantir la **variété des compétences**
-couvertes par le parcours : chaque devoir noté porte son code.
+couvertes par le parcours : chaque devoir noté porte son code. Une note masquée dans Moodle
+n'est envoyée à EFE que lorsqu'elle devient visible.
 
 ---
 

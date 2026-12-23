@@ -203,7 +203,8 @@ Section **EFE** du formulaire de devoir : activation, **une ou plusieurs compét
 libellé de devoir de remplacement, enseignant responsable, seuils de couleur. À la notation,
 la note est reportée sur la compétence ; avec une grille dont les critères portent des codes, chaque
 compétence reçoit les points de ses critères, à la place de la note globale. Utile pour garantir la **variété des compétences**
-couvertes par le parcours : chaque devoir noté porte son code.
+couvertes par le parcours : chaque devoir noté porte son code. Une note masquée dans Moodle
+n'est envoyée à EFE que lorsqu'elle devient visible.
 
 ---
 
