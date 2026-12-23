@@ -26,7 +26,7 @@ class dossier {
     }
 
     public function render(): string {
-        $html = $this->status() . $this->source();
+        $html = $this->status() . alerts::render($this->run) . $this->source();
         $sheets = review::sheets($this->run);
         if ($sheets) {
             $html .= html_writer::tag('h3', get_string('sheets', 'local_projectreview'), array('class' => 'mt-4'));
@@ -108,7 +108,14 @@ class dossier {
             $badge = html_writer::span(get_string($sheet['previous'] ? 'harmony_changed' : 'harmony_checked', 'local_projectreview'),
                 'badge badge-primary bg-primary') . ' ' . $badge;
         }
-        $body = $final ? $this->finding($final)
+        // Une fiche changée par l'harmonisation n'est pas celle dont les faits ont été vérifiés.
+        $check = $sheet['previous'] ? null : ($sheet['revision'] ? $sheet['recheck'] : $sheet['check']);
+        if ($sheet['revision'] && $final) {
+            $badge = html_writer::span(get_string('revised', 'local_projectreview'), 'badge badge-warning bg-warning text-dark') . ' ' . $badge;
+        } else if (checker::results($check)) {
+            $badge = html_writer::span(get_string('checked', 'local_projectreview'), 'badge badge-success bg-success') . ' ' . $badge;
+        }
+        $body = $final ? $this->finding($final) . $this->check($check)
             : html_writer::div(get_string($sheet['arbitrated'] ? 'sheetarbitration'
                 : (array_sum(array_column($sheet['opinions'], 'turns')) ? 'sheetrunning' : 'sheetwaiting'), 'local_projectreview'), 'text-muted');
         if ($harmony) {
@@ -123,10 +130,16 @@ class dossier {
                     . html_writer::div($this->finding($other), 'border-start border-left ps-3 pl-3 mt-2'), array('class' => 'mt-2'));
             }
         }
+        if ($sheet['revision'] && $sheet['checked']) {
+            $body .= html_writer::tag('details', html_writer::tag('summary', get_string('beforerevision', 'local_projectreview') . ' '
+                    . $this->badge($sheet['checked'])) . html_writer::div($this->finding($sheet['checked']) . $this->check($sheet['check']),
+                    'border-start border-left ps-3 pl-3 mt-2'), array('class' => 'mt-2'));
+        }
         foreach ($sheet['opinions'] as $opinion) {
             // Un avis concordant retenu tel quel est déjà affiché au-dessus.
             if ($opinion->status !== review::PENDING && (!$final || $final->id !== $opinion->id)
-                    && (!$sheet['previous'] || $sheet['previous']->id !== $opinion->id)) {
+                    && (!$sheet['previous'] || $sheet['previous']->id !== $opinion->id)
+                    && (!$sheet['checked'] || $sheet['checked']->id !== $opinion->id)) {
                 $body .= html_writer::tag('details', html_writer::tag('summary', get_string('opinion', 'local_projectreview',
                         (int)$opinion->pass) . ' ' . $this->badge($opinion))
                     . html_writer::div($this->finding($opinion), 'border-start border-left ps-3 pl-3 mt-2'), array('class' => 'mt-2'));
@@ -134,6 +147,24 @@ class dossier {
         }
         return html_writer::div(html_writer::div(html_writer::tag('strong', s($sheet['label'])) . html_writer::div($badge, 'text-nowrap ms-2 ml-2'),
             'card-header d-flex justify-content-between align-items-start') . html_writer::div($body, 'card-body'), 'card mb-3');
+    }
+
+    /** Faits vérifiés d'une fiche, les faux d'abord. */
+    private function check(?\stdClass $check): string {
+        $items = array();
+        $marks = array(checker::WRONG => array('✘', 'text-danger'), checker::UNKNOWN => array('?', 'text-muted'),
+            checker::RIGHT => array('✔', 'text-success'));
+        foreach ($marks as $verdict => $mark) {
+            foreach (checker::results($check, $verdict) as $result) {
+                $items[] = html_writer::span($mark[0] . ' ' . get_string('verdict_' . strtolower($verdict), 'local_projectreview'), $mark[1])
+                    . ' : ' . s($result['texte']) . (($verdict !== checker::RIGHT && $result['raison'] !== '')
+                        ? html_writer::div(nl2br(s($result['raison'])), 'small text-muted') : '');
+            }
+        }
+        if ($check && $check->status === review::UNSURE) {
+            $items[] = get_string('checkfailed', 'local_projectreview');
+        }
+        return $items ? $this->block('factcheck_sheet', html_writer::alist($items, array('class' => 'mb-0 list-unstyled'))) : '';
     }
 
     private function badge(\stdClass $finding): string {

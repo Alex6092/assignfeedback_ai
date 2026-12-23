@@ -10,6 +10,7 @@ use core_privacy\local\request\contextlist;
 use core_privacy\local\request\transform;
 use core_privacy\local\request\userlist;
 use core_privacy\local\request\writer;
+use local_projectreview\questions;
 use local_projectreview\review;
 
 /**
@@ -21,8 +22,9 @@ class provider implements
         \core_privacy\local\request\core_userlist_provider {
 
     public static function get_metadata(collection $collection): collection {
-        foreach (array('run' => array('userid', 'url', 'people', 'facts'),
-                'finding' => array('observation', 'remark', 'brief', 'proofs', 'messages')) as $table => $fields) {
+        foreach (array('run' => array('userid', 'url', 'people', 'facts', 'alerts'),
+                'finding' => array('observation', 'remark', 'brief', 'proofs', 'messages'),
+                'question' => array('userid', 'answer', 'thread')) as $table => $fields) {
             $strings = array();
             foreach ($fields as $field) {
                 $strings[$field] = 'privacy:metadata:' . $table . ':' . $field;
@@ -43,6 +45,13 @@ class provider implements
                                JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
                                JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :level
                               WHERE r.userid = :userid", array('level' => CONTEXT_MODULE, 'userid' => $userid));
+        // Enseignant qui a précisé le barème.
+        $list->add_from_sql("SELECT ctx.id
+                               FROM {local_projectreview_question} q
+                               JOIN {course_modules} cm ON cm.instance = q.assignment
+                               JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
+                               JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :level
+                              WHERE q.userid = :userid", array('level' => CONTEXT_MODULE, 'userid' => $userid));
         return $list;
     }
 
@@ -50,6 +59,8 @@ class provider implements
         $assignid = self::assignment($userlist->get_context());
         if ($assignid) {
             $userlist->add_from_sql('userid', 'SELECT userid FROM {local_projectreview_run} WHERE assignment = ?', array($assignid));
+            $userlist->add_from_sql('userid', 'SELECT userid FROM {local_projectreview_question} WHERE assignment = ? AND userid > 0',
+                array($assignid));
         }
     }
 
@@ -68,23 +79,47 @@ class provider implements
                 writer::with_context($context)->export_data(array(get_string('pluginname', 'local_projectreview')), (object)array(
                     'url' => $run->url, 'commit' => $run->sha, 'status' => $run->status,
                     'people' => json_decode((string)$run->people, true), 'facts' => json_decode((string)$run->facts, true),
+                    'alerts' => \local_projectreview\alerts::of($run),
                     'sheets' => $sheets, 'timecreated' => transform::datetime($run->timecreated)));
+            }
+            $answers = array();
+            foreach ($DB->get_records(questions::QUESTION, array('assignment' => self::assignment($context),
+                    'userid' => $contextlist->get_user()->id), 'id') as $question) {
+                $answers[] = array('question' => $question->question, 'answer' => $question->answer,
+                    'discussion' => json_decode((string)$question->thread, true), 'timeanswered' => transform::datetime($question->timeanswered));
+            }
+            if ($answers) {
+                writer::with_context($context)->export_data(array(get_string('pluginname', 'local_projectreview'),
+                    get_string('questions', 'local_projectreview')), (object)array('answers' => $answers));
             }
         }
     }
 
     public static function delete_data_for_all_users_in_context(\context $context) {
         review::delete_runs(self::runs($context));
+        questions::forget(self::assignment($context));
     }
 
     public static function delete_data_for_user(approved_contextlist $contextlist) {
         foreach ($contextlist->get_contexts() as $context) {
             review::delete_runs(self::runs($context, array($contextlist->get_user()->id)));
+            self::forget_teachers($context, array($contextlist->get_user()->id));
         }
     }
 
     public static function delete_data_for_users(approved_userlist $userlist) {
         review::delete_runs(self::runs($userlist->get_context(), $userlist->get_userids()));
+        self::forget_teachers($userlist->get_context(), $userlist->get_userids());
+    }
+
+    /** La règle reste : la classe a été notée avec elle. Son auteur et sa discussion disparaissent. */
+    private static function forget_teachers(\context $context, array $userids) {
+        global $DB;
+        foreach ($userids as $userid) {
+            foreach (array('thread' => null, 'userid' => 0) as $field => $value) {
+                $DB->set_field(questions::QUESTION, $field, $value, array('assignment' => self::assignment($context), 'userid' => $userid));
+            }
+        }
     }
 
     private static function assignment(\context $context): int {

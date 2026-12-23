@@ -63,9 +63,9 @@ $string['agentharmony_help']    = 'Ticked: the agent\'s grades wait until every 
 A student who can still submit is waited for. To stop waiting, use the "Harmonise without waiting" button on the AI feedback management page. A later submission will be compared with the others, without changing the grades already applied.
 
 Unticked: each grade is applied as soon as the submission is corrected.';
-$string['agent_harmony']        = 'This submission is waiting for the class to be harmonised: its levels and grade may still change. The student sees nothing for now.';
-$string['agent_harmony_link']   = 'See the progress of the harmonisation';
-$string['agent_harmony_badge']  = 'waiting for harmonisation';
+$string['agent_harmony']        = 'This submission is waiting for the rest of the class, or for your answers to the agent\'s questions about the marking scheme: its levels and grade may still change. The student sees nothing for now.';
+$string['agent_harmony_link']   = 'See where the class stands';
+$string['agent_harmony_badge']  = 'waiting for the class';
 $string['agentnotes']           = 'Hints for the agent';
 $string['agentnotes_help']      = 'Optional. Say where to look and what to watch for, criterion by criterion if needed. Example: "Tests: tests/ folder, at least one test per class. The lib/ folder is provided by the teacher, do not assess it."';
 $string['agentreread']          = 'Read every work again and restart';

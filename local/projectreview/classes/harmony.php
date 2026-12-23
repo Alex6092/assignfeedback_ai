@@ -78,7 +78,7 @@ class harmony {
             }
             $runs = $DB->get_records(review::RUN, array('assignment' => $assignid, 'status' => review::DONE,
                 'harmony' => self::WAITING), 'id');
-            if (!$runs) {
+            if (!$runs || questions::holds($assignid)) { // Le barème peut encore être précisé.
                 return;
             }
             if (!self::enabled(review::config($assignid))) {
@@ -468,8 +468,9 @@ class harmony {
     public static function panel(\assign $assign, \moodle_url $action): string {
         global $DB, $OUTPUT;
         $assignid = (int)$assign->get_instance()->id;
+        $questions = questions::panel($assign);
         if (!self::enabled(review::config($assignid))) {
-            return '';
+            return $questions;
         }
         $class   = self::row($assignid);
         $count   = self::count($assignid);
@@ -479,7 +480,7 @@ class harmony {
         $waiting = $DB->count_records_select(review::RUN, 'assignment = ? AND harmony = ?', array($assignid, self::WAITING));
         $reading = $DB->count_records_select(review::RUN, 'assignment = ? AND harmony = ? AND status IN (?, ?)',
             array($assignid, self::RELEASED, review::QUEUED, review::RUNNING));
-        $html = html_writer::tag('h3', $string('harmony'), array('id' => 'harmony'))
+        $html = $questions . html_writer::tag('h3', $string('harmony'), array('id' => 'harmony'))
             . html_writer::tag('p', s($string('msg_harmony_count', $count)));
         $button = '';
         if ($class->status === self::COMPARING) {

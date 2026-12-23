@@ -63,9 +63,9 @@ $string['agentharmony_help']    = 'Coché : les notes de l\'agent attendent que 
 Un élève qui peut encore rendre est attendu. Pour ne pas l\'attendre, utilisez le bouton « Harmoniser sans attendre » de la page de gestion des feedbacks IA. Une copie rendue plus tard sera comparée aux autres, sans changer les notes déjà appliquées.
 
 Décoché : chaque note est appliquée dès que la copie est corrigée.';
-$string['agent_harmony']        = 'Cette copie attend l\'harmonisation de la classe : ses niveaux et sa note peuvent encore changer. L\'élève ne voit rien pour l\'instant.';
-$string['agent_harmony_link']   = 'Voir où en est l\'harmonisation';
-$string['agent_harmony_badge']  = 'attend l\'harmonisation';
+$string['agent_harmony']        = 'Cette copie attend les autres copies de la classe, ou vos réponses aux questions de l\'agent sur le barème : ses niveaux et sa note peuvent encore changer. L\'élève ne voit rien pour l\'instant.';
+$string['agent_harmony_link']   = 'Voir où en est la classe';
+$string['agent_harmony_badge']  = 'attend la classe';
 $string['agentnotes']           = 'Conseils à l\'agent';
 $string['agentnotes_help']      = 'Facultatif. Dites où chercher et à quoi faire attention, critère par critère si besoin. Exemple : « Tests : dossier tests/, au moins un test par classe. Le dossier lib/ est fourni par l\'enseignant, ne pas l\'évaluer. »';
 $string['agentreread']          = 'Relire tous les travaux et recommencer';

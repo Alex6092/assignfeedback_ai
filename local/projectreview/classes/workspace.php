@@ -20,6 +20,8 @@ class workspace {
     const MAX_HITS    = 40;
     const MAX_ENTRIES = 200;
     const MAX_COMMITS = 60;
+    /** Fichiers qui aident à vérifier un fait, en plus du code : interface, réglages, notes. */
+    const READABLE = array('ui', 'md', 'txt', 'ini', 'json', 'yml', 'yaml', 'xml', 'pro', 'gitignore');
 
     /** @var archive */
     private $archive;
@@ -109,7 +111,22 @@ class workspace {
             'niveau'    => $int + array('description' => 'Rang du niveau atteint, 0 si rien ne permet de juger'),
             'certitude' => $text + array('enum' => array('forte', 'moyenne', 'faible')),
             'remarque'  => $text + array('description' => 'Pour l\'étudiant : une à trois phrases, sans nom ni niveau'),
-        ), array('constat', 'preuves', 'comparaison', 'niveau', 'certitude', 'remarque'));
+            'affirmations' => array(
+                'type'        => 'array',
+                'description' => 'Deux à huit phrases courtes sur ce que le travail fait ou ne fait pas : toutes celles dont dépend le '
+                    . 'niveau ou que reprend la remarque, un seul fait par phrase. Chacune sera vérifiée à part dans le code : '
+                    . 'rien sur l\'origine d\'un fichier, l\'énoncé, le barème ou la qualité du travail.',
+                'items'       => array(
+                    'type'       => 'object',
+                    'properties' => array(
+                        'texte'    => $text,
+                        'fichiers' => array('type' => 'array', 'items' => $text,
+                            'description' => 'Chemins des fichiers à lire pour la vérifier ; vide si elle porte sur les commits'),
+                    ),
+                    'required' => array('texte', 'fichiers'),
+                ),
+            ),
+        ), array('constat', 'preuves', 'comparaison', 'niveau', 'certitude', 'remarque', 'affirmations'));
         return $tools;
     }
 
@@ -237,6 +254,73 @@ class workspace {
         }
         return $name . ', lignes ' . $from . ' à ' . $last . ' sur ' . $total . "\n" . $out
             . (($last < $total) ? '[suite : debut=' . ($last + 1) . ']' : '[fin du fichier]');
+    }
+
+    /**
+     * Fichier numéroté pour une vérification, ou ses passages utiles s'il est trop long.
+     *
+     * @param string $path
+     * @param int[]  $around lignes à montrer d'un fichier trop long
+     * @param int    $budget octets
+     * @return string[] [chemin complet, texte] ; texte vide si le fichier n'est pas lisible
+     */
+    public function source(string $path, array $around, int $budget): array {
+        $name = $this->archive->resolve($path);
+        $text = ($name === null) ? null : $this->text($name);
+        if ($text === null || $budget < 200) {
+            return array((string)$name, '');
+        }
+        $lines = explode("\n", rtrim($text, "\n"));
+        $total = count($lines);
+        $keep  = range(1, $total);
+        if (strlen($text) + 6 * $total > $budget) {
+            $keep = array();
+            foreach ($around ?: array(1) as $line) {
+                $keep += array_fill_keys(range(max(1, min($line, $total) - 60), min($total, max(1, $line) + 60)), true);
+            }
+            ksort($keep);
+            $keep = array_keys($keep);
+        }
+        $out  = '';
+        $last = 0;
+        foreach ($keep as $i) {
+            $line = (($i > $last + 1) ? "[…]\n" : '') . $i . '| ' . \core_text::substr($lines[$i - 1], 0, 400) . "\n";
+            if (strlen($out) + strlen($line) > $budget) {
+                break;
+            }
+            $out .= $line;
+            $last = $i;
+        }
+        return array($name, '=== ' . $name . ' (' . $total . " lignes) ===\n" . $out . (($last < $total) ? "[…]\n" : ''));
+    }
+
+    /**
+     * Tout le code du travail, toujours dans le même ordre, s'il tient dans une demande.
+     *
+     * @param int $budget octets
+     * @return string|null null si le travail est trop gros
+     */
+    public function everything(int $budget): ?string {
+        $names = array();
+        foreach ($this->archive->files() as $name => $file) {
+            $type = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+            if ($file['t'] && (isset(facts::LANGUAGES[$type]) || in_array($type, self::READABLE, true))) {
+                $names[] = $name;
+            }
+        }
+        sort($names);
+        $out = '';
+        foreach ($names as $name) {
+            $text = $this->text($name);
+            if ($text === null) {
+                continue;
+            }
+            if (strlen($out) + strlen($text) + 6 * substr_count($text, "\n") > $budget) {
+                return null;
+            }
+            $out .= $this->source($name, array(), $budget)[1] . "\n";
+        }
+        return ($out === '' || strlen($out) > $budget) ? null : $out;
     }
 
     private function search_text(string $needle, string $pattern): string {

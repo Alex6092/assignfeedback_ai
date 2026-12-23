@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/projectreview/db" VERSION="20261224" COMMENT="In-depth correction of projects by an agent"
+<XMLDB PATH="local/projectreview/db" VERSION="20261227" COMMENT="In-depth correction of projects by an agent"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd">
   <TABLES>
@@ -20,6 +20,7 @@
         <FIELD NAME="facts"            TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, see facts::compute"/>
         <FIELD NAME="people"           TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, letters given to the authors"/>
         <FIELD NAME="flag"             TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Attempt to influence the correction"/>
+        <FIELD NAME="alerts"           TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, what the teacher must see, see alerts"/>
         <FIELD NAME="harmony"          TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="0: the grade waits for the class; 2: being compared; 1: released"/>
         <FIELD NAME="prompttokens"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
         <FIELD NAME="cachedtokens"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
@@ -44,13 +45,13 @@
         <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
         <FIELD NAME="runid"        TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false"/>
         <FIELD NAME="position"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
-        <FIELD NAME="pass"         TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="1" SEQUENCE="false" COMMENT="1 and 2: independent opinions; 3: arbitration; 4: second look after comparing the class"/>
+        <FIELD NAME="pass"         TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="1" SEQUENCE="false" COMMENT="1 and 2: independent opinions; 3: arbitration; 4: second look after comparing the class; 5: fact check; 6: new investigation; 7: its fact check"/>
         <FIELD NAME="started"      TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="An investigation line has taken it"/>
         <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Failures of the current turn"/>
         <FIELD NAME="criterionid"  TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Rubric criterion, 0 without a rubric"/>
         <FIELD NAME="label"        TYPE="text"             NOTNULL="true"  SEQUENCE="false"/>
         <FIELD NAME="levels"       TYPE="text"             NOTNULL="true"  SEQUENCE="false" COMMENT="JSON, from the lowest to the highest"/>
-        <FIELD NAME="brief"        TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, gap found by the comparison and similar submissions (pass 4)"/>
+        <FIELD NAME="brief"        TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, statements to check and their results; gap found by the comparison (pass 4)"/>
         <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  DEFAULT="pending" SEQUENCE="false" COMMENT="pending, judged, unsure"/>
         <FIELD NAME="reason"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="Why it is unsure"/>
         <FIELD NAME="level"        TYPE="char" LENGTH="100" NOTNULL="true" SEQUENCE="false"/>
@@ -90,6 +91,49 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="assignment" UNIQUE="true" FIELDS="assignment"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_projectreview_ask" COMMENT="Questions to the teacher about the marking scheme: state of an assignment">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="assignment"   TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="assign.id"/>
+        <FIELD NAME="status"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="empty, writing, waiting"/>
+        <FIELD NAME="round"        TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Finished rounds; grades wait until the first one"/>
+        <FIELD NAME="attempts"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="1: second wording"/>
+        <FIELD NAME="failures"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="error"        TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="deadline"     TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Then the recommended rules apply; 0: never"/>
+        <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="assignment" UNIQUE="true" FIELDS="assignment"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_projectreview_question" COMMENT="A question about the marking scheme, and the rule kept for the whole class">
+      <FIELDS>
+        <FIELD NAME="id"           TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="true"/>
+        <FIELD NAME="assignment"   TYPE="int"  LENGTH="10" NOTNULL="true"  SEQUENCE="false" COMMENT="assign.id"/>
+        <FIELD NAME="position"     TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Criterion"/>
+        <FIELD NAME="label"        TYPE="text"             NOTNULL="true"  SEQUENCE="false"/>
+        <FIELD NAME="question"     TYPE="text"             NOTNULL="true"  SEQUENCE="false"/>
+        <FIELD NAME="context"      TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
+        <FIELD NAME="options"      TYPE="text"             NOTNULL="true"  SEQUENCE="false" COMMENT="JSON, suggested rules, the recommended one first"/>
+        <FIELD NAME="answer"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Rule added to the marking scheme"/>
+        <FIELD NAME="source"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="empty: open; teacher, default, ignored"/>
+        <FIELD NAME="userid"       TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Who answered"/>
+        <FIELD NAME="applied"      TYPE="int"  LENGTH="1"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="The criterion has been marked again with this rule"/>
+        <FIELD NAME="thread"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="JSON, discussion with the agent"/>
+        <FIELD NAME="timecreated"  TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+        <FIELD NAME="timeanswered" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="assignment" UNIQUE="false" FIELDS="assignment, source"/>
       </INDEXES>
     </TABLE>
   </TABLES>
