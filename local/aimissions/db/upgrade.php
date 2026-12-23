@@ -83,5 +83,13 @@ function xmldb_local_aimissions_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026092200, 'local', 'aimissions');
     }
 
+    if ($oldversion < 2026122700) {
+        // Corrigés qui contiennent des questions d'élèves : le bloc de précisions est réécrit sans elles.
+        foreach ($DB->get_fieldset_select('local_aimissions_mission', 'id', 'assigncmid > 0') as $missionid) {
+            \local_aimissions\correction_sync::sync_for_mission((int)$missionid, false);
+        }
+        upgrade_plugin_savepoint(true, 2026122700, 'local', 'aimissions');
+    }
+
     return true;
 }

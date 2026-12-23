@@ -27,7 +27,9 @@ class collect extends \core\task\adhoc_task {
 
     public function execute() {
         $runid = (int)($this->get_custom_data()->runid ?? 0);
-        $delay = review::collect($runid);
+        $delay = \local_aifeedback\limits::with_memory(function() use ($runid) {
+            return review::collect($runid);
+        });
         mtrace('local_projectreview: correction ' . $runid . ($delay ? ', nouvel essai dans ' . $delay . ' s' : ' collectée'));
         if ($delay) {
             self::queue($runid, $delay);

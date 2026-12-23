@@ -11,11 +11,11 @@ defined('MOODLE_INTERNAL') || die();
  *   - assignfeedback_ai (runtime) : correction automatique des devoirs générés.
  *   - local_efenotes  (runtime, OPTIONNEL) : report des compétences vers EFE.
  */
-$plugin->version   = 2026103000;       // YYYYMMDDXX
+$plugin->version   = 2026122700;       // YYYYMMDDXX
 $plugin->requires  = 2023042400;       // Moodle 4.2
 $plugin->component = 'local_aimissions';
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.9.0';          // Générations asynchrones via le load balancer, évaluations de communication en file
+$plugin->release   = '0.9.1';          // Corrigé : aucun texte d'élève, grille de l'enseignant conservée
 $plugin->dependencies = array(
     // Dépendance DURE : couche LLM partagée + file de jobs asynchrones
     // (>= 2.0.0 : async_handler, jobs adossés au load balancer).

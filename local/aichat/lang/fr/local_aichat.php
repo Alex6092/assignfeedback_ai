@@ -160,6 +160,7 @@ $string['attach_toobig']      = '« {$a->name} » est trop lourd : {$a->max} au 
 $string['attach_toobigtotal'] = 'Ces fichiers sont trop lourds ensemble : {$a} au plus par message.';
 $string['attach_badtype']     = '« {$a} » n\'est pas pris en charge : envoyez une image, un PDF, un document Word ou un fichier texte (code source compris).';
 $string['attach_noimages']    = 'Le tuteur ne lit pas les images sur ce site : copiez plutôt le texte de la capture.';
+$string['attach_imagetoobig'] = '« {$a} » : image trop grande. Réduisez-la ou joignez une capture d\'écran.';
 $string['attach_unreadable']  = '« {$a} » n\'a pas pu être lu : le fichier est peut-être abîmé ou protégé.';
 $string['attach_notext']      = '« {$a} » ne contient pas de texte lisible (document scanné ?) : envoyez plutôt une capture d\'écran.';
 $string['attach_binary']      = '« {$a} » n\'est pas un fichier texte.';

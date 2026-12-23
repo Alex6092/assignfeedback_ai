@@ -73,6 +73,7 @@ $string['github_toobig'] = 'Le dépôt GitHub {$a} dépasse 100 Mo.';
 $string['github_unauthorized'] = 'GitHub refuse l\'accès au dépôt {$a}.';
 $string['github_badtoken'] = 'GitHub refuse le jeton enregistré dans les réglages de l\'agent (expiré ou supprimé ?). Dépôt demandé : {$a}.';
 $string['github_unavailable'] = 'GitHub n\'a pas répondu correctement pour le dépôt {$a}.';
+$string['collectcrashed'] = 'La lecture du travail remis s\'est arrêtée plusieurs fois : un des fichiers est trop gros une fois décompressé, ou abîmé.';
 $string['cannotfreeze'] = 'La copie figée du travail n\'a pas pu être enregistrée ou relue.';
 $string['nothingtoread'] = 'La remise ne contient ni lien vers un dépôt GitHub, ni fichier, ni texte.';
 $string['nothingjudged'] = 'L\'agent n\'a trouvé de preuve pour aucun critère : cette copie est à corriger à la main. Son dossier montre ce qu\'il a lu.';

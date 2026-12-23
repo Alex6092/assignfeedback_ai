@@ -172,7 +172,7 @@ class mission_manager {
         $spec  = array(
             'title'         => (string)$mission->title,
             'clientrequest' => (string)$mission->clientrequest,
-            'rubric'        => (string)$mission->rubric,
+            'rubric'        => correction_sync::current_rubric($mission),
             'competencies'  => (string)$mission->competencies,
         );
         $options = array('efe_codes' => $codes, 'profid' => $userid)
@@ -184,7 +184,7 @@ class mission_manager {
         $copy->sprint             = $sprint;
         $copy->title              = $mission->title;
         $copy->clientrequest      = $mission->clientrequest;
-        $copy->rubric             = $mission->rubric;
+        $copy->rubric             = $spec['rubric'];
         $copy->competencies       = $mission->competencies;
         $copy->pedagogicalcontext = $mission->pedagogicalcontext ?? null;
         $copy->efe_competences    = !empty($codes) ? json_encode($codes, JSON_UNESCAPED_UNICODE) : null;

@@ -858,7 +858,7 @@ class job_handler implements \local_aifeedback\async_handler {
             $u .= 'Titre : ' . $source->title . "\n";
             $u .= "Demande client :\n"
                 . \core_text::substr(trim(html_to_text((string)$source->clientrequest, 0, false)), 0, 6000) . "\n";
-            $u .= "Grille d'évaluation :\n" . \core_text::substr(trim((string)$source->rubric), 0, 4000) . "\n";
+            $u .= "Grille d'évaluation :\n" . \core_text::substr(correction_sync::current_rubric($source), 0, 4000) . "\n";
             if (trim((string)$source->competencies) !== '') {
                 $u .= "Compétences évaluées :\n" . trim((string)$source->competencies) . "\n";
             }

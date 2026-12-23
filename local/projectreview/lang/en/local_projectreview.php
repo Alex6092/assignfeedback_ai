@@ -73,6 +73,7 @@ $string['github_toobig'] = 'The GitHub repository {$a} is larger than 100 MB.';
 $string['github_unauthorized'] = 'GitHub denies access to the repository {$a}.';
 $string['github_badtoken'] = 'GitHub rejects the token saved in the settings of the agent (expired or deleted?). Requested repository: {$a}.';
 $string['github_unavailable'] = 'GitHub did not answer properly for the repository {$a}.';
+$string['collectcrashed'] = 'Reading the submitted work stopped several times: one of the files is too big once unpacked, or damaged.';
 $string['cannotfreeze'] = 'The frozen copy of the work could not be saved or read.';
 $string['nothingtoread'] = 'The submission contains no link to a GitHub repository, no file and no text.';
 $string['nothingjudged'] = 'The agent found no evidence for any criterion: this submission has to be graded by hand. Its file shows what it read.';

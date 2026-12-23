@@ -10,6 +10,9 @@ class pdf_submission {
     /** Bound OCR work across a submission, including PDFs in archives. */
     private const MAX_OCR_PAGES = 20;
 
+    /** Seconds spent on OCR for a submission: slow pages would hold the queue. */
+    private const MAX_OCR_SECONDS = 300;
+
     /** Tesseract reports word confidence on a 0–100 scale. */
     private const MIN_OCR_CONFIDENCE = 60;
 
@@ -51,9 +54,12 @@ class pdf_submission {
         $ocrpages = array();
         $visionpages = array();
         for ($page = 1; $page <= $info['pages']; $page++) {
-            if ($tesseract !== null && ($checks['ocrpages'] ?? 0) < self::MAX_OCR_PAGES) {
+            if ($tesseract !== null && ($checks['ocrpages'] ?? 0) < self::MAX_OCR_PAGES
+                    && ($checks['ocrseconds'] ?? 0) < self::MAX_OCR_SECONDS) {
                 $checks['ocrpages'] = ($checks['ocrpages'] ?? 0) + 1;
-                $text = self::ocr_page($path, $page, $tesseract);
+                $start = microtime(true);
+                $text  = self::ocr_page($path, $page, $tesseract);
+                $checks['ocrseconds'] = ($checks['ocrseconds'] ?? 0) + microtime(true) - $start;
                 if ($text !== '') {
                     $ocrpages[$page] = "=== " . $label . " (page " . $page . ") ===\n" . $text;
                     continue;
@@ -90,12 +96,11 @@ class pdf_submission {
         if ($bin === null) {
             return array('pages' => 0, 'generators' => array());
         }
-        $null = PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null';
-        exec(escapeshellarg($bin) . ' ' . escapeshellarg($path) . ' 2>' . $null, $lines, $status);
+        list($status, $info) = limits::run(array($bin, $path), content_extractor::PAGE_SECONDS, 200000);
         if ($status !== 0) {
             return array('pages' => 0, 'generators' => array());
         }
-        return self::parse_info(implode("\n", $lines));
+        return self::parse_info($info);
     }
 
     /**
@@ -151,9 +156,8 @@ class pdf_submission {
         $textfile = $image . '.txt';
         $tsvfile = $image . '.tsv';
         try {
-            $cmd = escapeshellarg($tesseract) . ' ' . escapeshellarg($image) . ' ' . escapeshellarg($image)
-                . ' -l fra+eng txt tsv 2>&1';
-            exec($cmd, $output, $status);
+            list($status) = limits::run(array($tesseract, $image, $image, '-l', 'fra+eng', 'txt', 'tsv'),
+                content_extractor::DOCUMENT_SECONDS, 10000, true);
             if ($status !== 0 || !is_file($textfile) || !is_file($tsvfile)) {
                 return '';
             }

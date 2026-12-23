@@ -160,6 +160,7 @@ $string['attach_toobig']      = '"{$a->name}" is too large: {$a->max} per file a
 $string['attach_toobigtotal'] = 'These files are too large together: {$a} per message at most.';
 $string['attach_badtype']     = '"{$a}" is not supported: send an image, a PDF, a Word document or a text file (source code included).';
 $string['attach_noimages']    = 'The tutor does not read images on this site: copy the text of the screenshot instead.';
+$string['attach_imagetoobig'] = '"{$a}": the image is too large. Reduce it or attach a screenshot.';
 $string['attach_unreadable']  = '"{$a}" could not be read: the file may be damaged or protected.';
 $string['attach_notext']      = '"{$a}" contains no readable text (scanned document?): send a screenshot instead.';
 $string['attach_binary']      = '"{$a}" is not a text file.';

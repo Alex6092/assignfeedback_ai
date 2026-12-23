@@ -42,7 +42,7 @@ class content_extractor {
 
         if ($ext === '.pdf') { return self::read_pdf($file, $images, $maximages, $pdfchecks); }
         if (strpos($mime, 'text/') === 0 || in_array($ext, self::code_extensions())) {
-            return $file->get_content();
+            return self::read_text($file);
         }
         if ($ext === '.docx') { return self::read_docx($file); }
         if ($ext === '.zip')  { return self::read_zip($file, $images, $maximages, $pdfchecks); }
@@ -137,29 +137,50 @@ class content_extractor {
         }
     }
 
+    /** Texte gardé d'un fichier remis seul (octets). */
+    const MAX_TEXT = 307200;
+    /** Taille d'un document d'une archive, et du texte interne d'un DOCX, une fois décompressés. */
+    const MAX_DOCUMENT = 31457280;
+    /** Documents et images lus dans une même archive. */
+    const MAX_DOCUMENTS = 40;
+    /** Au-delà, une image n'est ni réduite ni envoyée. */
+    const MAX_PIXELS = 50000000;
+    /** Délai d'un outil sur un document, et sur une seule page (secondes). */
+    const DOCUMENT_SECONDS = 60;
+    const PAGE_SECONDS     = 30;
+
+    /** Fichier texte ou code, en UTF-8, borné. */
+    private static function read_text($file): string {
+        $handle = $file->get_content_file_handle();
+        $bytes  = (string)stream_get_contents($handle, self::MAX_TEXT + 1);
+        fclose($handle);
+        $text = limits::utf8(substr($bytes, 0, self::MAX_TEXT));
+        return $text . ((strlen($bytes) > self::MAX_TEXT)
+            ? "\n\n[... fichier tronqué à " . self::MAX_TEXT . " octets ...]" : '');
+    }
+
     /**
      * Variante de read_pdf qui prend un chemin local. Utilisée depuis read_zip
      * où on n'a pas d'objet stored_file mais des octets bruts.
      *
-     * @throws \moodle_exception si pdftotext est introuvable ou échoue
+     * @param string $tmppath
+     * @param bool   $ignorewarnings
+     * @param int    $seconds délai au-delà duquel la lecture est abandonnée
+     * @throws \moodle_exception si pdftotext est introuvable, échoue ou dépasse le délai
      */
-    public static function read_pdf_path($tmppath, $ignorewarnings = false) {
+    public static function read_pdf_path($tmppath, $ignorewarnings = false, int $seconds = self::DOCUMENT_SECONDS) {
         $bin = self::find_pdftotext();
         if ($bin === null) {
             throw new \moodle_exception('pdftotextmissing', 'local_aifeedback');
         }
 
-        $stderr = $ignorewarnings ? ' 2>' . (PHP_OS_FAMILY === 'Windows' ? 'NUL' : '/dev/null') : ' 2>&1';
-        $cmd = escapeshellarg($bin) . ' -enc UTF-8 -layout ' . escapeshellarg($tmppath) . ' -' . $stderr;
-        $lines    = array();
-        $exitcode = 0;
-        exec($cmd, $lines, $exitcode);
-
+        list($exitcode, $output) = limits::run(array($bin, '-enc', 'UTF-8', '-layout', $tmppath, '-'), $seconds,
+            5000000, !$ignorewarnings);
         if ($exitcode !== 0) {
-            throw new \moodle_exception('pdftotexterror', 'local_aifeedback',
-                '', null, implode("\n", $lines));
+            throw new \moodle_exception('pdftotexterror', 'local_aifeedback', '', null,
+                ($exitcode === 124) ? 'délai dépassé (' . $seconds . ' s)' : limits::cut(limits::utf8($output), 500));
         }
-        return implode("\n", $lines);
+        return rtrim(limits::utf8(str_replace("\r\n", "\n", $output)), "\n");
     }
 
     /**
@@ -181,15 +202,12 @@ class content_extractor {
             $minsize = 200;
         }
 
-        $cmd = escapeshellarg($bin) . ' -list ' . escapeshellarg($pdfpath) . ' 2>&1';
-        $lines = array();
-        $exitcode = 0;
-        exec($cmd, $lines, $exitcode);
+        list($exitcode, $output) = limits::run(array($bin, '-list', $pdfpath), self::PAGE_SECONDS, 2000000, true);
         if ($exitcode !== 0) {
-            debugging('local_aifeedback: pdfimages échec (' . implode("\n", $lines) . ')',
-                DEBUG_DEVELOPER);
+            debugging('local_aifeedback: pdfimages échec (' . substr($output, 0, 500) . ')', DEBUG_DEVELOPER);
             return array();
         }
+        $lines = explode("\n", $output);
 
         $pages = array();
         foreach ($lines as $i => $line) {
@@ -252,13 +270,10 @@ class content_extractor {
         }
         $image = $tmpprefix . ($png ? '.png' : '.jpg');
         try {
-            $cmd = escapeshellarg($bin) . ($png ? ' -png' : ' -jpeg') . ' -singlefile'
-                . ' -r ' . (int)$dpi . ' -f ' . (int)$pagenum . ' -l ' . (int)$pagenum;
-            if ($maxdimension > 0) {
-                $cmd .= ' -scale-to ' . (int)$maxdimension;
-            }
-            $cmd .= ' ' . escapeshellarg($pdfpath) . ' ' . escapeshellarg($tmpprefix) . ' 2>&1';
-            exec($cmd, $output, $status);
+            // Toujours une dimension : une page de plusieurs mètres remplirait la mémoire.
+            list($status) = limits::run(array($bin, $png ? '-png' : '-jpeg', '-singlefile', '-r', (string)(int)$dpi,
+                '-f', (string)(int)$pagenum, '-l', (string)(int)$pagenum,
+                '-scale-to', (string)(int)($maxdimension > 0 ? $maxdimension : 2000), $pdfpath, $tmpprefix), self::PAGE_SECONDS, 10000, true);
             if ($status === 0 && is_file($image)) {
                 return $image;
             }
@@ -284,11 +299,13 @@ class content_extractor {
         if (empty($pages)) {
             return;
         }
+        $failed = 0;
         foreach ($pages as $page) {
-            if (count($images) >= $maximages) {
+            if (count($images) >= $maximages || $failed >= 3) {
                 break;
             }
-            $url = self::rasterize_pdf_page($pdfpath, $page);
+            $url = self::rasterize_pdf_page($pdfpath, $page, 100, self::image_max_dimension());
+            $failed += ($url === null) ? 1 : 0;
             if ($url !== null) {
                 $images[] = array(
                     'source'   => $label . ' (page ' . $page . ')',
@@ -315,6 +332,9 @@ class content_extractor {
         }
     }
 
+    /**
+     * @throws \moodle_exception si le document est trop gros une fois décompressé
+     */
     public static function read_docx_path($tmppath) {
         if (!class_exists('ZipArchive')) {
             return '';
@@ -322,12 +342,16 @@ class content_extractor {
         $out = '';
         $zip = new \ZipArchive();
         if ($zip->open($tmppath) === true) {
-            $xml = $zip->getFromName('word/document.xml');
+            $stat = $zip->statName('word/document.xml');
+            $xml  = limits::zip_entry($zip, 'word/document.xml', self::MAX_DOCUMENT);
             $zip->close();
-            if ($xml !== false) {
+            if ($stat && $stat['size'] > self::MAX_DOCUMENT) {
+                throw new \moodle_exception('documenttoobig', 'local_aifeedback');
+            }
+            if ($xml !== null) {
                 $xml = str_replace('</w:p>',  "\n", $xml);
                 $xml = str_replace('</w:br>', "\n", $xml);
-                $out = trim(preg_replace('/[ \t]+/', ' ', strip_tags($xml)));
+                $out = trim(limits::utf8(preg_replace('/[ \t]+/', ' ', strip_tags($xml))));
             }
         }
         return $out;
@@ -375,6 +399,7 @@ class content_extractor {
         $entrycap  = 100 * 1024;  // 100 Ko max par entrée
         $totalcap  = 300 * 1024;  // 300 Ko cumulés sur tout le ZIP
         $totalsize = 0;
+        $documents = 0;
 
         $zip = new \ZipArchive();
         if ($zip->open($zippath) !== true) {
@@ -388,17 +413,25 @@ class content_extractor {
             }
             $ext       = strtolower(substr($name, (int)strrpos($name, '.')));
             $extracted = '';
+            $isimage   = preg_match('/^\.(png|jpe?g|webp|gif)$/', $ext) === 1;
+            if (($isimage || $ext === '.pdf' || $ext === '.docx') && ++$documents > self::MAX_DOCUMENTS) {
+                continue;
+            }
 
             if (in_array($ext, $codeexts)) {
-                $bytes = $zip->getFromIndex($i);
-                if ($bytes === false) {
+                // Seul le début est décompressé : le reste serait coupé plus bas.
+                $bytes = limits::zip_entry($zip, $i, $entrycap + 1, true);
+                if ($bytes === null) {
                     continue;
                 }
-                $extracted = $bytes;
+                $extracted = limits::utf8($bytes);
 
             } else if ($ext === '.pdf') {
-                $bytes = $zip->getFromIndex($i);
-                if ($bytes === false) {
+                $bytes = limits::zip_entry($zip, $i, self::MAX_DOCUMENT);
+                if ($bytes === null) {
+                    if ($pdfchecks !== null) {
+                        $pdfchecks['unreadable'][] = ($ziplabel !== '' ? $ziplabel . '/' : '') . $name;
+                    }
                     continue;
                 }
                 $tmppdf = tempnam($CFG->tempdir, 'aifb_zip_');
@@ -423,20 +456,26 @@ class content_extractor {
                 }
 
             } else if ($ext === '.docx') {
-                $bytes = $zip->getFromIndex($i);
-                if ($bytes === false) {
+                $bytes = limits::zip_entry($zip, $i, self::MAX_DOCUMENT);
+                if ($bytes === null) {
                     continue;
                 }
-                $tmpdocx = tempnam($CFG->tempdir, 'aifb_zip_') . '.docx';
-                file_put_contents($tmpdocx, $bytes);
-                $extracted = self::read_docx_path($tmpdocx);
-                @unlink($tmpdocx);
+                $tmpbase = tempnam($CFG->tempdir, 'aifb_zip_');
+                $tmpdocx = $tmpbase . '.docx';
+                try {
+                    file_put_contents($tmpdocx, $bytes);
+                    $extracted = self::read_docx_path($tmpdocx);
+                } catch (\moodle_exception $e) {
+                    $extracted = '[Document non lu : ' . $e->getMessage() . ']';
+                } finally {
+                    @unlink($tmpdocx);
+                    @unlink($tmpbase);
+                }
 
-            } else if (preg_match('/^\.(png|jpe?g|webp|gif)$/', $ext)
-                       && $images !== null && $maximages > 0 && count($images) < $maximages) {
+            } else if ($isimage && $images !== null && $maximages > 0 && count($images) < $maximages) {
                 // Image livrée directement dans le ZIP.
-                $bytes = $zip->getFromIndex($i);
-                if ($bytes !== false) {
+                $bytes = limits::zip_entry($zip, $i, self::MAX_DOCUMENT);
+                if ($bytes !== null) {
                     $mime = ($ext === '.png') ? 'image/png'
                           : (($ext === '.gif') ? 'image/gif'
                           : (($ext === '.webp') ? 'image/webp' : 'image/jpeg'));
@@ -460,7 +499,7 @@ class content_extractor {
 
             // Plafond par entrée.
             if (strlen($extracted) > $entrycap) {
-                $extracted = substr($extracted, 0, $entrycap)
+                $extracted = limits::cut($extracted, $entrycap)
                     . "\n\n[... fichier tronqué à " . $entrycap . " octets ...]";
             }
 
@@ -468,7 +507,7 @@ class content_extractor {
             if ($totalsize + strlen($extracted) > $totalcap) {
                 $remaining = $totalcap - $totalsize;
                 if ($remaining > 1024) {
-                    $extracted = substr($extracted, 0, $remaining)
+                    $extracted = limits::cut($extracted, $remaining)
                         . "\n\n[... limite globale du ZIP atteinte (" . $totalcap . " octets) ...]";
                     $parts[]   = '--- ' . $name . " ---\n" . $extracted;
                 }
@@ -524,7 +563,7 @@ class content_extractor {
      * que l'image ENTIÈRE tienne dans un lot d'évaluation — Gemma sous
      * llama.cpp plante le serveur (« non-causal attention requires n_ubatch
      * >= n_tokens ») sur une capture ou une photo trop grande. Si la réduction
-     * échoue, l'image originale est envoyée telle quelle.
+     * échoue, l'image est écartée : l'originale ferait courir ce risque.
      *
      * @param string      $bytes octets de l'image
      * @param string|null $mime  type MIME connu, sinon détecté
@@ -544,6 +583,10 @@ class content_extractor {
             $mime = isset($info['mime']) ? (string)$info['mime'] : 'image/jpeg';
         }
 
+        if ($w * $h > self::MAX_PIXELS) {
+            debugging('local_aifeedback: image de ' . $w . 'x' . $h . ' px écartée', DEBUG_DEVELOPER);
+            return null;
+        }
         $maxdim = self::image_max_dimension();
         if ($maxdim <= 0 || max($w, $h) <= $maxdim) {
             return 'data:' . $mime . ';base64,' . base64_encode($bytes);
@@ -551,9 +594,9 @@ class content_extractor {
 
         $resized = self::downscale_to_jpeg($bytes, $w, $h, $maxdim);
         if ($resized === null) {
-            debugging('local_aifeedback: réduction d\'image impossible (' . $w . 'x' . $h
-                . ' px), envoi en taille originale', DEBUG_DEVELOPER);
-            return 'data:' . $mime . ';base64,' . base64_encode($bytes);
+            debugging('local_aifeedback: réduction d\'image impossible (' . $w . 'x' . $h . ' px), image écartée',
+                DEBUG_DEVELOPER);
+            return null;
         }
         return 'data:image/jpeg;base64,' . base64_encode($resized);
     }

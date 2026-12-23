@@ -42,6 +42,9 @@ class attachment {
     /** Images lisibles par le modèle (pas de SVG : c'est du code, et un risque XSS). */
     const IMAGE_EXTENSIONS = array('.png', '.jpg', '.jpeg', '.gif', '.webp');
 
+    /** Lecture d'un PDF pendant que l'élève attend (secondes). */
+    const PDF_SECONDS = 15;
+
     /** Fichiers texte en plus de ceux de content_extractor::code_extensions(). */
     const EXTRA_TEXT_EXTENSIONS = array(
         '.ino', '.pde', '.csv', '.log', '.ini', '.cfg', '.conf',
@@ -243,6 +246,9 @@ class attachment {
                     || !preg_match('#^image/(png|jpeg|gif|webp)$#', $info['mime'])) {
                 throw new \moodle_exception('attach_unreadable', 'local_aichat', '', $name);
             }
+            if ($info[0] * $info[1] > content_extractor::MAX_PIXELS) {
+                throw new \moodle_exception('attach_imagetoobig', 'local_aichat', '', $name);
+            }
             $out->kind     = 'image';
             $out->mimetype = (string)$info['mime'];
             $out->tokens   = self::IMAGE_TOKENS;
@@ -256,13 +262,17 @@ class attachment {
 
         if ($ext === '.pdf') {
             try {
-                $text = content_extractor::read_pdf_path($upload['tmp']);
+                $text = content_extractor::read_pdf_path($upload['tmp'], false, self::PDF_SECONDS);
             } catch (\Throwable $e) {
                 debugging('local_aichat: lecture PDF impossible — ' . $e->getMessage(), DEBUG_DEVELOPER);
                 throw new \moodle_exception('attach_unreadable', 'local_aichat', '', $name);
             }
         } else if ($ext === '.docx') {
-            $text = content_extractor::read_docx_path($upload['tmp']);
+            try {
+                $text = content_extractor::read_docx_path($upload['tmp']);
+            } catch (\moodle_exception $e) {
+                throw new \moodle_exception('attach_unreadable', 'local_aichat', '', $name);
+            }
         } else {
             $text = self::decode((string)file_get_contents($upload['tmp']), $name);
         }

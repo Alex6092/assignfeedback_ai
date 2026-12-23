@@ -193,6 +193,14 @@ class review {
         if (!$run || !$DB->record_exists('assignfeedback_ai_grade', array('id' => $run->feedbackid))) {
             return 0; // Remplacée, ou copie supprimée.
         }
+        // Une erreur fatale (mémoire) ne passe par aucun catch : « step », sans usage avant les enquêtes, garde
+        // le nombre de lectures commencées et jamais finies.
+        if ((int)$run->step >= self::MAX_ATTEMPTS) {
+            self::fail_run($run, get_string('collectcrashed', 'local_projectreview'));
+            return 0;
+        }
+        self::touch($run, array('step' => (int)$run->step + 1));
+        $run->step = 0;
         $tmp = null;
         try {
             $assign    = self::assign($run);
@@ -226,7 +234,7 @@ class review {
                 $delay = ($e->kind === 'ratelimit') ? max(60, min(HOURSECS + 300, $e->retryat - time() + 30))
                     : 300 * $run->attempts;
                 if ($run->attempts <= 24) {
-                    self::touch($run, array('attempts' => $run->attempts, 'error' => $e->getMessage()));
+                    self::touch($run, array('attempts' => $run->attempts, 'error' => $e->getMessage(), 'step' => 0));
                     return $delay;
                 }
             }

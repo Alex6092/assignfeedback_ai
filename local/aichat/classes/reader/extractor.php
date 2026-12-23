@@ -73,7 +73,7 @@ class extractor {
         $path = $dir . '/document.pdf';
         file_put_contents($path, $bytes);
         try {
-            $text = \local_aifeedback\content_extractor::read_pdf_path($path);
+            $text = \local_aifeedback\content_extractor::read_pdf_path($path, false, 20);
         } finally {
             @unlink($path);
         }

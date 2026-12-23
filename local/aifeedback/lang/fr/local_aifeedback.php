@@ -157,6 +157,8 @@ $string['pdftoppmpath_help']   = 'Chemin absolu vers l\'exécutable pdftoppm (po
 $string['pdfimagespath']       = 'Chemin du binaire pdfimages';
 $string['pdfimagespath_help']  = 'Chemin absolu vers l\'exécutable pdfimages (poppler-utils), utilisé pour détecter les pages contenant des images. Laisser vide pour détection auto.';
 $string['pdftotextmissing']    = 'Le binaire pdftotext est introuvable sur le serveur. Installez le paquet poppler-utils ou renseignez le chemin dans les réglages du plugin.';
+$string['documenttoobig']      = 'Document trop volumineux une fois décompressé : il n\'a pas été lu.';
+$string['jobcrashed']          = 'La préparation de la demande s\'est arrêtée {$a} fois de suite : un des fichiers remis est trop gros une fois décompressé, ou abîmé.';
 $string['pdftotexterror']      = 'Erreur d\'extraction du texte PDF.';
 
 // Quiz / questions

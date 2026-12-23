@@ -52,6 +52,9 @@ class jobs {
     const RECONCILE_ORPHANS    = 900;
     const PURGE_AFTER          = 30 * DAYSECS;
 
+    /** Préparations d'une même demande arrêtées net (mémoire, délai) avant de l'abandonner. */
+    const MAX_CRASHES = 3;
+
     /** Issues de run(). */
     const RUN_SUBMITTED = 'submitted';
     const RUN_DONE      = 'done';
@@ -173,9 +176,20 @@ class jobs {
                 return self::outcome(self::RUN_SKIPPED); // déjà au load balancer
             }
 
+            if (self::crashed($component, $payload)) {
+                $error = get_string('jobcrashed', 'local_aifeedback', self::MAX_CRASHES);
+                if ($active !== null) {
+                    self::finish($active, 'failed', $error);
+                }
+                return self::handle_failure($handler, $component, $payload, $error, true);
+            }
             try {
-                $request = $handler->build_request($payload);
+                $request = limits::with_memory(function() use ($handler, $payload) {
+                    return $handler->build_request($payload);
+                });
+                self::prepared($component, $payload);
             } catch (\Throwable $e) {
+                self::prepared($component, $payload);
                 if ($active !== null) {
                     self::finish($active, 'failed', self::describe($e));
                 }
@@ -195,6 +209,43 @@ class jobs {
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Note qu'une préparation commence. Une erreur fatale (mémoire) tue le
+     * processus sans exception : la note qui reste est la seule trace, et sans
+     * elle la même copie ferait tomber la tâche sans fin.
+     *
+     * @return bool true si les préparations précédentes se sont toutes arrêtées net
+     */
+    private static function crashed($component, \stdClass $payload): bool {
+        global $DB;
+        $key = self::payload_key($component, $payload);
+        $row = $DB->get_record(self::TABLE, array('component' => (string)$component, 'payloadkey' => $key,
+            'status' => 'building'), '*', IGNORE_MULTIPLE);
+        if ($row && (int)$row->attempt >= self::MAX_CRASHES) {
+            self::prepared($component, $payload);
+            return true;
+        }
+        $now = time();
+        if ($row) {
+            $DB->update_record(self::TABLE, (object)array('id' => (int)$row->id, 'attempt' => (int)$row->attempt + 1,
+                'timemodified' => $now));
+        } else {
+            $DB->insert_record(self::TABLE, (object)array('component' => (string)$component,
+                'payload' => json_encode($payload), 'payloadkey' => $key, 'userid' => 0, 'model' => '', 'lbjobid' => '',
+                'lbstatus' => '', 'eventid' => '', 'status' => 'building', 'attempt' => 1, 'expectjson' => 0,
+                'prompttokens' => 0, 'completiontokens' => 0, 'timecreated' => $now, 'timesubmitted' => 0,
+                'timecompleted' => 0, 'timemodified' => $now));
+        }
+        return false;
+    }
+
+    /** La préparation est allée à son terme, avec ou sans erreur. */
+    private static function prepared($component, \stdClass $payload) {
+        global $DB;
+        $DB->delete_records(self::TABLE, array('component' => (string)$component,
+            'payloadkey' => self::payload_key($component, $payload), 'status' => 'building'));
     }
 
     /**
@@ -554,7 +605,7 @@ class jobs {
         }
 
         // 5) Purge de l'historique (le résultat est effacé dès l'application).
-        list($insql, $params) = $DB->get_in_or_equal(array('done', 'failed', 'cancelled'));
+        list($insql, $params) = $DB->get_in_or_equal(array('done', 'failed', 'cancelled', 'building'));
         $params[] = $now - self::PURGE_AFTER;
         $DB->delete_records_select(self::TABLE, 'status ' . $insql . ' AND timemodified < ?', $params);
     }

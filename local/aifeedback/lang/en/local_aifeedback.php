@@ -157,6 +157,8 @@ $string['pdftoppmpath_help']   = 'Absolute path to the pdftoppm executable (popp
 $string['pdfimagespath']       = 'Path to pdfimages binary';
 $string['pdfimagespath_help']  = 'Absolute path to the pdfimages executable (poppler-utils), used to detect pages containing images. Leave empty for auto-detection.';
 $string['pdftotextmissing']    = 'pdftotext binary not found on the server. Install poppler-utils or set the path in the plugin settings.';
+$string['documenttoobig']      = 'Document too big once unpacked: it was not read.';
+$string['jobcrashed']          = 'Preparing the request stopped {$a} times in a row: one of the submitted files is too big once unpacked, or damaged.';
 $string['pdftotexterror']      = 'PDF text extraction error.';
 
 // Quiz / questions
