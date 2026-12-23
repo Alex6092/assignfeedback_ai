@@ -38,6 +38,13 @@ class course_settings {
         self::$cache[$courseid] = $enabled;
     }
 
+    /** Oublie le réglage d'un cours supprimé (db/events.php). */
+    public static function course_deleted(\core\event\course_deleted $event): void {
+        global $DB;
+        $DB->delete_records(self::TABLE, array('courseid' => $event->objectid));
+        unset(self::$cache[$event->objectid]);
+    }
+
     /**
      * Le compte peut-il ouvrir les leçons imprimables de ce cours ? Les
      * gestionnaires du réglage y ont toujours accès (pour vérifier avant

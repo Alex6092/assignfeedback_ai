@@ -23,12 +23,17 @@ class collector {
     /** @var \stored_file[] */
     private $files = array();
 
-    public function __construct(\assign $assign, int $userid) {
+    /**
+     * @param \assign $assign
+     * @param int     $userid
+     * @param int     $attempt tentative à lire, -1 pour la dernière
+     */
+    public function __construct(\assign $assign, int $userid, int $attempt = -1) {
         global $DB;
         $this->assign = $assign;
         $this->userid = $userid;
         $this->submission = $assign->get_instance()->teamsubmission
-            ? $assign->get_group_submission($userid, 0, false) : $assign->get_user_submission($userid, false);
+            ? $assign->get_group_submission($userid, 0, false, $attempt) : $assign->get_user_submission($userid, false, $attempt);
         if ($this->submission) {
             $online = $assign->get_submission_plugin_by_type('onlinetext');
             if ($online && $online->is_enabled()) {
@@ -40,14 +45,28 @@ class collector {
         }
     }
 
+    /** Remise retirée, ou remise à l'état de brouillon. */
+    public function withdrawn(): bool {
+        return $this->submission && $this->submission->status !== ASSIGN_SUBMISSION_STATUS_SUBMITTED;
+    }
+
     /**
      * Dépôts cités par l'élève ou son groupe dans les commentaires de remise, le
-     * dernier commentaire d'abord : il corrige souvent le précédent. Un lien
-     * donné par l'enseignant (exemple, corrigé) n'est jamais lu.
+     * dernier commentaire d'abord : il corrige souvent le précédent.
      *
      * @return array[] voir github::find_links
      */
     private function commented_links(): array {
+        return github::find_links(implode("\n", $this->comments()));
+    }
+
+    /**
+     * Commentaires de remise de l'élève ou de son groupe, le dernier d'abord. Un
+     * lien donné par l'enseignant (exemple, corrigé) n'est jamais lu.
+     *
+     * @return string[]
+     */
+    private function comments(): array {
         global $DB;
 
         if (!$this->submission) {
@@ -60,10 +79,10 @@ class collector {
             return array();
         }
         list($in, $params) = $DB->get_in_or_equal($users, SQL_PARAMS_NAMED);
-        return github::find_links(implode("\n", $DB->get_fieldset_select('comments', 'content',
+        return array_values($DB->get_fieldset_select('comments', 'content',
             "component = 'assignsubmission_comments' AND contextid = :context AND itemid = :submission AND userid $in
              ORDER BY timecreated DESC, id DESC",
-            $params + array('context' => $this->assign->get_context()->id, 'submission' => $this->submission->id))));
+            $params + array('context' => $this->assign->get_context()->id, 'submission' => $this->submission->id)));
     }
 
     /** Empreinte de la remise : change dès que l'élève la modifie. */
@@ -113,10 +132,34 @@ class collector {
     }
 
     /**
+     * Autres dépôts entre lesquels la remise ne dit pas lequel est le travail.
+     * Un commentaire plus récent, lui, corrige le lien des précédents.
+     *
+     * @return string[] « compte/dépôt »
+     */
+    private function rivals(array $links): array {
+        $comments = github::find_links($this->onlinetext) ? array() : $this->comments();
+        foreach ($comments as $comment) {
+            if ($found = github::find_links($comment)) {
+                $links = $found;
+                break;
+            }
+        }
+        return self::names(array_slice($links, 1));
+    }
+
+    /** @return string[] « compte/dépôt » */
+    private static function names(array $links): array {
+        return array_map(function($link) {
+            return $link['owner'] . '/' . $link['repo'];
+        }, $links);
+    }
+
+    /**
      * Construit l'archive.
      *
      * @param string $path fichier à écrire
-     * @return array {url, sha, ignored (autres dépôts cités), people, pdfchecks}
+     * @return array {url, sha, ignored (autres dépôts cités), people}
      * @throws github_exception|\moodle_exception
      */
     public function build(string $path): array {
@@ -128,6 +171,7 @@ class collector {
             $zip    = $this->temporary();
             try {
                 $git = $github->collect($zip);
+                $git['repo']['rivals'] = $this->rivals($links);
                 if (!$builder->add_zip($zip)) {
                     throw new github_exception('unavailable', $github->name(), 0, 'archive illisible');
                 }
@@ -162,11 +206,8 @@ class collector {
         return array(
             'url'       => $git['repo']['url'] ?? '',
             'sha'       => $git['repo']['sha'] ?? '',
-            'ignored'   => array_map(function($link) {
-                return $link['owner'] . '/' . $link['repo'];
-            }, array_slice($links, 1)),
+            'ignored'   => self::names(array_slice($links, 1)),
             'people'    => $git['people'] ?? array(),
-            'pdfchecks' => $builder->pdfchecks,
         );
     }
 

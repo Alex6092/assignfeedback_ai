@@ -61,5 +61,25 @@ function xmldb_local_projectreview_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122700, 'local', 'projectreview');
     }
 
+    if ($oldversion < 2026122703) {
+        // Règle du barème lue pour chaque fiche, et niveau que donne la règle recommandée.
+        foreach (array(
+            'finding'  => new xmldb_field('rules', XMLDB_TYPE_CHAR, '40', null, null, null, null, 'context'),
+            'question' => new xmldb_field('level', XMLDB_TYPE_INTEGER, '4', null, XMLDB_NOTNULL, null, '0', 'options'),
+        ) as $name => $field) {
+            $table = new xmldb_table('local_projectreview_' . $name);
+            if (!$dbman->field_exists($table, $field)) {
+                $dbman->add_field($table, $field);
+            }
+        }
+        // Fiches écrites après le remplacement de leur correction.
+        $DB->delete_records_select('local_projectreview_finding', 'runid NOT IN (SELECT id FROM {local_projectreview_run})');
+        // La case « Vérifier les faits » devient un choix ; cochée, elle vaut « seulement en cas de doute ».
+        if ((string)get_config('local_projectreview', 'factcheck') !== '0') {
+            set_config('factcheck', 2, 'local_projectreview');
+        }
+        upgrade_plugin_savepoint(true, 2026122703, 'local', 'projectreview');
+    }
+
     return true;
 }

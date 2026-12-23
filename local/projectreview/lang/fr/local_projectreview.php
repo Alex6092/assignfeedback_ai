@@ -5,7 +5,7 @@ $string['pluginname'] = 'Agent de correction des projets';
 
 // Réglages.
 $string['githubtoken'] = 'Jeton GitHub';
-$string['githubtoken_desc'] = 'Facultatif, mais conseillé pour corriger une classe : sans jeton, GitHub limite le serveur à 60 requêtes par heure, soit deux ou trois projets, et l\'agent ne lit les modifications que de dix commits par projet. Créez un jeton « fine-grained » en lecture seule, limité aux dépôts publics (« Public repositories »). Pour lire des dépôts privés, donnez-lui accès à ces dépôts, avec les droits de lecture sur le contenu, les tickets, les pull requests et les actions. Il est chiffré et n\'est envoyé qu\'à api.github.com.';
+$string['githubtoken_desc'] = 'Facultatif, mais conseillé pour corriger une classe : sans jeton, GitHub limite le serveur à 60 requêtes par heure, soit deux ou trois projets, et l\'agent ne lit les modifications que de dix commits par projet. Créez un jeton « fine-grained » en lecture seule, limité aux dépôts publics (« Public repositories »). Pour lire des dépôts privés, donnez-lui accès à ces dépôts, avec les droits de lecture sur le contenu, les tickets, les pull requests et les actions ; la note d\'un dépôt privé attend alors votre validation, car un élève peut donner l\'adresse de celui d\'un autre. Il est chiffré et n\'est envoyé qu\'à api.github.com.';
 $string['opinions'] = 'Avis par critère';
 $string['opinions_desc'] = '2 : chaque critère est jugé deux fois, séparément ; si les avis diffèrent, l\'agent les confronte et tranche. 1 : un seul avis, deux fois moins de calcul, mais un résultat moins stable.';
 $string['lanes'] = 'Enquêtes en même temps pour une copie';
@@ -17,13 +17,20 @@ $string['maxturns_desc'] = 'Nombre de tours de lecture au plus avant que l\'agen
 $string['contexttokens'] = 'Taille d\'une enquête (tokens)';
 $string['contexttokens_desc'] = 'Au-delà, l\'agent doit conclure. Gardez une marge d\'au moins 15 000 tokens sous le contexte du modèle.';
 $string['factcheck'] = 'Vérifier les faits';
-$string['factcheck_desc'] = 'Chaque affirmation dont dépend un niveau est vérifiée à part dans le code. Si l\'une est fausse, l\'agent refait son enquête sur le critère. S\'il se trompe encore, le critère est « À vérifier par vous », sauf si tous les avis donnaient déjà ce niveau. Compter une demande courte par affirmation, quelques minutes de plus par copie.';
+$string['factcheck_desc'] = 'Chaque affirmation dont dépend un niveau est vérifiée à part dans le code. Si l\'une est fausse, l\'agent refait son enquête sur le critère. S\'il se trompe encore, le critère est « À vérifier par vous », sauf si tous les avis donnaient déjà ce niveau. « Seulement en cas de doute » : les critères où les avis diffèrent, ou dont la certitude n\'est pas forte. Compter une demande courte par affirmation, quelques minutes de plus par copie avec « Toujours ».';
+$string['factcheck_always'] = 'Toujours';
+$string['factcheck_doubt'] = 'Seulement en cas de doute';
+$string['factcheck_never'] = 'Jamais';
 $string['thinking'] = 'Réflexion du modèle';
 $string['thinking_desc'] = 'Le modèle réfléchit avant chaque tour. Le jugement peut être plus fin, mais la correction est plus lente.';
+$string['keepdays'] = 'Durée de conservation des enquêtes (jours)';
+$string['keepdays_desc'] = 'Passé ce délai après la correction, la copie figée du travail et le détail des lectures de l\'agent sont effacés chaque nuit. Les fiches, leurs preuves et les notes restent. Un critère de ces copies ne peut plus être corrigé à nouveau seul ; relancer la correction relit le travail dans son état actuel. 0 : tout est gardé.';
 
 // Déroulement.
 $string['task_collect'] = 'Lecture d\'un projet à corriger';
+$string['task_purge'] = 'Effacement des enquêtes anciennes de l\'agent';
 $string['progress_collecting'] = 'Lecture du travail remis…';
+$string['progress_editable'] = 'L\'élève peut encore modifier sa remise : la correction commencera à {$a}.';
 $string['progress_queued'] = 'En attente : l\'agent corrige d\'autres copies.';
 $string['progress_running'] = 'Enquête en cours : {$a->current} critère(s) jugé(s) sur {$a->total}.';
 $string['progress_synthesis'] = 'Rédaction du commentaire général…';
@@ -77,7 +84,7 @@ $string['collectcrashed'] = 'La lecture du travail remis s\'est arrêtée plusie
 $string['cannotfreeze'] = 'La copie figée du travail n\'a pas pu être enregistrée ou relue.';
 $string['nothingtoread'] = 'La remise ne contient ni lien vers un dépôt GitHub, ni fichier, ni texte.';
 $string['nothingjudged'] = 'L\'agent n\'a trouvé de preuve pour aucun critère : cette copie est à corriger à la main. Son dossier montre ce qu\'il a lu.';
-$string['gridchanged'] = 'La grille d\'évaluation a changé pendant la correction. Relancez-la pour cette copie.';
+$string['gridchanged'] = 'La grille d\'évaluation a changé, ou n\'est plus active. Relancez la correction de cette copie.';
 
 // Dossier.
 $string['opendossier'] = 'Ouvrir le dossier de l\'agent';
@@ -89,9 +96,16 @@ $string['restart_desc'] = 'L\'agent relit le dépôt dans son état actuel et re
 $string['restarted'] = 'Correction relancée.';
 $string['flagged'] = 'Signalement :';
 $string['alerts'] = 'À voir par vous.';
-$string['alerts_desc'] = 'L\'élève ne lit pas ces points, et ils ne changent pas la note.';
+$string['alerts_desc'] = 'L\'élève ne lit pas ces points. Ils ne changent pas la note ; quand l\'un d\'eux la retient, c\'est indiqué.';
 $string['alerts_badge'] = '{$a} point(s) à voir';
 $string['alert_secret'] = 'Mot de passe ou clé lisible dans le code. Si le dépôt est public, l\'effacer ne suffit pas : l\'ancienne version reste visible, il faut le changer.';
+$string['alert_private'] = 'Dépôt privé, lu avec le jeton GitHub du site. Rien ne prouve qu\'il est à cet élève : comparez les auteurs. La note attend votre validation.';
+$string['alert_several'] = 'La remise cite plusieurs dépôts. L\'agent a lu le premier, sans savoir si c\'est le bon. La note attend votre validation. Autres dépôts cités :';
+$string['alert_shared'] = 'Même travail que la copie d\'un autre élève, hors de son groupe de travail';
+$string['alert_samerepo'] = 'même dépôt';
+$string['alert_samecommit'] = 'même version du code';
+$string['alert_othergroup'] = 'élève d\'un groupe que vous ne voyez pas';
+$string['alert_author'] = 'Auteur Git au nom inhabituel. Il n\'est pas remplacé par une lettre dans ce que lit l\'agent.';
 $string['alert_rude'] = 'Propos grossiers ou injurieux';
 $string['alert_agent'] = 'Relevé par l\'agent';
 $string['alert_doubt'] = 'Critère dont un fait reste contesté par la vérification. Tous les avis donnent le même niveau, il est donc gardé.';

@@ -5,7 +5,7 @@ $string['pluginname'] = 'Project review agent';
 
 // Settings.
 $string['githubtoken'] = 'GitHub token';
-$string['githubtoken_desc'] = 'Optional, but recommended for a whole class: without a token, GitHub limits the server to 60 requests per hour, that is two or three projects, and the agent only reads the changes of ten commits per project. Create a read-only fine-grained token limited to public repositories. To read private repositories, give it access to them, with read permission on contents, issues, pull requests and actions. It is encrypted and only sent to api.github.com.';
+$string['githubtoken_desc'] = 'Optional, but recommended for a whole class: without a token, GitHub limits the server to 60 requests per hour, that is two or three projects, and the agent only reads the changes of ten commits per project. Create a read-only fine-grained token limited to public repositories. To read private repositories, give it access to them, with read permission on contents, issues, pull requests and actions. The grade of a private repository then waits for your approval, because a student can give the address of someone else\'s. It is encrypted and only sent to api.github.com.';
 $string['opinions'] = 'Opinions per criterion';
 $string['opinions_desc'] = '2: each criterion is assessed twice, separately; if the opinions differ, the agent compares them and decides. 1: a single opinion, half the computing, but a less stable result.';
 $string['lanes'] = 'Investigations at the same time for one submission';
@@ -17,13 +17,20 @@ $string['maxturns_desc'] = 'Maximum number of reading turns before the agent has
 $string['contexttokens'] = 'Size of an investigation (tokens)';
 $string['contexttokens_desc'] = 'Beyond it, the agent has to conclude. Keep a margin of at least 15,000 tokens below the context of the model.';
 $string['factcheck'] = 'Check the facts';
-$string['factcheck_desc'] = 'Every statement a level depends on is checked separately against the code. If one is false, the agent investigates the criterion again. If it is wrong again, the criterion is left "For you to check", unless every opinion already gave this level. Allow one short request per statement, a few more minutes per submission.';
+$string['factcheck_desc'] = 'Every statement a level depends on is checked separately against the code. If one is false, the agent investigates the criterion again. If it is wrong again, the criterion is left "For you to check", unless every opinion already gave this level. "Only when in doubt": criteria where the opinions differ, or whose certainty is not strong. Allow one short request per statement, a few more minutes per submission with "Always".';
+$string['factcheck_always'] = 'Always';
+$string['factcheck_doubt'] = 'Only when in doubt';
+$string['factcheck_never'] = 'Never';
 $string['thinking'] = 'Model reasoning';
 $string['thinking_desc'] = 'The model reasons before each turn. Its judgement may be finer, but the review is slower.';
+$string['keepdays'] = 'How long investigations are kept (days)';
+$string['keepdays_desc'] = 'Once this time has passed after the correction, the frozen copy of the work and the detail of what the agent read are deleted every night. The sheets, their proofs and the grades stay. A single criterion of these submissions can no longer be marked again; restarting the correction reads the work as it is now. 0: everything is kept.';
 
 // Progress.
 $string['task_collect'] = 'Reading of a project to review';
+$string['task_purge'] = 'Deletion of the agent\'s old investigations';
 $string['progress_collecting'] = 'Reading the submitted work…';
+$string['progress_editable'] = 'The student can still change the submission: the correction will start at {$a}.';
 $string['progress_queued'] = 'Waiting: the agent is reviewing other submissions.';
 $string['progress_running'] = 'Investigation in progress: {$a->current} criterion(s) assessed out of {$a->total}.';
 $string['progress_synthesis'] = 'Writing the general comment…';
@@ -77,7 +84,7 @@ $string['collectcrashed'] = 'Reading the submitted work stopped several times: o
 $string['cannotfreeze'] = 'The frozen copy of the work could not be saved or read.';
 $string['nothingtoread'] = 'The submission contains no link to a GitHub repository, no file and no text.';
 $string['nothingjudged'] = 'The agent found no evidence for any criterion: this submission has to be graded by hand. Its file shows what it read.';
-$string['gridchanged'] = 'The rubric changed during the review. Restart it for this submission.';
+$string['gridchanged'] = 'The rubric has changed, or is no longer active. Restart the correction of this submission.';
 
 // Teacher's file.
 $string['opendossier'] = 'Open the agent\'s file';
@@ -89,9 +96,16 @@ $string['restart_desc'] = 'The agent reads the repository in its current state a
 $string['restarted'] = 'Review restarted.';
 $string['flagged'] = 'Flag:';
 $string['alerts'] = 'For you to see.';
-$string['alerts_desc'] = 'The student does not read these points, and they do not change the grade.';
+$string['alerts_desc'] = 'The student does not read these points. They do not change the grade; when one of them holds it back, this is stated.';
 $string['alerts_badge'] = '{$a} point(s) to see';
 $string['alert_secret'] = 'Password or key readable in the code. If the repository is public, removing it is not enough: the old version stays visible, it must be changed.';
+$string['alert_private'] = 'Private repository, read with the site\'s GitHub token. Nothing proves that it belongs to this student: compare the authors. The grade waits for your approval.';
+$string['alert_several'] = 'The submission mentions several repositories. The agent read the first one, without knowing whether it is the right one. The grade waits for your approval. Other repositories mentioned:';
+$string['alert_shared'] = 'Same work as another student\'s submission, outside their work group';
+$string['alert_samerepo'] = 'same repository';
+$string['alert_samecommit'] = 'same version of the code';
+$string['alert_othergroup'] = 'student in a group you cannot see';
+$string['alert_author'] = 'Git author with an unusual name. It is not replaced by a letter in what the agent reads.';
 $string['alert_rude'] = 'Coarse or insulting language';
 $string['alert_agent'] = 'Noted by the agent';
 $string['alert_doubt'] = 'Criterion with a fact still disputed by the check. Every opinion gives the same level, so it is kept.';

@@ -268,10 +268,12 @@ class questions {
                     continue;
                 }
                 $sheet = $cases[$question['position']];
+                $final = $sheet['final'];
                 unset($cases[$question['position']]); // Une question par critère : deux se recoupent, et la discussion suffit aux nuances.
                 $DB->insert_record(self::QUESTION, (object)array('assignment' => $ask->assignment, 'position' => $question['position'],
                     'label' => $sheet['label'], 'question' => $question['question'], 'context' => $question['context'],
-                    'options' => json_encode($question['options'], JSON_UNESCAPED_UNICODE), 'source' => '', 'timecreated' => time()));
+                    'options' => json_encode($question['options'], JSON_UNESCAPED_UNICODE), 'level' => $final ? agent::rank($final) : 0,
+                    'source' => '', 'timecreated' => time()));
                 $count++;
             }
             if (!$count) {
@@ -386,9 +388,14 @@ class questions {
                 self::answer((int)$question->id, json_decode($question->options, true)[0], self::AUTO, 0);
             }
         }
-        foreach ($DB->get_fieldset_sql('SELECT DISTINCT assignment FROM {' . review::RUN . '} WHERE status = ? AND harmony = ?',
+        // Premier passage jamais fait. Les autres devoirs qui attendent sont vus par harmony::pending().
+        foreach ($DB->get_fieldset_sql('SELECT DISTINCT r.assignment FROM {' . review::RUN . '} r
+                LEFT JOIN {' . self::ASK . '} a ON a.assignment = r.assignment
+                WHERE r.status = ? AND r.harmony = ? AND (a.id IS NULL OR a.round = 0)',
                 array(review::DONE, harmony::WAITING)) as $assignid) {
-            self::check((int)$assignid);
+            if (self::enabled(review::config((int)$assignid))) {
+                self::check((int)$assignid);
+            }
         }
         return array_map(array(self::class, 'payload'), array_values($DB->get_records_select(self::ASK,
             'status = ? AND timemodified < ?', array(self::WRITING, $before))));
@@ -460,6 +467,57 @@ class questions {
         }, self::rules($assignid)));
     }
 
+    /**
+     * Empreinte de la règle d'un critère, notée sur chaque fiche : elle dit si la
+     * règle a changé depuis.
+     */
+    public static function rule_key(int $assignid, int $position): string {
+        $rules = array_column(array_filter(self::rules($assignid), function($question) use ($position) {
+            return (int)$question->position === $position;
+        }), 'answer');
+        return $rules ? sha1(implode("\n", $rules)) : 'none';
+    }
+
+    /**
+     * Critères d'une copie jugés avec une règle qui a changé depuis.
+     *
+     * @return int[]
+     */
+    public static function outdated(\stdClass $run): array {
+        global $DB;
+        $questions = array_column($DB->get_records_select(self::QUESTION, "assignment = ? AND source <> ''",
+            array($run->assignment), 'id'), null, 'position');
+        if (!$questions) {
+            return array();
+        }
+        $sheets = review::sheets($run);
+        $keys   = array();
+        $out    = array();
+        foreach ($DB->get_records_select(review::FINDING, 'runid = ? AND rules IS NOT NULL AND status <> ? AND pass <> ?',
+                array($run->id, review::PENDING, review::HARMONY), 'id', 'id, position, rules') as $finding) {
+            $position = (int)$finding->position;
+            $keys[$position] = $keys[$position] ?? self::rule_key((int)$run->assignment, $position);
+            if (isset($questions[$position]) && $finding->rules !== $keys[$position]
+                    && self::concerns($questions[$position], $sheets[$position])) {
+                $out[$position] = $position;
+            }
+        }
+        return array_values($out);
+    }
+
+    /**
+     * Cette réponse peut-elle changer le niveau d'une copie déjà jugée ? Celle de
+     * l'enseignant, toujours. Celle que l'agent applique faute de réponse confirme
+     * sa propre décision : seulement là où il a hésité et décidé autre chose.
+     *
+     * @param \stdClass $question
+     * @param array     $sheet voir review::sheets()
+     */
+    private static function concerns(\stdClass $question, array $sheet): bool {
+        return $question->source !== self::AUTO || ($sheet['arbitrated'] && (!(int)$question->level || !$sheet['final']
+            || agent::rank($sheet['final']) !== (int)$question->level));
+    }
+
     /** Passage terminé : les critères concernés par une réponse nouvelle sont corrigés à nouveau, le reste suit. */
     private static function close(\stdClass $ask) {
         global $DB;
@@ -468,15 +526,43 @@ class questions {
         $ask->failures = 0;
         $ask->round++;
         self::save($ask);
-        $positions = array_map('intval', $DB->get_fieldset_select(self::QUESTION, 'position',
-            "assignment = ? AND source <> '' AND applied = 0", array($ask->assignment)));
+        $questions = $DB->get_records_select(self::QUESTION, "assignment = ? AND source <> '' AND applied = 0", array($ask->assignment));
         $DB->set_field_select(self::QUESTION, 'applied', 1, "assignment = ? AND source <> ''", array($ask->assignment));
-        if ($positions) {
-            foreach ($DB->get_records(review::RUN, array('assignment' => $ask->assignment, 'status' => review::DONE), 'id') as $run) {
-                review::redo($run, array_unique($positions));
-            }
+        // Les copies pas encore terminées voient d'elles-mêmes que la règle a changé, voir outdated().
+        foreach ($questions ? $DB->get_records(review::RUN, array('assignment' => $ask->assignment, 'status' => review::DONE), 'id', 'id')
+                : array() as $row) {
+            self::apply_to((int)$row->id, $questions);
         }
         self::settle($ask);
+    }
+
+    /** Fait corriger à nouveau, sur une copie terminée, les critères que ces réponses peuvent changer. */
+    private static function apply_to(int $runid, array $questions) {
+        global $DB;
+        $lock = review::lock('run_' . $runid, 30);
+        try {
+            $run = $DB->get_record(review::RUN, array('id' => $runid, 'status' => review::DONE));
+            if (!$run) {
+                return; // Déjà reprise, ou remplacée.
+            }
+            $sheets    = review::sheets($run);
+            $positions = array();
+            foreach ($questions as $question) {
+                $position = (int)$question->position;
+                if (isset($sheets[$position]) && self::concerns($question, $sheets[$position])) {
+                    $positions[$position] = $position;
+                } else {
+                    // Décision confirmée : la fiche vaut pour cette règle.
+                    $DB->set_field(review::FINDING, 'rules', self::rule_key((int)$run->assignment, $position),
+                        array('runid' => $runid, 'position' => $position));
+                }
+            }
+            review::redo($run, array_values($positions));
+        } finally {
+            if ($lock) {
+                $lock->release();
+            }
+        }
     }
 
     /** Libère les notes que plus rien ne retient, et fait repartir les copies en attente. */

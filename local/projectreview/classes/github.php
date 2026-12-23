@@ -27,12 +27,19 @@ class github {
     const MAX_REVIEWS_ANONYMOUS = 5;
     /** Archive du code (octets). */
     const MAX_ARCHIVE = 104857600;
-    /** Extrait conservé des modifications d'un fichier, dans un commit (octets). */
-    const MAX_PATCH = 4000;
+    /** Extrait conservé des modifications d'un fichier, dans un commit, et de tous les commits réunis (octets). */
+    const MAX_PATCH   = 4000;
+    const MAX_PATCHES = 5242880;
+    /** Lien : longueur du nom de branche, et noms essayés (une requête chacun). */
+    const MAX_BRANCH   = 200;
+    const MAX_BRANCHES = 5;
+    const MAX_REDIRECTS = 3;
 
     /** Premiers segments d'adresse qui ne sont pas des comptes. */
-    const RESERVED = array('about', 'apps', 'collections', 'enterprise', 'explore', 'features', 'login', 'marketplace',
-        'notifications', 'orgs', 'pricing', 'search', 'settings', 'sponsors', 'topics', 'users');
+    const RESERVED = array('about', 'apps', 'codespaces', 'collections', 'contact', 'customer-stories', 'enterprise', 'events',
+        'explore', 'features', 'issues', 'join', 'login', 'marketplace', 'new', 'notifications', 'organizations', 'orgs', 'pricing',
+        'pulls', 'readme', 'resources', 'search', 'security', 'sessions', 'settings', 'signup', 'site', 'solutions', 'sponsors',
+        'stars', 'team', 'topics', 'trending', 'user-attachments', 'users');
 
     /** @var string */
     private $owner;
@@ -67,7 +74,7 @@ class github {
                 continue;
             }
             $key    = strtolower($m[1] . '/' . $repo);
-            $branch = isset($m[3]) ? rawurldecode(rtrim($m[3], '/.,;')) : '';
+            $branch = isset($m[3]) ? \core_text::substr(rawurldecode(rtrim($m[3], '/.,;')), 0, self::MAX_BRANCH) : '';
             // Le même dépôt cité deux fois : le lien qui précise la branche l'emporte.
             if (!isset($found[$key]) || ($found[$key]['branch'] === '' && $branch !== '')) {
                 $found[$key] = array('owner' => $m[1], 'repo' => $repo, 'branch' => $branch);
@@ -95,6 +102,11 @@ class github {
     public function collect(string $zippath): array {
         $base = '/repos/' . rawurlencode($this->owner) . '/' . rawurlencode($this->repo);
         $info = $this->get($base);
+        // Dépôt ou compte renommé : le nom actuel évite une redirection à chaque requête.
+        if (preg_match('~^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$~', (string)($info['full_name'] ?? ''), $m)) {
+            list(, $this->owner, $this->repo) = $m;
+            $base = '/repos/' . rawurlencode($this->owner) . '/' . rawurlencode($this->repo);
+        }
         list($branch, $commits) = $this->commits($base, (string)($info['default_branch'] ?? ''));
 
         $data = array(
@@ -121,10 +133,11 @@ class github {
             $data['reviews'][(int)$pull['number']] = $this->optional($base . '/pulls/' . (int)$pull['number'] . '/reviews');
         }
         $data['details'] = array();
+        $budget = self::MAX_PATCHES;
         foreach (self::sample($commits, ($this->token !== '') ? self::MAX_DETAILS : self::MAX_DETAILS_ANONYMOUS) as $commit) {
             $detail = $this->optional($base . '/commits/' . $commit['sha']);
             if (isset($detail['files'])) {
-                $data['details'][$commit['sha']] = $detail;
+                $data['details'][$commit['sha']] = self::reduce($detail, $budget);
             }
         }
         $this->download($base . '/zipball/' . $data['sha'], $zippath);
@@ -137,12 +150,12 @@ class github {
      * @return array [branche, commits du plus récent au plus ancien]
      */
     private function commits(string $base, string $default): array {
-        // « /tree/feature/menu/src » : la branche peut contenir des « / », et être suivie d'un dossier.
+        // « /tree/feature/menu/src » : la branche peut contenir des « / », et être suivie d'un dossier. Git interdit
+        // « feature » à côté de « feature/menu » : le plus court nom trouvé est le bon.
         $candidates = array();
-        $parts = ($this->branch === '') ? array() : explode('/', $this->branch);
-        while ($parts) {
-            $candidates[] = implode('/', $parts);
-            array_pop($parts);
+        $parts = array_values(array_filter(explode('/', $this->branch), 'strlen'));
+        for ($i = 1; $i <= min(count($parts), self::MAX_BRANCHES); $i++) {
+            $candidates[] = implode('/', array_slice($parts, 0, $i));
         }
         $candidates[] = $default;
         foreach ($candidates as $i => $branch) {
@@ -166,6 +179,25 @@ class github {
             }
         }
         throw new github_exception('empty', $this->name());
+    }
+
+    /**
+     * Détail d'un commit, réduit à ce que lit normalize(). Au-delà du volume
+     * total, seuls les noms des fichiers et le nombre de lignes sont gardés.
+     *
+     * @param array $detail réponse de l'API
+     * @param int   $budget octets d'extraits encore disponibles
+     */
+    private static function reduce(array $detail, int &$budget): array {
+        $files = array();
+        foreach (array_filter((array)$detail['files'], 'is_array') as $file) {
+            $patch = \core_text::substr((string)($file['patch'] ?? ''), 0, self::MAX_PATCH);
+            $patch = (strlen($patch) <= $budget) ? $patch : '';
+            $budget -= strlen($patch);
+            $files[] = array('patch' => $patch) + array_intersect_key($file,
+                array_flip(array('filename', 'status', 'additions', 'deletions')));
+        }
+        return array('stats' => $detail['stats'] ?? array(), 'files' => $files);
     }
 
     /**
@@ -224,7 +256,7 @@ class github {
                         'status' => (string)($f['status'] ?? ''),
                         'add'    => (int)($f['additions'] ?? 0),
                         'del'    => (int)($f['deletions'] ?? 0),
-                        'patch'  => \core_text::substr((string)($f['patch'] ?? ''), 0, self::MAX_PATCH),
+                        'patch'  => (string)($f['patch'] ?? ''),
                     );
                 }
             }
@@ -243,7 +275,7 @@ class github {
                 'number'    => $number,
                 'pull'      => $pull !== null,
                 'title'     => (string)($i['title'] ?? ''),
-                'body'      => (string)($i['body'] ?? ''),
+                'body'      => self::readable($i['body'] ?? ''),
                 'state'     => (string)($i['state'] ?? ''),
                 'author'    => $people->login((string)($i['user']['login'] ?? '')),
                 'created'   => (int)strtotime((string)($i['created_at'] ?? '')),
@@ -264,7 +296,7 @@ class github {
                     $reviewer = $people->login((string)($review['user']['login'] ?? ''));
                     if ($reviewer !== $ticket['author']) { // Une réponse de l'auteur n'est pas une relecture.
                         $ticket['reviews'][] = array('author' => $reviewer, 'state' => (string)($review['state'] ?? ''),
-                            'body' => (string)($review['body'] ?? ''));
+                            'body' => self::readable($review['body'] ?? ''));
                     }
                 }
             }
@@ -276,7 +308,7 @@ class github {
                 if (isset($tickets[$number])) {
                     $tickets[$number]['comments'][] = array(
                         'author' => $people->login((string)($comment['user']['login'] ?? '')),
-                        'body'   => (string)($comment['body'] ?? ''),
+                        'body'   => self::readable($comment['body'] ?? ''),
                         'path'   => (string)($comment['path'] ?? ''),
                     );
                 }
@@ -329,6 +361,11 @@ class github {
         );
     }
 
+    /** Texte d'un ticket : la suite ne serait jamais montrée à l'agent. */
+    private static function readable($text): string {
+        return \core_text::substr((string)$text, 0, workspace::MAX_CHARS);
+    }
+
     // =====================================================================
     //  REQUÊTES
     // =====================================================================
@@ -347,7 +384,15 @@ class github {
 
     private function get(string $path, array $params = array()): array {
         $url = self::API . $path . ($params ? '?' . http_build_query($params, '', '&') : '');
-        list($code, $headers, $body) = $this->http($url);
+        for ($i = 0; $i <= self::MAX_REDIRECTS; $i++) {
+            list($code, $headers, $body) = $this->http($url);
+            $location = (string)($headers['location'] ?? '');
+            // Dépôt renommé. Le jeton part avec chaque requête : jamais vers un autre hôte.
+            if ($code < 300 || $code >= 400 || strpos($location, self::API . '/') !== 0) {
+                break;
+            }
+            $url = $location;
+        }
         $this->check($code, $headers, $body);
         $data = json_decode($body, true);
         if (!is_array($data)) {
@@ -357,7 +402,7 @@ class github {
     }
 
     private function check(int $code, array $headers, string $body) {
-        if ($code >= 200 && $code < 400) {
+        if ($code >= 200 && $code < 300) {
             return;
         }
         $debug = 'HTTP ' . $code . ' ' . substr($body, 0, 300);
@@ -385,8 +430,10 @@ class github {
     /** L'archive est servie par un autre hôte : la redirection est suivie sans le jeton. */
     private function download(string $path, string $zippath) {
         list($code, $headers, $body) = $this->http(self::API . $path);
-        $this->check($code, $headers, $body);
         $location = (string)($headers['location'] ?? '');
+        if ($code < 300 || $code >= 400) {
+            $this->check($code, $headers, $body);
+        }
         if (!preg_match('~^https://codeload\.github\.com/~', $location)) {
             throw new github_exception('unavailable', $this->name(), 0, 'redirection inattendue de l\'archive');
         }

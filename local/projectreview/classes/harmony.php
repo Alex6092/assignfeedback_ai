@@ -85,8 +85,11 @@ class harmony {
                 array_map(array(review::class, 'release'), $runs); // Option décochée entre-temps.
                 return;
             }
+            if ($class->status === self::FAILED) {
+                return; // Attend l'enseignant : inutile de compter les copies à chaque passage.
+            }
             $count = self::count($assignid);
-            if ($class->status === self::FAILED || $count->running
+            if ($count->running
                     || (!$class->nowait && ($count->missing || $count->failed))) {
                 return;
             }
@@ -177,6 +180,7 @@ class harmony {
     /**
      * Fiches jugées de ce critère, de la plus basse à la plus haute. Les copies
      * notées par l'enseignant sont laissées de côté : son avis n'est pas à revoir.
+     * Les anciennes tentatives aussi : seule la dernière fait la note de l'élève.
      *
      * @return array[] numéro de copie => {finding, rank, open : le niveau peut encore changer}
      */
@@ -184,8 +188,12 @@ class harmony {
         global $DB;
         $plugin = null;
         $groups = array();
-        foreach ($DB->get_records_select(review::RUN, 'assignment = ? AND status = ? AND harmony <> ?',
-                array($assignid, review::DONE, self::WAITING), 'id') as $run) {
+        foreach ($DB->get_records_sql('SELECT r.* FROM {' . review::RUN . '} r
+                JOIN {assignfeedback_ai_grade} fb ON fb.id = r.feedbackid
+                JOIN {assign_grades} g ON g.id = fb.grade
+               WHERE r.assignment = ? AND r.status = ? AND r.harmony <> ? AND NOT EXISTS (SELECT 1 FROM {assign_grades} n
+                     WHERE n.assignment = g.assignment AND n.userid = g.userid AND n.attemptnumber > g.attemptnumber)
+            ORDER BY r.id', array($assignid, review::DONE, self::WAITING)) as $run) {
             $plugin = $plugin ?: review::plugin($run);
             $sheet  = review::sheets($run)[$position] ?? null;
             if (!$sheet || !$sheet['final'] || $sheet['final']->status !== review::JUDGED
@@ -299,7 +307,8 @@ class harmony {
     private static function conclude(\stdClass $class) {
         global $DB;
         foreach ($DB->get_records(review::RUN, array('assignment' => $class->assignment, 'harmony' => self::COMPARED), 'id') as $run) {
-            if ($DB->record_exists(review::FINDING, array('runid' => $run->id, 'pass' => review::HARMONY))) {
+            // Seulement les relectures à faire : celles d'une harmonisation précédente sont terminées.
+            if ($DB->record_exists(review::FINDING, array('runid' => $run->id, 'pass' => review::HARMONY, 'status' => review::PENDING))) {
                 review::reopen($run);
             } else {
                 review::release($run);
@@ -331,7 +340,7 @@ class harmony {
                 $class->status = self::FAILED;
                 $runs = $DB->get_records(review::RUN, array('assignment' => $class->assignment, 'harmony' => self::COMPARED));
                 foreach ($runs as $run) {
-                    $DB->delete_records(review::FINDING, array('runid' => $run->id, 'pass' => review::HARMONY));
+                    review::drop_harmony((int)$run->id);
                     $DB->set_field(review::RUN, 'harmony', self::WAITING, array('id' => $run->id));
                 }
             }
@@ -515,8 +524,12 @@ class harmony {
             return get_string('harmony_' . $name, 'local_projectreview');
         }, array('student', 'criterion', 'result', 'reason'));
         $blind = $assign->is_blind_marking();
+        $cm    = $assign->get_course_module();
         foreach ($DB->get_records_select(review::RUN, 'assignment = ? AND id IN (SELECT runid FROM {' . review::FINDING . '} WHERE pass = ?)',
                 array((int)$assign->get_instance()->id, review::HARMONY), 'id') as $run) {
+            if (!groups_user_groups_visible($assign->get_course(), (int)$run->userid, $cm)) {
+                continue;
+            }
             $name = $blind ? get_string('participant', 'assign') . ' ' . $assign->get_uniqueid_for_user($run->userid)
                 : fullname(\core_user::get_user($run->userid, '*', MUST_EXIST));
             $link = html_writer::link(new \moodle_url('/local/projectreview/view.php', array('id' => $run->feedbackid)), s($name));
@@ -536,6 +549,11 @@ class harmony {
         }
         return $sheet['previous'] ? $sheet['previous']->level . ' → ' . $sheet['final']->level
             : get_string('harmony_confirmed', 'local_projectreview', $sheet['final']->level);
+    }
+
+    /** Cette relecture est-elle celle de l'harmonisation en cours ? Une fois la note partie, seul le motif est gardé. */
+    public static function fresh(\stdClass $finding): bool {
+        return isset(json_decode((string)$finding->brief, true)['commun']);
     }
 
     /** Écart relevé par la comparaison. */

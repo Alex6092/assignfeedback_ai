@@ -42,10 +42,12 @@ class exporter {
     /**
      * Pourquoi l'utilisateur ne peut pas imprimer cette leçon (clé de chaîne),
      * ou null s'il le peut. Mêmes règles que la leçon elle-même : activité
-     * visible et accessible, pas de mot de passe, dans ses dates d'ouverture.
-     * Les enseignants qui gèrent la leçon passent outre.
+     * visible et accessible, pas de mot de passe, dans ses dates d'ouverture,
+     * leçon préalable faite. Les dérogations de l'utilisateur et de ses groupes
+     * s'appliquent. Les enseignants qui gèrent la leçon passent outre.
      */
     public static function denied_reason(\cm_info $cm, \stdClass $lesson): ?string {
+        global $CFG, $USER;
         $context = \context_module::instance($cm->id);
         if (has_capability('mod/lesson:manage', $context)) {
             return null;
@@ -53,14 +55,17 @@ class exporter {
         if (!$cm->uservisible || !has_capability('mod/lesson:view', $context)) {
             return 'denied_notavailable';
         }
-        if (!empty($lesson->usepassword)) {
+        require_once($CFG->dirroot . '/mod/lesson/locallib.php');
+        // Copie : l'objet du cœur y écrit les dérogations.
+        $core = new \lesson(clone $lesson, $cm, $cm->get_course());
+        $core->update_effective_access($USER->id);
+        if (!empty($core->usepassword)) {
             return 'denied_password';
         }
-        $now = time();
-        if ((!empty($lesson->available) && $lesson->available > $now) || (!empty($lesson->deadline) && $lesson->deadline < $now)) {
+        if ($core->get_time_restriction_status()) {
             return 'denied_closed';
         }
-        return null;
+        return $core->get_dependencies_restriction_status() ? 'denied_dependency' : null;
     }
 
     /**

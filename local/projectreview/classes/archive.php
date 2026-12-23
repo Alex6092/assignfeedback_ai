@@ -12,7 +12,7 @@ class archive {
     private $zip;
     /** @var string|null copie temporaire à supprimer */
     private $tmp;
-    /** @var array {files, skipped, truncated} */
+    /** @var array {files, skipped, truncated, generators} */
     private $manifest;
     /** @var array chemin => {p, s, l, k, t} */
     private $files = array();
@@ -50,6 +50,11 @@ class archive {
 
     public function truncated(): bool {
         return !empty($this->manifest['truncated']);
+    }
+
+    /** @return string[]|null générateurs reconnus dans les PDF, null si l'archive date d'avant leur enregistrement */
+    public function generators(): ?array {
+        return $this->manifest['generators'] ?? null;
     }
 
     /** Chemin exact d'un fichier désigné approximativement (casse, « ./ »), ou null. */

@@ -10,7 +10,7 @@ defined('MOODLE_INTERNAL') || die();
  * et le mode examen des activités surveillées (tout passe par require_login).
  */
 $plugin->component = 'local_lessonexport';
-$plugin->version   = 2026101101;       // YYYYMMDDXX
+$plugin->version   = 2026122700;       // YYYYMMDDXX
 $plugin->requires  = 2025041400;       // Moodle 5.0
 $plugin->maturity  = MATURITY_ALPHA;
-$plugin->release   = '0.1.1';
+$plugin->release   = '0.1.2';

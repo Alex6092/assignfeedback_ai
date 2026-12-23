@@ -63,6 +63,7 @@
         <FIELD NAME="turns"        TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Answers applied; a late one carries an older turn"/>
         <FIELD NAME="rejections"   TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Sheets sent back for lack of proof"/>
         <FIELD NAME="context"      TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Tokens of the next request, estimated"/>
+        <FIELD NAME="rules"        TYPE="char" LENGTH="40" NOTNULL="false" SEQUENCE="false" COMMENT="Fingerprint of the teacher's rule read for this criterion; null: unknown"/>
         <FIELD NAME="timemodified" TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false"/>
       </FIELDS>
       <KEYS>
@@ -121,6 +122,7 @@
         <FIELD NAME="question"     TYPE="text"             NOTNULL="true"  SEQUENCE="false"/>
         <FIELD NAME="context"      TYPE="text"             NOTNULL="false" SEQUENCE="false"/>
         <FIELD NAME="options"      TYPE="text"             NOTNULL="true"  SEQUENCE="false" COMMENT="JSON, suggested rules, the recommended one first"/>
+        <FIELD NAME="level"        TYPE="int"  LENGTH="4"  NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Rank given by the recommended rule, which confirms the agent's decision; 0: unknown"/>
         <FIELD NAME="answer"       TYPE="text"             NOTNULL="false" SEQUENCE="false" COMMENT="Rule added to the marking scheme"/>
         <FIELD NAME="source"       TYPE="char" LENGTH="20" NOTNULL="true"  SEQUENCE="false" COMMENT="empty: open; teacher, default, ignored"/>
         <FIELD NAME="userid"       TYPE="int"  LENGTH="10" NOTNULL="true"  DEFAULT="0" SEQUENCE="false" COMMENT="Who answered"/>

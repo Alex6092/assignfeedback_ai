@@ -32,5 +32,6 @@ $string['disabled'] = 'Printable lessons are not enabled in this course.';
 $string['denied_notavailable'] = 'This lesson is not available at the moment.';
 $string['denied_password'] = 'This lesson is password protected: it cannot be printed.';
 $string['denied_closed'] = 'This lesson is not open at the moment.';
+$string['denied_dependency'] = 'This lesson requires another one to be completed first.';
 
 $string['privacy:metadata'] = 'The plugin only stores one setting per course, with no personal data.';

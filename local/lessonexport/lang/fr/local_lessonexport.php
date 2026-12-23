@@ -32,5 +32,6 @@ $string['disabled'] = 'Les leçons imprimables ne sont pas activées dans ce cou
 $string['denied_notavailable'] = 'Cette leçon n\'est pas accessible pour le moment.';
 $string['denied_password'] = 'Cette leçon est protégée par un mot de passe : elle ne s\'imprime pas.';
 $string['denied_closed'] = 'Cette leçon n\'est pas ouverte en ce moment.';
+$string['denied_dependency'] = 'Cette leçon demande d\'en terminer d\'abord une autre.';
 
 $string['privacy:metadata'] = 'Le plugin ne conserve qu\'un réglage par cours, sans aucune donnée personnelle.';

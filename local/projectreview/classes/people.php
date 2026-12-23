@@ -13,6 +13,11 @@ class people {
     const COMMON = array('admin', 'administrateur', 'code', 'dev', 'etudiant', 'étudiant', 'git', 'github', 'main', 'master',
         'projet', 'root', 'test', 'tests', 'ubuntu', 'unknown', 'user', 'utilisateur', 'windows', 'inconnu');
 
+    /** Mots de code, jamais dans un nom : masquer « FROM users WHERE » cacherait une ligne du travail. */
+    const CODE_WORDS = array('and', 'class', 'const', 'def', 'delete', 'echo', 'else', 'eval', 'exec', 'false', 'for', 'foreach',
+        'from', 'function', 'if', 'import', 'include', 'insert', 'into', 'not', 'null', 'password', 'print', 'printf', 'private', 'public',
+        'require', 'return', 'select', 'static', 'system', 'true', 'update', 'users', 'values', 'void', 'where', 'while');
+
     /** @var array[] {names, emails, logins, commits, letter} */
     private $list = array();
 
@@ -93,6 +98,7 @@ class people {
             $this->list[$id]['letter'] = $letter;
             foreach (array('emails', 'names', 'logins') as $field) {
                 foreach ($this->list[$id][$field] as $value) {
+                    $value = ($field === 'names') ? self::plausible($value) : $value;
                     if (\core_text::strlen($value) >= 3
                             && !in_array(\core_text::strtolower($value), self::COMMON, true)) {
                         $this->masks[$value] = 'Auteur ' . $letter;
@@ -103,6 +109,22 @@ class people {
         uksort($this->masks, function($a, $b) {
             return strlen($b) <=> strlen($a);
         });
+    }
+
+    /**
+     * Partie d'un nom d'auteur qu'on peut masquer, '' si ce n'est pas un nom :
+     * Git accepte n'importe quel texte. « Léa Roy (PC maison) » donne « Léa Roy ».
+     */
+    public static function plausible(string $name): string {
+        $name = trim(preg_split('/[(<,]/', $name)[0]);
+        return (\core_text::strlen($name) <= 60 && preg_match('/^[\p{L}\p{N}][\p{L}\p{M}\p{N}_.\'’ -]*$/u', $name)
+            && substr_count($name, ' ') < 5
+            && !array_intersect(explode(' ', \core_text::strtolower($name)), self::CODE_WORDS)) ? $name : '';
+    }
+
+    /** Expression qui trouve un texte en mots entiers, quelle que soit la casse. */
+    public static function whole(string $value): string {
+        return '(?<![\p{L}\p{N}_])' . preg_quote($value, '/') . '(?![\p{L}\p{N}_])';
     }
 
     public function letter(int $id): string {
@@ -119,8 +141,7 @@ class people {
     /** Texte sans les noms, comptes et adresses des auteurs, ni aucune autre adresse. */
     public function mask(string $text): string {
         foreach ($this->masks as $value => $replacement) {
-            $text = preg_replace('/(?<![\p{L}\p{N}_])@?' . preg_quote((string)$value, '/') . '(?![\p{L}\p{N}_])/iu',
-                $replacement, $text) ?? $text;
+            $text = preg_replace('/(?<![\p{L}\p{N}_])@?' . self::whole((string)$value) . '/iu', $replacement, $text) ?? $text;
         }
         return preg_replace('/[\w.+-]+@[\w-]+\.[\w.-]+/u', '[adresse]', $text) ?? $text;
     }
@@ -132,7 +153,7 @@ class people {
             $person = $this->list[$id];
             // Nom affiché : le plus complet, plutôt que celui d'un PC mal configuré.
             usort($person['names'], function($a, $b) {
-                return (strpos($b, ' ') !== false) <=> (strpos($a, ' ') !== false);
+                return (strpos(self::plausible($b), ' ') !== false) <=> (strpos(self::plausible($a), ' ') !== false);
             });
             $out[] = array(
                 'letter'  => $person['letter'],

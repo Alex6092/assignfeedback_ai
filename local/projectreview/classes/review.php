@@ -53,6 +53,9 @@ class review {
     const MAX_ATTEMPTS = 3;
     /** Critères au plus, pour un devoir sans grille. */
     const MAX_ITEMS = 8;
+    /** Colonnes d'une fiche sans la conversation de l'agent, de loin la plus lourde. */
+    const LIGHT = 'id, runid, position, pass, started, attempts, criterionid, label, levels, brief, status, reason, level, certainty,
+        observation, remark, proofs, turns, rejections, context, rules, timemodified';
 
     // =====================================================================
     //  POINTS D'ENTRÉE (assignfeedback_ai)
@@ -63,34 +66,46 @@ class review {
      *
      * @param int  $feedbackid ligne {assignfeedback_ai_grade}
      * @param bool $recollect  relire le dépôt même si la remise n'a pas changé
+     * @param int  $delay      secondes d'attente avant de lire le travail : l'élève peut encore le modifier
      */
-    public static function start(int $feedbackid, bool $recollect = false) {
+    public static function start(int $feedbackid, bool $recollect = false, int $delay = 0) {
         global $DB;
 
-        $fb  = $DB->get_record('assignfeedback_ai_grade', array('id' => $feedbackid), '*', MUST_EXIST);
-        $old = $DB->get_record(self::RUN, array('feedbackid' => $feedbackid));
-        $now = time();
-        $run = (object)array('feedbackid' => $feedbackid, 'assignment' => $fb->assignment, 'userid' => $fb->userid,
-            'status' => self::COLLECTING, 'timecreated' => $now, 'timemodified' => $now);
+        $fb   = $DB->get_record('assignfeedback_ai_grade', array('id' => $feedbackid), '*', MUST_EXIST);
+        $old  = $DB->get_record(self::RUN, array('feedbackid' => $feedbackid));
+        // Une réponse de l'ancienne correction est peut-être en cours d'enregistrement : elle finit d'abord.
+        $lock = $old ? self::lock('run_' . $old->id) : false;
+        try {
+            $now = time();
+            $run = (object)array('feedbackid' => $feedbackid, 'assignment' => $fb->assignment, 'userid' => $fb->userid,
+                'status' => self::COLLECTING, 'timecreated' => $now, 'timemodified' => $now);
 
-        $archive = null;
-        if ($old) {
-            if (!$recollect && $old->stamp !== '') {
-                $archive = self::archive_file($old);
-                foreach (array('stamp', 'url', 'sha', 'ignored', 'people') as $field) {
-                    $run->$field = $archive ? $old->$field : ($run->$field ?? '');
+            $archive = null;
+            if ($old) {
+                if (!$recollect && $old->stamp !== '') {
+                    $archive = self::archive_file($old);
+                    foreach (array('stamp', 'url', 'sha', 'ignored', 'people') as $field) {
+                        $run->$field = $archive ? $old->$field : ($run->$field ?? '');
+                    }
                 }
+                $DB->delete_records(self::RUN, array('id' => $old->id));
+                // Elle a pu rendre son résultat, ou son échec, depuis que la copie est remise en attente.
+                $DB->update_record('assignfeedback_ai_grade', (object)array('id' => $feedbackid, 'status' => 'pending',
+                    'error_message' => null));
             }
-            $DB->delete_records(self::RUN, array('id' => $old->id));
+            $run->id = $DB->insert_record(self::RUN, $run);
+            if ($archive) {
+                get_file_storage()->create_file_from_storedfile(array('itemid' => $run->id), $archive);
+            }
+            if ($old) {
+                self::delete_content($old);
+            }
+        } finally {
+            if ($lock) {
+                $lock->release();
+            }
         }
-        $run->id = $DB->insert_record(self::RUN, $run);
-        if ($archive) {
-            get_file_storage()->create_file_from_storedfile(array('itemid' => $run->id), $archive);
-        }
-        if ($old) {
-            self::delete_content($old);
-        }
-        task\collect::queue((int)$run->id);
+        task\collect::queue((int)$run->id, $delay);
     }
 
     /** Cette copie est-elle corrigée par l'agent ? */
@@ -117,8 +132,12 @@ class review {
     public static function delete_runs(array $runs) {
         global $DB;
         foreach ($runs as $run) {
+            $lock = self::lock('run_' . $run->id); // Une réponse en cours d'enregistrement finit d'abord.
             $DB->delete_records(self::RUN, array('id' => $run->id));
             self::delete_content($run);
+            if ($lock) {
+                $lock->release();
+            }
         }
         if ($runs) {
             self::dispatch();
@@ -155,6 +174,7 @@ class review {
 
     /** Avancement en clair. */
     public static function progress(\stdClass $run): string {
+        global $DB;
         if (in_array($run->status, array(self::QUEUED, self::DONE), true) && (int)$run->harmony !== harmony::RELEASED
                 && questions::busy((int)$run->assignment)) {
             return get_string('progress_questions', 'local_projectreview');
@@ -173,6 +193,12 @@ class review {
             return ($done < count($sheets)) ? get_string('progress_running', 'local_projectreview',
                 (object)array('current' => $done, 'total' => count($sheets))) : get_string('progress_synthesis', 'local_projectreview');
         }
+        if ($run->status === self::COLLECTING) {
+            $start = (int)$DB->get_field('assignfeedback_ai_grade', 'notbefore', array('id' => $run->feedbackid));
+            if ($start > time()) {
+                return get_string('progress_editable', 'local_projectreview', userdate($start, get_string('strftimetime', 'langconfig')));
+            }
+        }
         return get_string('progress_' . $run->status, 'local_projectreview');
     }
 
@@ -190,8 +216,14 @@ class review {
         global $DB, $CFG;
 
         $run = $DB->get_record(self::RUN, array('id' => $runid, 'status' => self::COLLECTING));
-        if (!$run || !$DB->record_exists('assignfeedback_ai_grade', array('id' => $run->feedbackid))) {
-            return 0; // Remplacée, ou copie supprimée.
+        if (!$run) {
+            return 0; // Remplacée.
+        }
+        // Lue avant la remise : si l'élève remet à nouveau entre-temps, « revision » aura changé.
+        $fb = $DB->get_record('assignfeedback_ai_grade', array('id' => $run->feedbackid), 'id, revision, notbefore');
+        if (!$fb) {
+            self::delete_runs(array($run)); // Copie supprimée.
+            return 0;
         }
         // Une erreur fatale (mémoire) ne passe par aucun catch : « step », sans usage avant les enquêtes, garde
         // le nombre de lectures commencées et jamais finies.
@@ -204,9 +236,15 @@ class review {
         $tmp = null;
         try {
             $assign    = self::assign($run);
-            $collector = new collector($assign, (int)$run->userid);
+            $collector = new collector($assign, (int)$run->userid, self::attempt($run));
+            if ((int)$fb->notbefore && $collector->withdrawn()) {
+                self::drop($run, $fb);
+                return 0;
+            }
             $stamp     = $collector->stamp();
-            if ($run->stamp !== $stamp || !self::archive_file($run)) {
+            if ($run->stamp !== $stamp || !self::archive_file($run)
+                    // Archive d'avant l'enregistrement des générateurs : refaite, sauf si le dépôt a pu changer depuis.
+                    || ($run->sha === '' && self::archive($run)->generators() === null)) {
                 $tmp   = tempnam($CFG->tempdir, 'project');
                 $built = $collector->build($tmp);
                 $run->stamp   = $stamp;
@@ -218,11 +256,11 @@ class review {
                 $fs->delete_area_files($assign->get_context()->id, self::COMPONENT, 'archive', $run->id);
                 $fs->create_file_from_pathname(array('contextid' => $assign->get_context()->id, 'component' => self::COMPONENT,
                     'filearea' => 'archive', 'itemid' => $run->id, 'filepath' => '/', 'filename' => 'archive.zip'), $tmp);
-                $generators = $built['pdfchecks']['generators'] ?? array();
-                $DB->set_field('assignfeedback_ai_grade', 'pdfgenerators', $generators ? implode(', ', $generators) : null,
-                    array('id' => $run->feedbackid));
             }
             $archive    = self::archive($run);
+            $generators = $archive->generators(); // La relance a vidé ce champ, même quand l'archive est reprise.
+            $DB->set_field('assignfeedback_ai_grade', 'pdfgenerators', $generators ? implode(', ', $generators) : null,
+                array('id' => $run->feedbackid));
             $facts      = facts::compute($archive, $collector->dates());
             $run->facts = json_encode($facts, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
             $run->alerts = alerts::encode(alerts::compute($archive));
@@ -249,26 +287,69 @@ class review {
             }
         }
 
-        $DB->delete_records(self::FINDING, array('runid' => $run->id));
-        $opinions = agent::setting('opinions', 2, 1, 2);
-        foreach ($items as $position => $item) {
-            for ($pass = 1; $pass <= $opinions; $pass++) {
-                $DB->insert_record(self::FINDING, (object)array(
-                    'runid'       => $run->id,
-                    'position'    => $position,
-                    'pass'        => $pass,
-                    'criterionid' => $item['id'],
-                    'label'       => $item['label'],
-                    'levels'      => json_encode($item['levels'], JSON_UNESCAPED_UNICODE),
-                ));
+        $lock = self::lock('run_' . $run->id);
+        try {
+            if (!self::exists($run)) {
+                self::delete_content($run); // Remplacée pendant la lecture : la nouvelle a sa propre archive.
+                return 0;
+            }
+            $DB->delete_records(self::FINDING, array('runid' => $run->id));
+            $opinions = agent::setting('opinions', 2, 1, 2);
+            foreach ($items as $position => $item) {
+                for ($pass = 1; $pass <= $opinions; $pass++) {
+                    $DB->insert_record(self::FINDING, (object)array(
+                        'runid'       => $run->id,
+                        'position'    => $position,
+                        'pass'        => $pass,
+                        'criterionid' => $item['id'],
+                        'label'       => $item['label'],
+                        'levels'      => json_encode($item['levels'], JSON_UNESCAPED_UNICODE),
+                    ));
+                }
+            }
+            $run->status   = self::QUEUED;
+            $run->attempts = 0;
+            $run->error    = null;
+            self::touch($run);
+        } finally {
+            if ($lock) {
+                $lock->release();
             }
         }
-        $run->status   = self::QUEUED;
-        $run->attempts = 0;
-        $run->error    = null;
-        self::touch($run);
         self::dispatch();
         return 0;
+    }
+
+    /**
+     * Remise retirée, ou remise à l'état de brouillon pendant l'attente : il n'y
+     * a plus rien à corriger. La prochaine remise créera une nouvelle ligne.
+     *
+     * @param \stdClass $run
+     * @param \stdClass $fb ligne {assignfeedback_ai_grade} : id, revision
+     */
+    private static function drop(\stdClass $run, \stdClass $fb) {
+        global $DB;
+        $DB->delete_records('assignfeedback_ai_grade', array('id' => $fb->id, 'revision' => $fb->revision));
+        if ($DB->record_exists('assignfeedback_ai_grade', array('id' => $fb->id))) {
+            return; // Remise à nouveau à l'instant : start() remplace cette correction.
+        }
+        // Remise de groupe : les autres membres attendaient cette correction.
+        $DB->delete_records('assignfeedback_ai_grade', array('leadrow' => $fb->id, 'status' => 'pending'));
+        self::delete_runs(array($run));
+    }
+
+    /** Tentative corrigée : une ancienne ligne relancée ne doit pas lire le dernier travail. */
+    private static function attempt(\stdClass $run): int {
+        global $DB;
+        $attempt = $DB->get_field_sql('SELECT g.attemptnumber FROM {assign_grades} g
+                JOIN {assignfeedback_ai_grade} fb ON fb.grade = g.id WHERE fb.id = ?', array($run->feedbackid));
+        return ($attempt === false) ? -1 : (int)$attempt;
+    }
+
+    /** La correction est-elle toujours celle de la copie ? Sinon, son résultat ne doit plus rien écrire. */
+    private static function exists(\stdClass $run): bool {
+        global $DB;
+        return $DB->record_exists(self::RUN, array('id' => $run->id));
     }
 
     /**
@@ -316,6 +397,7 @@ class review {
         if (!$lock) {
             return;
         }
+        $idle = array();
         try {
             $free = agent::setting('maxparallel', 1, 1, 20) - $DB->count_records(self::RUN, array('status' => self::RUNNING));
             foreach ($DB->get_records(self::RUN, array('status' => self::QUEUED), 'timecreated, id') as $run) {
@@ -325,13 +407,35 @@ class review {
                     $run->status      = self::RUNNING;
                     $run->timestarted = time() - max(0, $run->timefinished - $run->timestarted); // Une relecture s'ajoute.
                     self::touch($run);
-                    foreach (self::open_lanes($run) as $payload) {
+                    $payloads = self::open_lanes($run);
+                    foreach ($payloads as $payload) {
                         jobs::enqueue(self::COMPONENT, $payload);
+                    }
+                    if (!$payloads) {
+                        $idle[] = (int)$run->id;
                     }
                 } else {
                     // Elle attend son tour : la page des corrections en échec ne doit pas la croire bloquée.
                     self::touch($run, array());
                 }
+            }
+        } finally {
+            $lock->release();
+        }
+        array_map(array(self::class, 'resume'), $idle);
+    }
+
+    /** Copie lancée sans fiche à remplir : la suite, tout de suite, sinon elle occuperait la place pour rien. */
+    private static function resume(int $runid) {
+        global $DB;
+        $lock = self::lock('run_' . $runid);
+        if (!$lock) {
+            return; // Reprise par pending().
+        }
+        try {
+            $run = $DB->get_record(self::RUN, array('id' => $runid, 'status' => self::RUNNING));
+            if ($run && self::awaited($run) && ($next = self::proceed($run))) {
+                jobs::enqueue(self::COMPONENT, $next);
             }
         } finally {
             $lock->release();
@@ -416,12 +520,18 @@ class review {
 
     /** Prochaine demande à envoyer au modèle. */
     public static function next_request(\stdClass $payload): ?request {
+        global $DB;
         list($run, $finding) = self::active($payload);
         if (!$run) {
             return null;
         }
         $cfg = self::config((int)$run->assignment);
         $check = $finding && self::is_check($finding);
+        if ($finding && !$check) {
+            // Avant de lire les règles du barème : une réponse changée entre les deux fera au pire refaire le critère.
+            $DB->set_field(self::FINDING, 'rules', questions::rule_key((int)$run->assignment, (int)$finding->position),
+                array('id' => $finding->id));
+        }
         if ($check) {
             list($messages, $options) = checker::request($finding, self::workspace($run),
                 (array)json_decode((string)$run->facts, true), $cfg);
@@ -440,10 +550,11 @@ class review {
             list($messages, $options) = agent::synthesis_request($cfg, self::findings($run), self::verified($run));
         }
         self::plugin_class();
-        $request = \assign_feedback_ai::targeted_request($messages, $options, $cfg, (int)$run->userid);
+        // Sans élève : son quota, partagé avec le tuteur, arrêterait la correction de toute la classe.
+        $request = \assign_feedback_ai::targeted_request($messages, $options, $cfg, 0);
         if ($finding && !$request->is_direct()) {
             // Strata garde le dossier, ou le code à vérifier, en cache d'un critère à l'autre ; les autres serveurs ignorent ce champ.
-            $request->options['extra_body']['strata_prefix'] = array('messages' => 1);
+            $request->options['extra_body']['strata_prefix'] = array('messages' => $check ? 2 : 1);
         }
         return $request;
     }
@@ -454,9 +565,8 @@ class review {
      * @return \stdClass|null étape suivante
      */
     public static function advance(\stdClass $payload, array $result, ?array $usage): ?\stdClass {
-        global $DB;
-
-        $lock = self::lock('run_' . (int)($payload->runid ?? 0));
+        // Longue attente : l'autre ligne d'enquête finit d'enregistrer, et la réponse serait perdue.
+        $lock = self::lock('run_' . (int)($payload->runid ?? 0), 90);
         if (!$lock) {
             throw new \moodle_exception('locktimeout');
         }
@@ -471,8 +581,7 @@ class review {
                 $run->cachedtokens     += $usage['cached_tokens'] ?? 0;
             }
             if (!$finding) {
-                self::finish($run, $result);
-                return null;
+                return self::finish($run, $result);
             }
             if (self::is_check($finding)) {
                 checker::apply($finding, $result);
@@ -504,7 +613,12 @@ class review {
         if (self::unfinished($run)) {
             return null; // Une autre ligne d'enquête termine, et écrira la suite.
         }
-        if ((int)$run->harmony === harmony::RELEASED && !array_filter(array_column(self::sheets($run), 'previous'))) {
+        if ($next = self::refresh($run)) {
+            return $next;
+        }
+        if ((int)$run->harmony === harmony::RELEASED && !array_filter(self::sheets($run), function($sheet) {
+            return $sheet['previous'] && harmony::fresh($sheet['harmony']);
+        })) {
             self::release($run); // Relecture sans changement : le commentaire reste juste.
             self::dispatch();
             return null;
@@ -514,6 +628,26 @@ class review {
             return null;
         }
         return self::payload($run);
+    }
+
+    /**
+     * Refait les critères jugés avant qu'une règle du barème ne change : la
+     * réponse de l'enseignant a pu arriver pendant la correction de cette copie.
+     *
+     * @return \stdClass|null étape suivante, null si rien n'est à refaire
+     */
+    private static function refresh(\stdClass $run): ?\stdClass {
+        $positions = questions::outdated($run);
+        if (!$positions || self::plugin($run)->decided_by_teacher((int)$run->feedbackid) || !self::reset_sheets($run, $positions)) {
+            return null;
+        }
+        $run->harmony = harmony::WAITING;
+        self::touch($run);
+        $payloads = self::open_lanes($run);
+        foreach (array_slice($payloads, 1) as $payload) {
+            jobs::enqueue(self::COMPONENT, $payload);
+        }
+        return $payloads[0];
     }
 
     /** Demande un arbitrage si les avis rendus sur ce critère ne s'accordent pas. */
@@ -548,10 +682,10 @@ class review {
      */
     private static function check_facts(\stdClass $run, \stdClass $finding) {
         $pass = (int)$finding->pass;
-        if ($pass === self::HARMONY || !checker::enabled()) {
+        $sheet = self::sheets($run)[(int)$finding->position];
+        if ($pass === self::HARMONY || !checker::wanted($sheet)) {
             return;
         }
-        $sheet = self::sheets($run)[(int)$finding->position];
         $wrong = checker::results($finding, checker::WRONG);
         if ($pass === self::CHECK) {
             if ($wrong) {
@@ -588,7 +722,7 @@ class review {
     private static function opinions_on(\stdClass $finding): array {
         global $DB;
         return array_values($DB->get_records_select(self::FINDING, 'runid = ? AND position = ? AND pass < ?',
-            array($finding->runid, $finding->position, self::ARBITRATION), 'pass'));
+            array($finding->runid, $finding->position, self::ARBITRATION), 'pass', self::LIGHT));
     }
 
     /** Même niveau, ou aucun avis n'a pu juger. */
@@ -601,15 +735,17 @@ class review {
     /**
      * Fiches d'une copie, critère par critère.
      *
+     * @param \stdClass $run
+     * @param bool      $talk lire aussi les conversations de l'agent, pour les montrer
      * @return array[] {label, final: fiche retenue ou null, opinions: avis indépendants, arbitrated: bool,
      *                  before: fiche retenue avant l'harmonisation, harmony: relecture ou null,
      *                  previous: before si la relecture a changé le niveau, sinon null, check et recheck : vérifications
      *                  ou null, revision: enquête refaite ou null, checked: fiche qu'elle remplace, open: reste à faire}
      */
-    public static function sheets(\stdClass $run): array {
+    public static function sheets(\stdClass $run, bool $talk = false): array {
         global $DB;
         $sheets = array();
-        foreach ($DB->get_records(self::FINDING, array('runid' => $run->id), 'position, pass') as $finding) {
+        foreach ($DB->get_records(self::FINDING, array('runid' => $run->id), 'position, pass', $talk ? '*' : self::LIGHT) as $finding) {
             $sheet = &$sheets[(int)$finding->position];
             if ($sheet === null) {
                 $sheet = array('label' => $finding->label, 'final' => null, 'opinions' => array(), 'arbitrated' => false,
@@ -660,18 +796,30 @@ class review {
         throw new \coding_exception('fiche sans critère');
     }
 
-    /** @return \stdClass[] fiches retenues, dans l'ordre des critères */
+    /** @return \stdClass[] fiches retenues, conversations comprises, dans l'ordre des critères */
     public static function findings(\stdClass $run): array {
-        return array_values(array_filter(array_column(self::sheets($run), 'final')));
+        return array_values(array_filter(array_column(self::sheets($run, true), 'final')));
     }
 
-    /** Dernière étape d'une copie : la synthèse est écrite. */
-    private static function finish(\stdClass $run, array $result) {
+    /**
+     * Dernière étape d'une copie : la synthèse est écrite.
+     *
+     * @return \stdClass|null étape suivante, si une règle a changé entre-temps
+     */
+    private static function finish(\stdClass $run, array $result): ?\stdClass {
+        if ($next = self::refresh($run)) {
+            return $next;
+        }
         if (self::deliver($run, $result)) {
+            // Règle changée pendant l'enregistrement : questions::close() n'a pas vu cette copie terminée.
+            if ($positions = questions::outdated($run)) {
+                self::redo($run, $positions);
+            }
             questions::check((int)$run->assignment);
             self::dispatch();
             harmony::check((int)$run->assignment);
         }
+        return null;
     }
 
     /** Rouvre une copie dont la comparaison a relevé un écart. L'appelant distribue ensuite. */
@@ -686,21 +834,39 @@ class review {
 
     /**
      * Corrige à nouveau quelques critères d'une copie terminée, le barème ayant été
-     * précisé. Les autres gardent leur fiche. L'appelant distribue ensuite.
+     * précisé. Les autres gardent leur fiche. L'appelant distribue ensuite. Sans
+     * effet si l'enseignant a noté la copie, ou si son archive a été purgée.
      *
      * @param \stdClass $run
      * @param int[]     $positions
      */
     public static function redo(\stdClass $run, array $positions) {
         global $DB;
-        if (self::plugin($run)->decided_by_teacher((int)$run->feedbackid)) {
+        if (!$positions || self::plugin($run)->decided_by_teacher((int)$run->feedbackid) || !self::archive_file($run)
+                || !self::reset_sheets($run, $positions)) {
             return;
         }
+        $DB->set_field('assignfeedback_ai_grade', 'status', 'pending', array('id' => $run->feedbackid));
+        $run->harmony  = harmony::WAITING;
+        $run->status   = self::QUEUED;
+        $run->attempts = 0;
+        self::touch($run);
+    }
+
+    /**
+     * Remplace les fiches de ces critères par de nouvelles enquêtes à mener.
+     *
+     * @param \stdClass $run
+     * @param int[]     $positions
+     * @return bool faux si aucun de ces critères n'existe
+     */
+    private static function reset_sheets(\stdClass $run, array $positions): bool {
+        global $DB;
         $opinions = agent::setting('opinions', 2, 1, 2);
         $found    = false;
         foreach ($positions as $position) {
             $key  = array('runid' => $run->id, 'position' => $position);
-            $rows = $DB->get_records(self::FINDING, $key, 'pass', '*', 0, 1);
+            $rows = $DB->get_records(self::FINDING, $key, 'pass', self::LIGHT, 0, 1);
             if (!$rows) {
                 continue;
             }
@@ -710,14 +876,17 @@ class review {
                 self::add(reset($rows), $pass);
             }
         }
-        if (!$found) {
-            return;
+        return $found;
+    }
+
+    /** Oublie la relecture d'harmonisation en cours. Celles d'avant, terminées, ont déjà fait la note. */
+    public static function drop_harmony(int $runid) {
+        global $DB;
+        foreach ($DB->get_records(self::FINDING, array('runid' => $runid, 'pass' => self::HARMONY), '', 'id, brief') as $finding) {
+            if (harmony::fresh($finding)) {
+                $DB->delete_records(self::FINDING, array('id' => $finding->id));
+            }
         }
-        $DB->set_field('assignfeedback_ai_grade', 'status', 'pending', array('id' => $run->feedbackid));
-        $run->harmony  = harmony::WAITING;
-        $run->status   = self::QUEUED;
-        $run->attempts = 0;
-        self::touch($run);
     }
 
     /** Libère la note d'une copie déjà corrigée, avec le commentaire déjà écrit. */
@@ -743,10 +912,13 @@ class review {
     /**
      * Envoie grille, commentaire et note vers le devoir.
      *
-     * @return bool faux si la grille a changé : la copie est alors en échec
+     * @return bool faux si la grille a changé, la copie est alors en échec, ou si la correction a été remplacée
      */
     private static function deliver(\stdClass $run, array $result): bool {
         global $DB;
+        if (!self::exists($run)) {
+            return false;
+        }
         if (!harmony::enabled(self::config((int)$run->assignment)) && !questions::holds((int)$run->assignment)) {
             $run->harmony = harmony::RELEASED;
         }
@@ -772,15 +944,20 @@ class review {
             }
         }
         $arbitrated = count(array_filter(array_column(self::sheets($run), 'arbitrated')));
-        $feedback   = array('agent' => array('averifier' => $unsure, 'total' => count($findings), 'departages' => $arbitrated,
-            'attente' => (int)$run->harmony !== harmony::RELEASED));
+        // Doute sur le dépôt lu : un point de plus à vérifier par l'enseignant, ce qui retient la note.
+        $source     = alerts::holds($run);
+        $feedback   = array('agent' => array('averifier' => $unsure + ($source ? 1 : 0), 'total' => count($findings),
+            'departages' => $arbitrated, 'attente' => (int)$run->harmony !== harmony::RELEASED));
+        if ($source) {
+            $feedback['agent']['source'] = true;
+        }
         foreach (array('points_forts', 'points_a_ameliorer') as $list) {
             $feedback[$list] = array_values(array_filter((array)($result[$list] ?? array()), 'is_string'));
         }
         $feedback['feedback'] = isset($result['feedback']) && is_string($result['feedback']) ? $result['feedback'] : '';
         // Un seul avis qui signale suffit à retenir la note, même s'il n'a pas été suivi.
         $feedback['signalement'] = agent::report($result['signalement'] ?? '')
-            ?: agent::flag($DB->get_records(self::FINDING, array('runid' => $run->id), 'position, pass'));
+            ?: agent::flag($DB->get_records(self::FINDING, array('runid' => $run->id), 'position, pass', 'id, observation'));
         if ($grid) {
             $feedback['grille'] = $grid;
         } else {
@@ -789,8 +966,14 @@ class review {
             $feedback['competences_evaluees'] = $skills;
         }
 
+        $assign = self::assign($run);
+        if ($grid && !\assignfeedback_ai\rubric::controller($assign)) {
+            // Grille désactivée depuis : des niveaux sans grille ne donnent aucune note, surtout pas 0.
+            self::fail_run($run, get_string('gridchanged', 'local_projectreview'));
+            return false;
+        }
         try {
-            self::plugin($run)->complete_feedback_row((int)$run->feedbackid, $feedback);
+            (new \assign_feedback_ai($assign, 'ai'))->complete_feedback_row((int)$run->feedbackid, $feedback);
         } catch (\moodle_exception $e) {
             if ($e->errorcode !== 'gridmismatch') {
                 throw $e;
@@ -837,7 +1020,7 @@ class review {
             if ($permanent || $attempts >= self::MAX_ATTEMPTS) {
                 if ((int)$run->harmony === harmony::RELEASED) {
                     // La relecture n'a pas abouti : la première correction, complète, reste valable.
-                    $DB->delete_records(self::FINDING, array('runid' => $run->id, 'pass' => self::HARMONY));
+                    self::drop_harmony((int)$run->id);
                     self::release($run);
                     self::dispatch();
                     return null;
@@ -876,8 +1059,12 @@ class review {
      */
     public static function pending(int $before): array {
         global $DB;
-        foreach ($DB->get_records_select(self::RUN, 'status = ? AND timemodified < ?', array(self::COLLECTING, $before)) as $run) {
-            task\collect::queue((int)$run->id); // Sans effet si la tâche est encore prévue.
+        // Une remise que l'élève peut encore modifier attend volontairement.
+        foreach ($DB->get_fieldset_sql('SELECT r.id FROM {' . self::RUN . '} r
+                LEFT JOIN {assignfeedback_ai_grade} fb ON fb.id = r.feedbackid
+                WHERE r.status = ? AND r.timemodified < ? AND (fb.id IS NULL OR fb.notbefore <= ?)',
+                array(self::COLLECTING, $before, $before)) as $runid) {
+            task\collect::queue((int)$runid); // Sans effet si la tâche est encore prévue.
         }
         $payloads = array();
         foreach ($DB->get_records(self::RUN, array('status' => self::RUNNING)) as $run) {
@@ -925,6 +1112,9 @@ class review {
 
     private static function fail_run(\stdClass $run, string $error) {
         global $DB;
+        if (!self::exists($run)) {
+            return; // La ligne du devoir attend déjà la correction suivante.
+        }
         $run->status       = self::FAILED;
         $run->error        = $error;
         $run->timefinished = time();
@@ -933,6 +1123,31 @@ class review {
                          SET status = 'failed', error_message = ?, timemodified = ?
                        WHERE id = ? AND status = 'pending'", array($error, time(), $run->feedbackid));
         self::dispatch();
+    }
+
+    /**
+     * Allège les corrections terminées avant cette date : ni conversations, ni
+     * copie figée. Les fiches et leurs preuves restent. Une copie dont la note
+     * attend encore la classe n'est pas touchée : elle peut être relue.
+     *
+     * @return int nombre de corrections allégées
+     */
+    public static function purge(int $before): int {
+        global $DB;
+        $count = 0;
+        foreach ($DB->get_records_select(self::RUN, 'timefinished > 0 AND timefinished < ? AND (status = ? OR (status = ? AND harmony = ?))',
+                array($before, self::FAILED, self::DONE, harmony::RELEASED), 'id') as $run) {
+            $archive = self::archive_file($run);
+            $talks   = $DB->record_exists_select(self::FINDING, 'runid = ? AND messages IS NOT NULL', array($run->id));
+            if ($archive) {
+                $archive->delete();
+            }
+            if ($talks) {
+                $DB->set_field(self::FINDING, 'messages', null, array('runid' => $run->id));
+            }
+            $count += ($archive || $talks) ? 1 : 0;
+        }
+        return $count;
     }
 
     // =====================================================================
@@ -1001,7 +1216,8 @@ class review {
         \assignfeedback_ai\job_handler::load_plugin_class();
     }
 
-    public static function lock(string $name) {
-        return \core\lock\lock_config::get_lock_factory(self::COMPONENT)->get_lock($name, 10, 600);
+    /** @param int $wait secondes d'attente au plus */
+    public static function lock(string $name, int $wait = 10) {
+        return \core\lock\lock_config::get_lock_factory(self::COMPONENT)->get_lock($name, $wait, 600);
     }
 }

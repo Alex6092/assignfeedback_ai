@@ -22,6 +22,8 @@ class archive_builder {
     const MAX_TOTAL = 31457280;
     /** Document (PDF, DOCX) ou archive imbriquée (octets). */
     const MAX_DOCUMENT = 31457280;
+    /** Notebook (octets) : les images de ses sorties en font l'essentiel. */
+    const MAX_NOTEBOOK = 20971520;
 
     /** Dossiers générés, téléchargés ou propres à un outil : comptés, jamais lus. */
     const SKIPPED = array('.git', '.gradle', '.idea', '.mypy_cache', '.next', '.nuxt', '.pytest_cache', '.settings', '.svn',
@@ -126,7 +128,8 @@ class archive_builder {
         arsort($this->skipped);
         $flags = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE;
         $this->zip->addFromString('manifest.json', json_encode(array('files' => array_values($this->files),
-            'skipped' => $this->skipped, 'truncated' => $this->truncated), $flags));
+            'skipped' => $this->skipped, 'truncated' => $this->truncated,
+            'generators' => array_values($this->pdfchecks['generators'] ?? array())), $flags));
         $this->zip->addFromString('git.json', json_encode($git, $flags));
         if (!$this->zip->close()) {
             throw new \moodle_exception('cannotfreeze', 'local_projectreview');
@@ -174,17 +177,17 @@ class archive_builder {
             return;
         }
 
-        $bytes = $read(self::MAX_FILE);
+        $bytes = $read(($ext === 'ipynb') ? self::MAX_NOTEBOOK : self::MAX_FILE);
         if (strpos(substr($bytes, 0, 8000), "\0") !== false && !self::is_utf16($bytes)) {
             $this->store($name, $size, null, 'binary');
             return;
         }
+        if ($ext === 'ipynb' && strlen($bytes) <= self::MAX_NOTEBOOK) {
+            $bytes = self::notebook_text($bytes);
+        }
         if (strlen($bytes) > self::MAX_FILE) {
             $this->store($name, $size, null, 'large');
             return;
-        }
-        if ($ext === 'ipynb') {
-            $bytes = self::notebook_text($bytes);
         }
         $this->store($name, $size, $bytes, 'text');
     }

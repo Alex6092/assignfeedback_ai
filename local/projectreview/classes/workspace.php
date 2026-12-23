@@ -27,7 +27,7 @@ class workspace {
     private $archive;
     /** @var array identifiants des faits */
     private $facts;
-    /** @var string[] noms complets des auteurs => remplacement */
+    /** @var string[] expressions qui trouvent les noms complets des auteurs => remplacement */
     private $names = array();
 
     /**
@@ -40,8 +40,9 @@ class workspace {
         $this->facts   = array_column($facts, 'id');
         foreach ($people as $person) {
             // Dans le code, un prénom ou un compte seul peut être un mot quelconque.
-            if (strpos($person['name'], ' ') !== false) {
-                $this->names[$person['name']] = 'Auteur ' . $person['letter'];
+            $name = people::plausible($person['name']);
+            if (strpos($name, ' ') !== false) {
+                $this->names['/' . people::whole($name) . '/iu'] = 'Auteur ' . $person['letter'];
             }
         }
     }
@@ -338,16 +339,17 @@ class workspace {
     /**
      * @param string $needle
      * @param string $pattern
+     * @param bool   $real    chercher dans le texte de l'élève, avant le remplacement des noms d'auteurs
      * @return array [nombre de lignes trouvées, premières lignes « chemin:ligne| texte »]
      */
-    private function search(string $needle, string $pattern = ''): array {
+    private function search(string $needle, string $pattern = '', bool $real = false): array {
         $total = 0;
         $hits  = array();
         foreach (array_keys($this->archive->files()) as $path) {
             if (!self::matches($path, $pattern)) {
                 continue;
             }
-            $text = $this->text($path);
+            $text = $real ? $this->archive->text($path) : $this->text($path);
             if ($text === null || mb_stripos($text, $needle) === false) {
                 continue;
             }
@@ -355,7 +357,7 @@ class workspace {
                 if (mb_stripos($line, $needle) !== false) {
                     $total++;
                     if (count($hits) < self::MAX_HITS) {
-                        $hits[] = $path . ':' . ($i + 1) . '| ' . \core_text::substr(trim($line), 0, 200);
+                        $hits[] = $path . ':' . ($i + 1) . '| ' . \core_text::substr(trim($real ? $this->mask($line) : $line), 0, 200);
                     }
                 }
             }
@@ -535,7 +537,7 @@ class workspace {
                         return;
                     }
                 }
-                list($total, $hits) = $this->search($entry['ref']);
+                list($total, $hits) = $this->search($entry['ref'], '', true);
                 if ($total) {
                     $entry['why'] = 'ce texte existe : ' . $hits[0];
                     return;
@@ -619,7 +621,7 @@ class workspace {
     }
 
     private function mask(string $text): string {
-        return $this->names ? str_ireplace(array_keys($this->names), array_values($this->names), $text) : $text;
+        return $this->names ? (preg_replace(array_keys($this->names), array_values($this->names), $text) ?? $text) : $text;
     }
 
     private static function squash(string $text): string {

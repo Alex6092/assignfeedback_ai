@@ -69,7 +69,7 @@ class provider implements
         foreach ($contextlist->get_contexts() as $context) {
             foreach (self::runs($context, array($contextlist->get_user()->id)) as $run) {
                 $sheets = array();
-                foreach ($DB->get_records(review::FINDING, array('runid' => $run->id), 'position, pass') as $finding) {
+                foreach ($DB->get_records(review::FINDING, array('runid' => $run->id), 'position, pass', review::LIGHT) as $finding) {
                     // Le travail de l'élève est exporté par le devoir ; le déroulement de l'enquête n'en est que l'extrait.
                     $sheets[] = array('criterion' => $finding->label, 'opinion' => (int)$finding->pass, 'level' => $finding->level,
                         'observation' => $finding->observation, 'remark' => $finding->remark,

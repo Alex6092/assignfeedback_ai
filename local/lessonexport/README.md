@@ -28,7 +28,7 @@ SCSS initial » s'appliquent donc comme dans la leçon. Les règles d'impression
   pour tout le site par défaut (*Plugins locaux → Leçons imprimables*). L'enseignant voit toujours la
   page, pour vérifier avant d'activer.
 - Une leçon ne s'imprime que si l'élève peut l'ouvrir : visibilité, restrictions d'accès, dates
-  d'ouverture, pas de mot de passe. Les pages de question sont imprimées sans leurs réponses.
+  d'ouverture (dérogations comprises), leçon préalable terminée, pas de mot de passe. Les pages de question sont imprimées sans leurs réponses.
 - **Mode examen** d'une activité surveillée (`local_classhours`) : toutes les pages passent par
   `require_login()`, l'élève est donc renvoyé vers l'examen comme pour le reste du cours.
 

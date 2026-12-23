@@ -26,8 +26,8 @@ class dossier {
     }
 
     public function render(): string {
-        $html = $this->status() . alerts::render($this->run) . $this->source();
-        $sheets = review::sheets($this->run);
+        $html = $this->status() . alerts::render($this->run, $this->blind) . $this->source();
+        $sheets = review::sheets($this->run, true);
         if ($sheets) {
             $html .= html_writer::tag('h3', get_string('sheets', 'local_projectreview'), array('class' => 'mt-4'));
             foreach ($sheets as $sheet) {
@@ -291,7 +291,7 @@ class dossier {
 
     /** Fichier de l'archive figée, lignes numérotées. */
     public function file(string $path, int $line): string {
-        $text = review::archive($this->run)->text($path);
+        $text = review::archive_file($this->run) ? review::archive($this->run)->text($path) : null; // Archive purgée.
         if ($text === null) {
             return html_writer::div(get_string('filenotreadable', 'local_projectreview'), 'alert alert-warning');
         }
