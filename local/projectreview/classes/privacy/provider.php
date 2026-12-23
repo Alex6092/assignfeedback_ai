@@ -22,7 +22,7 @@ class provider implements
         \core_privacy\local\request\core_userlist_provider {
 
     public static function get_metadata(collection $collection): collection {
-        foreach (array('run' => array('userid', 'url', 'people', 'facts'),
+        foreach (array('run' => array('userid', 'url', 'people', 'facts', 'alerts'),
                 'finding' => array('observation', 'remark', 'brief', 'proofs', 'messages'),
                 'question' => array('userid', 'answer', 'thread')) as $table => $fields) {
             $strings = array();
@@ -79,6 +79,7 @@ class provider implements
                 writer::with_context($context)->export_data(array(get_string('pluginname', 'local_projectreview')), (object)array(
                     'url' => $run->url, 'commit' => $run->sha, 'status' => $run->status,
                     'people' => json_decode((string)$run->people, true), 'facts' => json_decode((string)$run->facts, true),
+                    'alerts' => \local_projectreview\alerts::of($run),
                     'sheets' => $sheets, 'timecreated' => transform::datetime($run->timecreated)));
             }
             $answers = array();

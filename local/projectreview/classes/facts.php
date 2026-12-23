@@ -12,14 +12,27 @@ defined('MOODLE_INTERNAL') || die();
  */
 class facts {
 
-    /** Messages de commit qui ne disent rien du travail. */
-    const VAGUE = '/^(?:\W|\d|_)*(?:(?:add|added|ajout|ajouts|change|changes|changement|changements|commit|correction|corrections|'
-        . 'divers|done|file|files|fini|fichier|fichiers|first|fix|fixed|fixes|final|finish|initial|init|maj|m[àa]j|mise [àa] jour|'
-        . 'modif|modifs|modification|modifications|new|ok|premier|push|rien|save|sauvegarde|stuff|suite|temp|test|tests|tmp|truc|'
-        . 'up|update|updated|updates|upload|version|via|v|wip|xx+|aa+|zz+|add files via upload)(?:\W|\d|_)*)+$/iu';
+    /** Mots, sans accent, dont un message de commit fait seulement d'eux ne dit rien du travail. */
+    const EMPTY_WORDS = 'a all and au aux avant avec bon bonne ca ce ceci cela certain certaine cette de derniere dernier des deuxieme du eme en '
+        . 'encore enfin er est et fait faite faites first il in is it je juste la last le les ma mes mon my new nouveau nouvelle of on petit petite '
+        . 'petites petits plus pour premier premiere presque quelques second seconde some sont sur the this to tous tout toute toutes tres '
+        . 'troisieme un une via vraiment '
+        . 'code commit commits fichier fichiers file files program programme project projet rendu stuff travail truc trucs version versions '
+        . 'add added ajout ajoute ajouter ajoutes ajouts change changed changement changements changes correction corrections corrige corrigee '
+        . 'corriger divers finalisation fix fixed fixes init initial jour maj mise modif modification modifications modifie modifier modifs '
+        . 'push rendre reparation reparations repare reparer sauvegarde save suite temp tmp up update updated updates upload wip '
+        . 'bug bugs done erreur erreurs fin final finale fini finie finir finis finish finished finition finitions fonctionne fonctionnel '
+        . 'fonctionnelle marche ok probleme problemes rien termine terminee terminer work working works';
+    /** « test » seul ne dit rien non plus ; « ajout des tests », si. */
+    const TRIAL_WORDS = 'essai essais test teste tester tests';
 
-    /** Messages écrits par GitHub à la place de l'élève. */
-    const AUTOMATIC = '/^(?:add files via upload|(?:create|update|delete|rename) \S+(?: to \S+)?|initial commit)$/i';
+    /** Messages écrits par GitHub ou par Visual Studio à la place de l'élève. */
+    const AUTOMATIC = '/^(?:add files via upload|(?:create|update|delete|rename) \S+(?: to \S+)?|initial commit|add project files\.?'
+        . '|ajoutez des fichiers projet\.?|(?:add|ajouter) \.gitattributes\b.*|add \.gitignore(?:,| and) \.gitattributes\b.*)$/iu';
+
+    /** Fichiers produits par une compilation, et bibliothèques binaires, souvent livrées avec un matériel. */
+    const COMPILED  = '/\.(?:exe|o|obj|class|pyc|pdb|ilk|iso|ova|vdi|apk)$/';
+    const LIBRARIES = '/\.(?:dll|so|dylib|a|lib|jar)$/';
 
     /** Commit géant : lignes ajoutées. */
     const GIANT = 1000;
@@ -135,7 +148,7 @@ class facts {
             $title = trim((string)strtok($commit['message'], "\n"));
             if (preg_match(self::AUTOMATIC, $title)) {
                 $auto++;
-            } else if (\core_text::strlen($title) < 4 || preg_match(self::VAGUE, $title)) {
+            } else if (self::vague($title)) {
                 $vague[] = $title;
             }
             $key = \core_text::strtolower($title);
@@ -232,6 +245,7 @@ class facts {
         $tests  = array();
         $ci     = array();
         $binary = array();
+        $libraries = array();
         $secrets = array();
         foreach ($archive->files() as $path => $file) {
             $name  = \core_text::strtolower(basename($path));
@@ -249,11 +263,13 @@ class facts {
             if (preg_match('~^(?:\.github/workflows/.+\.ya?ml|\.gitlab-ci\.yml|\.travis\.yml|jenkinsfile|azure-pipelines\.yml)$~', $lower)) {
                 $ci[] = $path;
             }
-            if (preg_match('/\.(?:exe|dll|so|o|obj|class|pyc|jar|a|lib|pdb|iso|ova|vdi|apk)$/', $name)) {
+            if (preg_match(self::COMPILED, $name)) {
                 $binary[] = $path;
+            } else if (preg_match(self::LIBRARIES, $name)) {
+                $libraries[] = $path;
             }
             if ($file['k'] === 'text' && $file['t'] && $file['s'] < 300000 && count($secrets) < 10) {
-                foreach (self::secrets((string)$archive->text($path)) as $line) {
+                foreach (self::secrets((string)$archive->text($path), $name) as $line) {
                     $secrets[] = $path . ':' . $line;
                 }
             }
@@ -280,8 +296,15 @@ class facts {
             }
             $this->add('hygiene', 'generated', implode(', ', $list), (bool)$git);
         }
+        // À côté d'un exécutable, une bibliothèque vient de la compilation ; ailleurs, elle est fournie.
+        $built     = array_intersect(array_map('dirname', $libraries), array_map('dirname', $binary));
+        $binary    = array_merge($binary, array_values(array_intersect_key($libraries, $built)));
+        $libraries = array_values(array_diff_key($libraries, $built));
         if ($binary) {
             $this->add('hygiene', 'binary', self::some($binary), (bool)$git);
+        }
+        if ($libraries) {
+            $this->add('hygiene', 'library', self::some($libraries));
         }
         $this->add('hygiene', 'secrets', $secrets ? implode(', ', array_slice($secrets, 0, 10)) : null, (bool)$secrets);
     }
@@ -339,16 +362,38 @@ class facts {
 
     // =====================================================================
 
+    /** Ce titre de commit ne dit-il rien du travail ? */
+    public static function vague(string $title): bool {
+        $words = preg_split('/[^a-z]+/', strtolower(\core_text::specialtoascii($title)), -1, PREG_SPLIT_NO_EMPTY);
+        $words = array_filter($words, function($word) {
+            return trim($word, $word[0]) !== ''; // « v2 », « xxx ».
+        });
+        $rest  = array_diff($words, explode(' ', self::EMPTY_WORDS));
+        return \core_text::strlen($title) < 4 || !$rest || (!array_diff($rest, explode(' ', self::TRIAL_WORDS))
+            && !preg_grep('/^(?:add|ajout|chang|corr|fix|mis|modif|new|nouve|repar|up)/', $words));
+    }
+
     /**
      * Lignes qui ressemblent à un mot de passe ou à une clé écrits dans le code.
      *
+     * @param string $text
+     * @param string $name nom du fichier : un .env n'a pas de guillemets
      * @return int[] numéros de ligne
      */
-    public static function secrets(string $text): array {
-        $out = array();
+    public static function secrets(string $text, string $name = ''): array {
+        $out  = array();
+        $word = '(?:password|passwd|pwd|mot_?de_?passe|mdp|secret|api_?key|access_?token|auth_?token)';
         $patterns = '~-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|\bAKIA[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_\w{30,}'
             . '|\bsk-[A-Za-z0-9_-]{20,}'
-            . '|(?:password|passwd|pwd|mot_?de_?passe|mdp|secret|api_?key|access_?token|auth_?token)["\']?\s*(?:=>|[:=])\s*["\'][^"\'\s]{4,}["\']~i';
+            . '|' . $word . '["\']?\s*(?:=>|[:=])\s*["\'][^"\'\s]{4,}["\']'
+            // Chaîne de connexion, adresse avec mot de passe, appel qui l'attend.
+            . '|["\';]\s*(?:pwd|password)=[^;"\'\s{}%$?:@]{3,}\s*[;"\']'
+            . '|\b[a-z][a-z0-9+]{2,15}://[^\s:/@"\'{}$%]+:[^\s:/@"\'{}$%]{3,}@'
+            . '|\bset_?password\s*\(\s*(?:QString\s*\(\s*|QStringLiteral\s*\(\s*)?["\'][^"\'\s]{3,}["\']\s*\)'
+            . '|(?:new\s+(?:PDO|mysqli)|mysqli_connect)\s*\([^,]+,\s*["\'][^"\']*["\']\s*,\s*["\'][^"\'\s]{3,}["\']~i';
+        if (preg_match('/^\.env(?!.*(?:example|exemple|sample|dist|template))/', strtolower($name))) {
+            $patterns = '~^\s*(?:export\s+)?\w*(?:pass|pwd|mdp|secret|token|key)\w*\s*=\s*["\']?[^\s"\'#]{3,}~i';
+        }
         foreach (explode("\n", $text) as $i => $line) {
             if (strlen($line) < 2000 && preg_match($patterns, $line)
                     // Valeur lue ailleurs, ou exemple à remplir.

@@ -51,5 +51,15 @@ function xmldb_local_projectreview_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122601, 'local', 'projectreview');
     }
 
+    if ($oldversion < 2026122700) {
+        // Points à voir par l'enseignant. Ceux des copies déjà corrigées apparaîtront si elles sont relues.
+        $table = new xmldb_table('local_projectreview_run');
+        $field = new xmldb_field('alerts', XMLDB_TYPE_TEXT, null, null, null, null, null, 'flag');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        upgrade_plugin_savepoint(true, 2026122700, 'local', 'projectreview');
+    }
+
     return true;
 }

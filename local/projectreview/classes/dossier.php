@@ -26,7 +26,7 @@ class dossier {
     }
 
     public function render(): string {
-        $html = $this->status() . $this->source();
+        $html = $this->status() . alerts::render($this->run) . $this->source();
         $sheets = review::sheets($this->run);
         if ($sheets) {
             $html .= html_writer::tag('h3', get_string('sheets', 'local_projectreview'), array('class' => 'mt-4'));

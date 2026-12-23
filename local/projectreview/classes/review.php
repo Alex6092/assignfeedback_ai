@@ -150,7 +150,7 @@ class review {
             $cm        = get_coursemodule_from_instance('assign', (int)$run->assignment, 0, false, MUST_EXIST);
             $progress .= ' ' . \html_writer::link(questions::url((int)$cm->id), get_string('msg_questions_link', 'local_projectreview'));
         }
-        return \html_writer::div($link . $progress, 'mb-3');
+        return \html_writer::div($link . alerts::badge($run) . $progress, 'mb-3');
     }
 
     /** Avancement en clair. */
@@ -214,8 +214,10 @@ class review {
                 $DB->set_field('assignfeedback_ai_grade', 'pdfgenerators', $generators ? implode(', ', $generators) : null,
                     array('id' => $run->feedbackid));
             }
-            $facts      = facts::compute(self::archive($run), $collector->dates());
+            $archive    = self::archive($run);
+            $facts      = facts::compute($archive, $collector->dates());
             $run->facts = json_encode($facts, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+            $run->alerts = alerts::encode(alerts::compute($archive));
             $items      = self::items($assign);
         } catch (github_exception $e) {
             $run->attempts++;
@@ -533,7 +535,8 @@ class review {
     /**
      * Suite d'une fiche terminée : vérifier les faits de la fiche retenue, refaire
      * l'enquête si l'un d'eux est faux, puis vérifier la nouvelle fiche. Contredite
-     * elle aussi, elle laisse le critère à l'enseignant.
+     * elle aussi, elle laisse le critère à l'enseignant, sauf si aucun avis n'a
+     * donné un autre niveau : le fait contesté est alors signalé (voir alerts).
      */
     private static function check_facts(\stdClass $run, \stdClass $finding) {
         $pass = (int)$finding->pass;
@@ -547,8 +550,8 @@ class review {
                 self::add($finding, self::REVISION, array('errors' => $wrong));
             }
         } else if ($pass === self::RECHECK) {
-            if ($wrong) {
-                $revision = $sheet['revision'];
+            $revision = $sheet['revision'];
+            if ($wrong && ($sheet['arbitrated'] || $revision->level !== $sheet['checked']->level)) {
                 $revision->status = self::UNSURE;
                 $revision->reason = 'contradicted';
                 $revision->level  = '';
@@ -559,13 +562,15 @@ class review {
         }
     }
 
-    /** @return array[] faits confirmés de chaque fiche retenue : id de la fiche => textes */
+    /** @return array[] faits confirmés ou contredits de chaque fiche retenue : id de la fiche => verdict => textes */
     private static function verified(\stdClass $run): array {
         $out = array();
         foreach (self::sheets($run) as $sheet) {
             $check = $sheet['revision'] ? $sheet['recheck'] : $sheet['check'];
             if ($sheet['final'] && !$sheet['previous']) {
-                $out[$sheet['final']->id] = array_column(checker::results($check, checker::RIGHT), 'texte');
+                foreach (array(checker::RIGHT, checker::WRONG) as $verdict) {
+                    $out[$sheet['final']->id][$verdict] = array_column(checker::results($check, $verdict), 'texte');
+                }
             }
         }
         return $out;
@@ -797,6 +802,7 @@ class review {
         }
         $run->status       = self::DONE;
         $run->flag         = $feedback['signalement'];
+        alerts::update($run, $result['a_voir'] ?? null, self::sheets($run));
         $run->attempts     = 0;
         $run->error        = null;
         self::touch($run, null, false);

@@ -220,16 +220,31 @@ Les trois avis viennent du même modèle, qui refait souvent la même erreur de 
 - Chacune est posée **seule**, avec le code du travail, sans le critère ni le niveau : vraie, fausse ou indécidable.
 - Jugée fausse, elle est posée une seconde fois. Il faut **deux réponses « fausse »** : un doute ne fait rien refaire.
 - Un fait faux fait refaire l'enquête sur ce critère, avec la raison sous les yeux. La nouvelle fiche est vérifiée à son tour ; contredite elle aussi, elle laisse le critère à l'enseignant.
-- Le commentaire général s'appuie sur les faits confirmés.
+- **Exception** (0.5.0) : si aucun avis n'a jamais donné un autre niveau, il est gardé et le fait contesté est signalé à l'enseignant. Un critère a été laissé ouvert à tort parce qu'un décompte du programme contredisait un jugement juste sur les messages de commit.
+- Le commentaire général s'appuie sur les faits confirmés, et ne reprend pas ceux qui restent contestés.
 
 Cette phase ne trouve pas les **oublis** : elle ne vérifie que ce qui est écrit. Contre eux, il faut une grille précise (partie 11).
+
+Sur les neuf rendus de la dernière série (336 affirmations), elle n'a trouvé aucune vraie erreur, pour un tiers du temps de calcul. Elle reste une assurance contre les fautes de lecture, comme celles des premières séries, pas un moyen d'améliorer une bonne grille.
+
+### Ce que l'enseignant doit voir
+
+Trois sortes de points ne relèvent d'aucun critère, et l'agent les passait sous silence (0.5.0). Ils ouvrent le dossier, sans changer la note et sans être lus par l'élève.
+
+- **Trouvés par un programme** : mots de passe et clés lisibles dans le code, propos injurieux dans le code et les commits. Le mot de passe n'est jamais recopié.
+- **Trouvés par l'agent**, au moment du commentaire général : danger pour les personnes ou le matériel, données exposées.
+- **Issus de la vérification** : un fait resté contesté alors que le niveau est gardé.
+
+Le « signalement » reste réservé aux tentatives d'influencer la correction : lui seul retient la note.
 
 ### Demander à l'enseignant
 
 L'agent est un harnais autour d'un modèle : il lui manquait la possibilité de poser une question. Trois notes sur trente-six ont changé d'un passage à l'autre, et les trois tenaient à un point que l'enseignant aurait réglé d'une phrase.
 
 - **Quand** : après les premières copies, jamais avant. Lu seul, un barème flou ne donne que des questions théoriques. Avec deux avis divergents sous les yeux, le modèle a trouvé le vrai point flou dans les deux cas essayés.
+- **Où** : seulement sur un critère où les deux avis ont divergé (0.5.0). Les questions nées d'une simple vérification des faits étaient théoriques.
 - **Quoi** : une règle générale, avec deux à quatre réponses prêtes à être ajoutées au barème. Jamais une décision sur un élève.
+- **Recommandation** : le modèle dit quel niveau chaque règle donnerait au travail en cause, et le programme place en tête celle qui confirme l'arbitrage. Sans réponse, la note ne change donc pas. Une question dont aucune règle ne le confirme est réécrite une fois, puis abandonnée.
 - **Ensuite** : la réponse entre dans le dossier de toutes les enquêtes, avec priorité sur la grille. Seuls les critères concernés sont refaits, sur les copies déjà corrigées.
 - **Sans blocage** : passé un délai, la règle recommandée s'applique, et l'enseignant peut encore la changer. Une panne à l'écriture des questions laisse la correction continuer.
 - **Discussion** : appel direct, hors de la file des corrections. L'agent n'y voit que les avis des correcteurs, pas les travaux, et le dit.
